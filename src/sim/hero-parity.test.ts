@@ -54,14 +54,6 @@
  * *computed* boss-damage-shaped values that happen to land on the same
  * number.
  *
- * TOTAL LEDGER (see the report handed back with this task for the full
- * breakdown by hero): 34 `it()`s — 23 copied, 2 scaled, 8 diverged, and one
- * that confirms a structural absence rather than compares a figure (the
- * sapper's multiplayer secondary resolves to `{ kind: 'none' }` in every
- * mode) — plus 22 `it.todo()`s naming a figure or mechanic that could not
- * be compared at all, and why. THE THIRD ABILITIES section below adds its
- * own, and its own count.
- *
  * ## A note on `copied` above versus `shared` below
  *
  * The WEAPON rows above were written as `copied` and most of them are now
