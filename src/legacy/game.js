@@ -91,6 +91,7 @@ import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
 import { BLAST_SECS, paintExplosion } from '../render/explosion';
+import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintNet, paintSatchel } from '../render/ranger-fx';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
 import { chargeCommitColour, paintChargeDash, paintWhirlwind } from '../render/knight-fx';
@@ -3910,6 +3911,29 @@ function drawUltimateCast() {
   });
 }
 
+/** Records a hit to draw. Oldest out at the cap: a charge through a flock
+ *  emits a hit for every body on every sweep. */
+function addHitFx(kind, x, y, angle) {
+  if (hitFx.length >= HIT_FX_CAP) hitFx.shift();
+  hitFx.push({ kind, x, y, angle, t: 0 });
+}
+
+/** Ages every hit effect, dropping the ones that have played out. */
+function updateHitFx(dt) {
+  for (let i = hitFx.length - 1; i >= 0; i--) {
+    hitFx[i].t += dt;
+    if (hitFx[i].t >= HIT_FX_SECS) hitFx.splice(i, 1);
+  }
+}
+
+function drawHitFx() {
+  for (const h of hitFx) {
+    paintHitFx(ctx, {
+      kind: h.kind, x: h.x, y: h.y + CONFIG.hudHeight, angle: h.angle, age: h.t / HIT_FX_SECS,
+    });
+  }
+}
+
 /** CARPET BOMB's cord, with the spark running it ahead of the blasts. */
 function drawDetCord() {
   if (carpetCord === null) return;
@@ -4324,6 +4348,13 @@ let shockRings = [];
  * have.
  */
 let blasts = [];
+/**
+ * Hit effects still being drawn: the flare where a blow landed. A hit is one
+ * frame in the simulation and half a second on screen, as a blast is, so it
+ * lives here on its own timer.
+ */
+let hitFx = [];
+const HIT_FX_CAP = 24;
 // The castle stage's critter. A parallel array to crows, not a variant of it —
 // see damageSkeleton/killSkeleton and updateSkeletons for why.
 let skeletons = [];
@@ -4739,6 +4770,11 @@ events.on(e => {
       break;
 
     case 'MELEE_HIT':
+      // Every emit of this is the hero's own blow, so it travelled from him to
+      // the point it landed. Straw gets no flare: see the broom below.
+      if (e.kind !== 'broom') {
+        addHitFx(e.fire ? 'fire' : 'steel', e.x, e.y, Math.atan2(e.y - player.y, e.x - player.x));
+      }
       if (e.kind === 'pitchfork') {
         impact('heavyMelee');
         burst(e.x, e.y, { count: 12, colors: ['#FFFFFF','#39FF14','#D9D9D9'],
@@ -5157,6 +5193,7 @@ events.on(e => {
 
     case 'SHIELD_BLOCKED':
       impact('shieldBlocked');
+      addHitFx('block', e.x, e.y, 0);
       burst(e.x, e.y, { count: 10, colors: ['#FFB400','#FFFFFF','#FF7A1F'],
         speedMin: 60, speedMax: 200, decay: 2.5, shape: 'spark',
         shadowBlur: 10, shadowColor: '#FFB400', pri: PRI.CRITICAL });
@@ -16644,7 +16681,7 @@ function render(t) {
     // Over every body, because half of what sells a blast is that it briefly
     // hides what it went off on. Under the floaters, so the damage numbers
     // still read through it.
-    drawBeam(); drawBlasts(); drawAbilityFx();
+    drawBeam(); drawBlasts(); drawHitFx(); drawAbilityFx();
     drawFloaters(); drawPickupMarks();
     // Last thing inside the shake, so the dark moves with the world instead of
     // sliding across it.
@@ -16886,7 +16923,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -16894,14 +16931,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
@@ -17493,6 +17530,8 @@ export const devHooks = {
   /** Blasts still being drawn. An explosion is one frame in the sim and half a
    *  second on screen, so this is the only place the picture is observable. */
   blasts: () => blasts,
+  /** Hit effects still being drawn, for the same reason. */
+  hitFx: () => hitFx,
   rings: () => shockRings,
   pickMap(kind) { selectedMapKind = kind; },
   spawnCrow() { spawnCrow(); },
