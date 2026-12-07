@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r16 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-16` | Assemble round 16; open a draft PR | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `4bbc017` (PR #55). The clones on the Windows disk are behind this round: fetch before the next commit there. `parked/heroes-multiplayer` `d1b9eae` folded by one merge. Conflicts: this file (round 16 copy kept), `LESSONS.jsonl` (both sides kept, the branch's five lines appended) and `src/sim/hero-parity.test.ts` (the branch's later copy kept). Gate after the fold: typecheck 0, 2608 of 2608 tests across 96 files, 35 todo. Held for Alex's play-check: not played in real time. |
+| `Merger` | `integration/round-16` | Assemble round 16; open a draft PR | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `4bbc017` (PR #55). The clones on the Windows disk are behind this round: fetch before the next commit there. `parked/heroes-multiplayer` `d1b9eae` folded by one merge. Conflicts: this file (round 16 copy kept), `LESSONS.jsonl` (both sides kept, the branch's five lines appended) and `src/sim/hero-parity.test.ts` (the branch's later copy kept). Gate after the fold: typecheck 0, 2608 of 2608 tests across 96 files, 35 todo. After the fold, one fix on this branch: a knight inside his untouchable wind-up no longer swings or starts a whirlwind (`an-untouchable-wind-up-must-own-the-swing`). Gate at the tip: typecheck 0, 2610 of 2610 tests across 96 files, 35 todo. Held for Alex's play-check: not played in real time. |
 | `Lobby` | `parked/heroes-multiplayer` | A seat is sealed while its match runs; a hero that two seats share is named | `finished` | `907d3ea` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Was `feat/heroes-multiplayer`, parked since 09-15. `SET_CHARACTER` and `SET_READY` are refused mid-match with `ROOM_IN_MATCH`. Rows read `SHARED` through `describeSlots`. **Call for Alex:** ban a duplicate pick or not, and per team or per room. The code allows it. |
 | `Figures` | `parked/heroes-multiplayer` | One home for the figures both runtimes fight with: `src/sim/weapon-figures.ts` | `finished` | `3df0cd3` | `master` `270b6d1` (round 10) | **yes** | 12-07 | `CONFIG` imports the figures back, so one tune moves both runtimes. **Calls for Alex, not reconciled:** `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6; `wizBoltCooldown` and the Staff's rate stay two figures; `satchelThrowSpeed` is a second copy of `dynamiteSpeed` inside `CONFIG`. |
 | `Parity` | `parked/heroes-multiplayer` | The hero drift ledger, later copy: third abilities and the `shared` relationship | `finished` | `fe29454` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Replaces the copy that round 15 landed from `parked/hero-drift-ledger`. |
@@ -76,9 +76,17 @@ session saying so. Replace it with the real value.
 
 ## Open findings, owned by nobody
 
-None. The last one, `MASTERY_AWARDS.boss_down`, is answered in code:
-`src/sim/talents.ts` keeps it as the milestone type's default and says
-nothing pays it, and `docs/talents.md` says the same.
+- **The multiplayer view does not draw the third abilities.** The client
+  already sends `Button.SNIPE`, so round 16 makes all five live. `match-view.ts`
+  reads neither `ability` nor `marked` off the player word: a wind-up, a dash,
+  a blink arrival and a mark have nothing on screen. A shock round is drawn as
+  an arrow (`a-second-copy-of-a-union-hides-a-missing-painter`). New art needs
+  eyes on a screen, so it is not in this round.
+- **An untouchable wind-up has no time limit.** The knight is immune for as
+  long as Shift is held, in both runtimes. Against players that is a body
+  nobody can remove. A whirlwind started before the wind-up also keeps
+  spinning inside it. Both are calls for Alex: a cap on the hold, a refusal
+  while a burst runs, or a wind-up that is not immune against players.
 
 ## Landed
 
