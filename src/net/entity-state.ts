@@ -37,6 +37,42 @@ const SWING_SHIFT = 10;
 export const SECONDARY_AMMO_MAX = 7;
 const SECONDARY_AMMO_SHIFT = 14;
 
+/**
+ * What a body is doing with its THIRD ability, in two bits.
+ *
+ * An enum and not two flags, because these are phases of one ability and a
+ * body can only be in one of them: a knight winding up a charge is not also
+ * dashing it. Both phases change what the body may do — winding roots it,
+ * surging carries it and makes it briefly untouchable — so a client that
+ * cannot see them draws someone standing still who is not, and draws someone
+ * crossing the map with no reason given.
+ *
+ * `WINDING` is the knight's charge held and the archer's draw held. `SURGING`
+ * is the knight's dash running and the wizard's blink i-frames; one is a body
+ * travelling fast and the other a body that has just arrived, and what they
+ * share is the part a client has to draw — brief, committed, untouchable.
+ */
+export const AbilityPhase = {
+  NONE: 0,
+  WINDING: 1,
+  SURGING: 2,
+} as const;
+
+export type AbilityPhase = (typeof AbilityPhase)[keyof typeof AbilityPhase];
+
+const ABILITY_SHIFT = SECONDARY_AMMO_SHIFT + 3;
+const ABILITY_MASK = 0b11;
+
+/**
+ * Whether the ranger has this body marked, in the one bit above the phase.
+ *
+ * A flag and not a phase: being marked is something done TO a body by someone
+ * else, so it can be true at the same time as anything that body is doing.
+ * On the wire for the reason `secondaryAmmo` is: a mark nobody can see is a
+ * mark that costs the ranger a full meter and tells the fight nothing.
+ */
+const MARKED_BIT = 1 << (ABILITY_SHIFT + 2);
+
 const TAU = Math.PI * 2;
 
 export interface PlayerVisualState {
@@ -48,6 +84,10 @@ export interface PlayerVisualState {
   swing: number;
   /** Rounds of the secondary weapon left. Zero for anyone not carrying one. */
   secondaryAmmo: number;
+  /** Which phase of the third ability this body is in. */
+  ability: AbilityPhase;
+  /** Whether a ranger currently has this body marked. */
+  marked: boolean;
 }
 
 /** Packs a player's drawable state into the one number the snapshot carries. */
@@ -59,7 +99,14 @@ export function packPlayerState(v: PlayerVisualState): number {
   const aim = Math.min(AIM_STEPS - 1, Math.floor(turns * AIM_STEPS));
   const swing = Math.min(SWING_STEPS - 1, Math.max(0, Math.floor(v.swing * SWING_STEPS)));
   const rounds = Math.min(SECONDARY_AMMO_MAX, Math.max(0, Math.floor(v.secondaryAmmo)));
-  return flags | (aim << AIM_SHIFT) | (swing << SWING_SHIFT) | (rounds << SECONDARY_AMMO_SHIFT);
+  return (
+    flags |
+    (aim << AIM_SHIFT) |
+    (swing << SWING_SHIFT) |
+    (rounds << SECONDARY_AMMO_SHIFT) |
+    (v.ability << ABILITY_SHIFT) |
+    (v.marked ? MARKED_BIT : 0)
+  );
 }
 
 /** Reads back what packPlayerState wrote. */
@@ -72,6 +119,8 @@ export function unpackPlayerState(state: number): PlayerVisualState {
     aim: (aim / AIM_STEPS) * TAU,
     swing: swing / SWING_STEPS,
     secondaryAmmo: (state >> SECONDARY_AMMO_SHIFT) & SECONDARY_AMMO_MAX,
+    ability: ((state >> ABILITY_SHIFT) & ABILITY_MASK) as AbilityPhase,
+    marked: (state & MARKED_BIT) !== 0,
   };
 }
 
@@ -84,6 +133,11 @@ export const ShotFlavourCode = {
   BOLT: 1,
   DYNAMITE: 2,
   SATCHEL: 3,
+  /**
+   * The sapper's third-key round: fast, straight, spent on the first thing it
+   * touches, and the one thing that sets off his own live charge early.
+   */
+  SHOCK: 4,
 } as const;
 
 export type ShotFlavourCode = (typeof ShotFlavourCode)[keyof typeof ShotFlavourCode];
@@ -107,11 +161,23 @@ export interface ShotWireState {
   fiery: boolean;
 }
 
+/**
+ * The flavour field, and why it is three bits rather than the two it was.
+ *
+ * Four flavours fitted a 2-bit field exactly, which is another way of saying a
+ * fifth one silently aliased onto the first: `4 & 0b11` is 0, so the sapper's
+ * piercing shot would have unpacked as an arrow with nothing to say it had.
+ * Widening moves every field above it along by one, which is why the shifts
+ * below are derived from the widths rather than written out — a field that
+ * grows again should not need four numbers edited in step.
+ */
 const FLAVOUR_SHIFT = 1;
+const FLAVOUR_BITS = 3;
+const FLAVOUR_MASK = (1 << FLAVOUR_BITS) - 1;
 const FUSE_STEPS = 16;
-const FUSE_SHIFT = 3;
-const SHOT_AIM_SHIFT = 7;
-const SHOT_FIERY_BIT = 1 << 15;
+const FUSE_SHIFT = FLAVOUR_SHIFT + FLAVOUR_BITS;
+const SHOT_AIM_SHIFT = FUSE_SHIFT + 4;
+const SHOT_FIERY_BIT = 1 << (SHOT_AIM_SHIFT + 8);
 
 export function packShotState(v: ShotWireState): number {
   const turns = ((v.aim % TAU) + TAU) % TAU / TAU;
@@ -129,7 +195,7 @@ export function packShotState(v: ShotWireState): number {
 export function unpackShotState(state: number): ShotWireState {
   return {
     team: (state & 1) as 0 | 1,
-    flavour: ((state >> FLAVOUR_SHIFT) & 0b11) as ShotFlavourCode,
+    flavour: ((state >> FLAVOUR_SHIFT) & FLAVOUR_MASK) as ShotFlavourCode,
     fuse: ((state >> FUSE_SHIFT) & (FUSE_STEPS - 1)) / FUSE_STEPS,
     aim: (((state >> SHOT_AIM_SHIFT) & (AIM_STEPS - 1)) / AIM_STEPS) * TAU,
     fiery: (state & SHOT_FIERY_BIT) !== 0,

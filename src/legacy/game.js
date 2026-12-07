@@ -39,6 +39,7 @@ import {
 import { PathScheduler, FovMap } from '../sim/pathfinding';
 import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas } from '../sim/input';
 import { CHARACTER_STATS } from '../sim/arena';
+import * as FIGURES from '../sim/weapon-figures';
 import { Team, canDamage } from '../sim/team';
 import { EventBus } from '../sim/events';
 import { Hitstop } from '../sim/hitstop';
@@ -377,7 +378,10 @@ const CONFIG = {
   soldierSpearChargeSpeed: 265, soldierSpearChargeSecs: 0.55,
   soldierSpearChargeGap: 2.5,
 
-  arrowSpeed: 500, arrowLifetime: 1.5, maxArrowsInFlight: 3,
+  // A figure written as FIGURES.* is shared with the multiplayer build, which
+  // fights with the same weapons: src/sim/weapon-figures.ts is its one home.
+  arrowSpeed: FIGURES.ARROW_SPEED, arrowLifetime: FIGURES.ARROW_LIFE_SECS,
+  maxArrowsInFlight: 3,
 
   // Archer power shot. Sniper mode used to root him for nothing but a longer
   // aim line, which is all cost; drawing the bow is the same root buying
@@ -416,10 +420,10 @@ const CONFIG = {
   // What a full brace takes off the power shot's wait, as a fraction.
   archerBracedCooldownCut: 0.4,
 
-  archerDrawMaxSecs: 1.0,
-  archerPowerCooldown: 5,
-  archerPowerSpeedMult: 2,   // 500 px/s at a tap, 1000 fully drawn
-  archerPowerPierce: 3,      // bodies it passes through: 1 at a tap
+  archerDrawMaxSecs: FIGURES.ARCHER_DRAW_MAX_SECS,
+  archerPowerCooldown: FIGURES.ARCHER_POWER_COOLDOWN_SECS,
+  archerPowerSpeedMult: FIGURES.ARCHER_POWER_SPEED_MULT,   // 500 px/s at a tap, 1000 fully drawn
+  archerPowerPierce: FIGURES.ARCHER_POWER_PIERCE,      // bodies it passes through: 1 at a tap
   archerPowerBossMult: 3,    // against a boss, versus a plain arrow's 1
 
   // Crow density and the player's ability to answer it. Every value here is
@@ -519,7 +523,8 @@ const CONFIG = {
 
   handicap: 0,          // 0-100: rubber-band difficulty assist
 
-  dynamiteSpeed: 336, dynamiteLifetime: 1.5, dynamiteBlastRadius: 90, dynamiteBossDamage: 2,
+  dynamiteSpeed: FIGURES.DYNAMITE_THROW_SPEED, dynamiteLifetime: FIGURES.DYNAMITE_FUSE_SECS,
+  dynamiteBlastRadius: FIGURES.DYNAMITE_BLAST_RADIUS, dynamiteBossDamage: 2,
   // How far his own stick throws whatever is near it -- him at the centre,
   // and anything that lived through the blast. Falls to nothing at the edge,
   // so where he puts the stick is the whole control.
@@ -577,9 +582,9 @@ const CONFIG = {
   // Sapper. The powder charge is thrown on the primary and costs nothing but
   // time, so this cooldown is the whole of its ammo economy: there is no
   // quiver to run dry and so no pitchfork fallback either. Slower than every
-  // primary but the wizard's bolt, matching SAPPER_CHARGE_COOLDOWN_TICKS in
-  // sim/weapons.ts.
-  sapperChargeCooldown: 1.1,
+  // primary but the wizard's bolt. Shared with SAPPER_CHARGE_COOLDOWN_TICKS
+  // in sim/weapons.ts rather than matched by hand.
+  sapperChargeCooldown: FIGURES.SAPPER_CHARGE_COOLDOWN_SECS,
   // Held fire puts up to three charges down in one go, and the cooldown that
   // follows is the per-bomb one times however many actually left. So the burst
   // buys *placement*, not rate: three bombs in one spot cost exactly what three
@@ -604,15 +609,19 @@ const CONFIG = {
   // triggers at a stride rather than at a bomb's own contact radius --
   // something that has to touch it is a bomb with a long fuse, not a mine.
   sapperMineSecs: 20, sapperMineTriggerRadius: 26,
-  // Shift: a fast piercing shot. A direct hit is a clean multiple of a normal
-  // one; catching the sapper's own live bomb in flight instead detonates it
-  // early into a bigger blast, its damage highest at the centre and falling
-  // off toward the edge — the reward for threading the harder shot.
-  sapperShotCooldown: 10, sapperShotSpeed: 600, sapperShotLifetime: 1.5,
+  // Shift: a fast shock round, spent on the first thing it touches — it does
+  // NOT pierce, whatever this comment said for a year. A direct hit is a clean
+  // multiple of a normal one; catching the sapper's own live bomb in flight
+  // instead detonates it early into a bigger blast, its damage highest at the
+  // centre and falling off toward the edge — the reward for threading the
+  // harder shot. See updateSapperShots, which splices on the first hit.
+  sapperShotCooldown: FIGURES.SAPPER_SHOT_COOLDOWN_SECS,
+  sapperShotSpeed: FIGURES.SAPPER_SHOT_SPEED,
+  sapperShotLifetime: FIGURES.SAPPER_SHOT_LIFE_SECS,
   sapperShotDamageMult: 3, sapperShotBossDamage: 3,
-  sapperComboRadiusMult: 1.33, sapperComboFalloffMax: 10, sapperComboFalloffMin: 2,
+  sapperComboRadiusMult: FIGURES.SAPPER_COMBO_RADIUS_MULT, sapperComboFalloffMax: 10, sapperComboFalloffMin: 2,
   // Chain detonation: a bomb going off lights every other bomb near it, and
-  // those light the next. It finishes the combo the piercing shot already
+  // those light the next. It finishes the combo the shock round already
   // started -- his shot detonates one of his own bombs -- by making the pouch
   // itself the weapon rather than needing a shot threaded through it.
   //
@@ -646,12 +655,12 @@ const CONFIG = {
   fireArrowDuration: 3.0, fireArrowDamageInterval: 0.5, specialArrowPickupCount: 3,
 
   // Knight
-  knightSpearRange: 80, knightSpearCooldown: 1.0,
+  knightSpearRange: FIGURES.SPEAR_REACH, knightSpearCooldown: FIGURES.SPEAR_COOLDOWN_SECS,
   // One per hit, landing twice, so a swing is worth 2. It was 2 per hit, and
   // a 4-point swing against a baseline 1-point arrow is four times the
   // roster's unit of damage — which is precisely what the deleted
   // bossHPKnight column existed to absorb.
-  knightSpearBossDamage: 1, knightSpearSwingDuration: 0.35,
+  knightSpearBossDamage: 1, knightSpearSwingDuration: FIGURES.SPEAR_SWING_SECS,
   // Bloodlust: the knight's passive, and the only per-character mechanic on
   // the roster with no key at all. Every swing that connects stacks it and a
   // swing that hits nothing empties it, so what it pays for is staying in
@@ -664,8 +673,10 @@ const CONFIG = {
   // second, and splitting them into two dials would hide that behind
   // arithmetic nobody does at the balance table.
   knightBloodlustMax: 3, knightBloodlustPer: 0.10,
-  knightWhirlwindDuration: 3, knightWhirlwindRadius: 72, knightWhirlwindCooldown: 6,
-  knightWhirlwindTickRate: 0.22,  // damage/tile-break tick every N seconds during whirlwind
+  knightWhirlwindDuration: FIGURES.WHIRLWIND_DURATION_SECS, knightWhirlwindRadius: 72,
+  knightWhirlwindCooldown: FIGURES.WHIRLWIND_COOLDOWN_SECS,
+  // damage/tile-break tick every N seconds during whirlwind
+  knightWhirlwindTickRate: FIGURES.WHIRLWIND_TICK_SECS,
   knightFireSwordDuration: 8, knightFireSwordRangeMult: 2, knightFireSwordDamageMult: 2,
   knightJavelinsPerPickup: 3, knightJavelinSpeed: 580, knightJavelinPierce: 2,
   knightJavelinBossDamage: 1,
@@ -676,18 +687,21 @@ const CONFIG = {
   // Charge: hold Shift to wind up (rooted, invulnerable), release to advance
   // swinging. Damage scales with hold time against the boss only; crows and
   // skeletons die outright in the arc, same as every other knight melee hit.
-  knightChargeMaxHoldSecs: 3, knightChargeCooldown: 4,
+  knightChargeMaxHoldSecs: FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS,
+  knightChargeCooldown: FIGURES.KNIGHT_CHARGE_COOLDOWN_SECS,
   // The dash outruns his own legs, which is the whole reason the slowest hero
   // on the roster has one. It ran at 0.5 for a long time: 75 px/s, slower than
   // every other hero WALKING, and 112 px of travel against a 90 px reach --
   // releasing put him barely further forward than he could already hit from,
   // after a windup that rooted him for up to three seconds. At 1.6 it carries
   // 360 px, which is four spear lengths and an actual gap closed.
-  knightChargeDashDuration: 1.5, knightChargeDashSpeedMult: 1.6,
-  knightChargeMinDamageMult: 1.3, knightChargeMaxDamageMult: 2,
-  knightChargeBossDamage: 2, knightChargeRadius: 90,
+  knightChargeDashDuration: FIGURES.KNIGHT_DASH_SECS,
+  knightChargeDashSpeedMult: FIGURES.KNIGHT_DASH_SPEED_MULT,
+  knightChargeMinDamageMult: FIGURES.KNIGHT_CHARGE_MIN_DAMAGE_MULT,
+  knightChargeMaxDamageMult: FIGURES.KNIGHT_CHARGE_MAX_DAMAGE_MULT,
+  knightChargeBossDamage: 2, knightChargeRadius: FIGURES.KNIGHT_CHARGE_RADIUS,
   knightChargeArcRadians: Math.PI / 4,  // total sweep, so ±half that off aimAngle
-  knightChargeTickRate: 0.2,
+  knightChargeTickRate: FIGURES.KNIGHT_CHARGE_TICK_SECS,
   // Chained charge: a second press mid-dash, inside shiftChainSecs and with
   // room left ahead, commits him harder in the direction he already picked.
   // The dash goes from fast to faster, and he lands one whirlwind swing where
@@ -728,8 +742,10 @@ const CONFIG = {
   wizFocusRegenSecs: 2,
   wizFocusBolt: 1,
   wizFocusBlink: 2,
-  wizBlinkDistance: 160, wizBlinkCooldown: 6, wizBlinkIFrames: 0.3,
-  wizBlinkMinDistance: 32,
+  wizBlinkDistance: FIGURES.BLINK_REACH,
+  wizBlinkCooldown: FIGURES.BLINK_COOLDOWN_SECS,
+  wizBlinkIFrames: FIGURES.BLINK_IFRAME_SECS,
+  wizBlinkMinDistance: FIGURES.BLINK_MIN_REACH,
   // A blink may be chained once, into a second hop, if the key comes down
   // again inside shiftChainSecs and there is somewhere to go. Two is the cap
   // on purpose: three would cross the arena on one cooldown, and the point of
@@ -738,7 +754,7 @@ const CONFIG = {
   // The pulse each arrival lets off. Small enough that it is an escape which
   // punishes whoever was chasing, rather than a repositioning nuke: it clears
   // the ring of crows that closed in, and takes one point off a boss.
-  wizBlinkPulseRadius: 56, wizBlinkPulseBossDamage: 1,
+  wizBlinkPulseRadius: FIGURES.BLINK_PULSE_RADIUS, wizBlinkPulseBossDamage: 1,
   // Thunderstep: how much wider each further hop of a chain arrives, as a
   // fraction of the base radius. The damage step is a whole base hit and is
   // not a dial -- see escalatedPulse in sim/blink.ts for why one of them is a
@@ -767,7 +783,7 @@ const CONFIG = {
   // anything, and two full seconds of it was most of why the fight was
   // unwinnable. Bolts share maxArrowsInFlight with arrows, 5 on the default
   // pace and 3 on calm, so a calm wizard whose bolts all miss can cap out.
-  wizBoltCooldown: 1.2, wizBoltSpeed: 468, wizBoltLifetime: 3.5,
+  wizBoltCooldown: 1.2, wizBoltSpeed: FIGURES.BOLT_SPEED, wizBoltLifetime: FIGURES.BOLT_LIFE_SECS,
   wizBoltDamage: 1, wizFireBoltDamage: 3,
   // What a bolt is worth to a body, as opposed to a boss.
   //
@@ -785,7 +801,7 @@ const CONFIG = {
   // has to mean somewhere other than a boss fight, and he still kills slower
   // than the click-limited kits because his rate is what he pays for it.
   wizBoltBodyDamage: 2,
-  wizBoltTurnRate: 4.5,           // rad/s homing angular speed
+  wizBoltTurnRate: FIGURES.BOLT_TURN_RATE,   // rad/s homing angular speed
   // Wizard-only pickup batch size (archer/ranger/knight keep their own
   // counts — specialArrowPickupCount/knightJavelinsPerPickup below — so
   // this doesn't change anyone else's ammo economy).
@@ -798,7 +814,8 @@ const CONFIG = {
   // Ranger — crossbow ammo, cooldown and pickups reuse the archer's own
   // arrows/ricochetArrows/fireArrows fields and CONFIG.arrowBossDamage
   // unchanged; only the burst and its per-bolt scale-down live here.
-  crossbowBoltCount: 3, crossbowBoltDamageMult: 0.7, crossbowBoltRadiusMult: 0.7,
+  crossbowBoltCount: FIGURES.CROSSBOW_BOLT_COUNT, crossbowBoltDamageMult: 0.7,
+  crossbowBoltRadiusMult: FIGURES.CROSSBOW_BOLT_RADIUS_MULT,
   // Momentum: the archer's Brace pointed the other way. The archer is paid for
   // standing still and the ranger for never doing it, which is what makes the
   // pair legible -- and it is the right shape for the fastest hero on the
@@ -834,10 +851,10 @@ const CONFIG = {
   // Boss damage and not damage generally, because an ordinary body has one
   // hit point and dies to any bolt: a crit on a crow is a number nobody can
   // see. The mark is his answer to the thing 0.7 a bolt cannot dent.
-  rangerMarkSecs: 8,
+  rangerMarkSecs: FIGURES.RANGER_MARK_SECS,
   rangerMarkCritMult: 2.5,
-  rangerMarkRadius: 420,
-  crossbowSpreadRadians: Math.PI / 60,   // 3° between adjacent bolts
+  rangerMarkRadius: FIGURES.RANGER_MARK_RADIUS,
+  crossbowSpreadRadians: FIGURES.CROSSBOW_SPREAD_RADIANS,   // 3° between bolts
   // The crossbow reloads, which is the whole point of a crossbow and the one
   // thing it did not do. Before this the arrow cap was its only pacing, and a
   // cap meant for the archer cannot pace a weapon that spends four bolts a
@@ -863,7 +880,8 @@ const CONFIG = {
   // Satchel: no charge to hold, one click is one throw at a fixed speed.
   // Blast radius and boss damage reuse dynamiteBlastRadius/dynamiteBossDamage
   // below — an explosion is an explosion, not a second copy of the same figure.
-  satchelThrowSpeed: 336, satchelArmFuse: 3, satchelIdleLife: 60,
+  satchelThrowSpeed: 336, satchelArmFuse: FIGURES.SATCHEL_ARM_FUSE_SECS,
+  satchelIdleLife: FIGURES.SATCHEL_IDLE_LIFE_SECS,
 
   // Hit detection radii
   arrowHitRadius: 14,             // arrow / javelin vs crow
@@ -7622,7 +7640,7 @@ function updateDynamites(dt) {
  *
  * Called from the blast rather than from the bomb, so anything that sets a
  * bomb off starts a chain: a fuse running out, a barrage landing on the pile,
- * or the piercing shot that already detonated one on purpose.
+ * or the shock round that already detonated one on purpose.
  *
  * Only `kind === 'bomb'` is chained, which is the sapper's own pouch. The
  * archer's dynamite and the ranger's satchel share this array and this blast
