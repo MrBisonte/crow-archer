@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 | Session | Branch | Task | Status | Head | Base | In r15 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `Merger` | `integration/round-15` | Assemble round 15; open the PR | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `b4c1cab` (PR #54). The clones on the Windows disk are behind this round: fetch before the next commit there. Tag `v0.3.5` is not on `origin` yet, so the release download is still `v0.3.4`. |
-| `Parity` | `parked/hero-drift-ledger` | The hero drift ledger: one test file that compares each hero's weapon figures between `src/legacy/game.js` and `src/sim/weapons.ts` | `finished` | `d87e16e` | `master` `270b6d1` (round 10) | no | 12-07 | Parked since 09-15. One commit, one new file, `src/sim/hero-parity.test.ts`. `parked/heroes-multiplayer` carries a later copy of the same file: 385 lines more. Its rebase takes that copy over this one. |
+| `Parity` | `parked/hero-drift-ledger` | The hero drift ledger: one test file that compares each hero's weapon figures between `src/legacy/game.js` and `src/sim/weapons.ts` | `finished` | `d87e16e` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Parked since 09-15. Folded into round 15 by merge. On `b4c1cab` the file runs unchanged: 34 pass, 22 todo. One commit, one new file, `src/sim/hero-parity.test.ts`. `parked/heroes-multiplayer` carries a later copy of the same file: 385 lines more. Its rebase takes that copy over this one. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
