@@ -1008,6 +1008,22 @@ describe('the third ability', () => {
       expect(shielded(w, 0)).toBe(true);
     });
 
+    // Inside SPEAR_REACH of each other, so a swing that happens is one that lands.
+    const SPEAR_SEATS = [{ x: 200, y: 240 }, { x: 260, y: 240 }] as const;
+
+    it('wounds an archer in reach with a plain swing, which the wind-up takes away', () => {
+      const w = battle({ characters: ['knight', 'archer'], at: SPEAR_SEATS });
+      // Long enough for a second swing: the first one only strips the shield.
+      hold(w, 120, 0, cmd(Button.FIRE, face(w).angle));
+      expect(player(w, 1).hp).toBeLessThan(FULL_HP);
+    });
+
+    it('cannot swing or spin from inside the wind-up, with all three keys down at once', () => {
+      const w = battle({ characters: ['knight', 'archer'], at: SPEAR_SEATS });
+      hold(w, 120, 0, cmd(Button.SNIPE | Button.FIRE | Button.SPECIAL, face(w).angle));
+      expect(player(w, 1).hp).toBe(FULL_HP);
+    });
+
     it('is carried forward once the key comes up', () => {
       const w = battle({ characters: ['knight', 'archer'], at: DUEL_SEATS });
       const from = player(w, 0).x;

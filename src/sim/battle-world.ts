@@ -589,12 +589,20 @@ export class BattleWorld implements World {
 
   /** Turns held buttons into whatever the held weapon makes of them. */
   #act(f: Fighter, cmd: InputCommand): void {
+    // The third key first, because an untouchable wind-up owns the swing, as
+    // it does in `game.js`: an attack from inside it would be free for as long
+    // as the key is held.
+    this.#useAbility(f, (cmd.buttons & Button.SNIPE) !== 0);
+    const windingUntouchable =
+      f.third.on === 'release' &&
+      f.third.windUp !== null &&
+      f.third.hold.windUp === 'rooted-and-untouchable';
+    if (windingUntouchable) return;
     if (cmd.buttons & Button.FIRE && f.cooldown <= 0) {
       f.cooldown = f.weapon.cooldownTicks;
       this.#apply(f, f.weapon.use());
     }
     this.#useSecondary(f, (cmd.buttons & Button.SPECIAL) !== 0);
-    this.#useAbility(f, (cmd.buttons & Button.SNIPE) !== 0);
   }
 
   // -------------------------------------------------------------------------
