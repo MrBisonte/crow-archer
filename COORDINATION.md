@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r17 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-17` | Assemble round 17; open a draft PR. Also does the round's one task: pixelfx hit effects | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The clones on the Windows disk are behind this round: fetch before the next commit there. The work is committed on this branch directly: one session, no second branch to fold. |
+| `Merger` | `integration/round-17` | Assemble round 17; open a draft PR. Also does the round's one task: pixelfx hit effects | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The clones on the Windows disk are behind this round: fetch before the next commit there. The work is committed on this branch directly: one session, no second branch to fold. `src/vendor/pixelfx` is a copy of patch-gg/pixelfx `5294518` (v0.3.1, MIT): all of `src/core` and one effect, unedited. `src/render/hit-fx.ts` bakes it into strips. A melee hit draws a steel flare, or a fire one from the fire sword; a shield block draws a gold one. Gate at the tip: typecheck 0, 2633 of 2633 tests across 97 files, 35 todo. Held for Alex: the look is his call, and it has been seen only as rendered frames. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -89,6 +89,12 @@ session saying so. Replace it with the real value.
   it. `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6. `wizBoltCooldown`
   and the Staff's rate stay two figures. `satchelThrowSpeed` is a second copy
   of `dynamiteSpeed` inside `CONFIG`.
+- **The hit flare, round 17.** Three things nobody has judged on a screen.
+  The built page grows from 471 kB to 511 kB: the flare needs the pixelfx
+  painter and particle simulation. `burst()` still throws its sparks on the
+  same hit, so sparks come from two painters. On a canvas scaled to 0.69, the
+  thin end of the long ray breaks into dashes
+  (`a-hairline-mark-is-deleted-not-thinned`); the core and the sparks stay.
 
 ## Landed
 
