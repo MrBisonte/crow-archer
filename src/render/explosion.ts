@@ -38,7 +38,7 @@
  * the size on screen is exact while the number of canvases is fixed.
  */
 
-import { fillRuns, stamps, type StampPainter } from './stamps';
+import { clamp01, fillRuns, type StampPainter, stamps } from './stamps';
 
 /**
  * How long one blast is on screen, in seconds.
@@ -684,9 +684,6 @@ function hash01(n: number): number {
   return s - Math.floor(s);
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /** `#RRGGBB` plus an alpha, as the `rgba()` string a fill wants. */
 function rgba(hex: string, alpha: number): string {

@@ -15,7 +15,7 @@
  * `drawImage`. Every cell is opaque or empty: no glow, no alpha.
  */
 
-import { fillRuns, stamps } from './stamps';
+import { clamp01, fillRuns, stamps } from './stamps';
 
 /**
  * How long a flare is on screen, in seconds. The caller owns the timer and
@@ -25,20 +25,22 @@ import { fillRuns, stamps } from './stamps';
  */
 export const HIT_FX_SECS = 0.28;
 
-/** Each hit the game draws, hottest colour first. The colours follow the
- *  sparks `burst()` throws for the same event, so flare and sparks read as one. */
+/**
+ * Each hit the game draws, hottest colour first. The colours follow the sparks
+ * `burst()` throws for the same event, so flare and sparks read as one. `aim` is
+ * a fixed direction in radians, or `null` for the direction of the blow.
+ */
 const KINDS = {
   /** A blade or a point lands on a body. */
-  steel: { aimed: true, core: '#FFFFFF', hot: '#E0E6F0', body: '#A8B0C8', edge: '#5A6078' },
+  steel: { aim: null, core: '#FFFFFF', hot: '#E0E6F0', body: '#A8B0C8', edge: '#5A6078' },
   /** The same blow from a burning blade. */
-  fire: { aimed: true, core: '#FFFFFF', hot: '#FFE26B', body: '#FF8A2A', edge: '#C9281F' },
+  fire: { aim: null, core: '#FFFFFF', hot: '#FFE26B', body: '#FF8A2A', edge: '#C9281F' },
   /** A shield stops a blow. The event has no direction, so the flare points up. */
-  block: { aimed: false, core: '#FFFFFF', hot: '#FFE066', body: '#FFB400', edge: '#B07A1A' },
+  block: { aim: -Math.PI / 2, core: '#FFFFFF', hot: '#FFE066', body: '#FFB400', edge: '#B07A1A' },
 } as const;
 
 export type HitFxKind = keyof typeof KINDS;
 type Ramp = (typeof KINDS)[HitFxKind];
-const KIND_ORDER: readonly HitFxKind[] = ['steel', 'fire', 'block'];
 
 /** How many directions an aimed flare is baked in. */
 export const AIM_STEPS = 8;
@@ -63,20 +65,19 @@ export const SIDE = 34;
 
 /** Which of the {@link AIM_STEPS} directions `angle` (radians) snaps to. */
 export function aimStep(kind: HitFxKind, angle: number): number {
-  if (!KINDS[kind].aimed) return 0;
+  if (KINDS[kind].aim !== null) return 0;
   const step = Math.round(angle / ((Math.PI * 2) / AIM_STEPS)) % AIM_STEPS;
   return (step + AIM_STEPS) % AIM_STEPS;
 }
 
 /** The direction a baked step points, in radians. A block points up. */
 function stepAngle(kind: HitFxKind, step: number): number {
-  return KINDS[kind].aimed ? (step * Math.PI * 2) / AIM_STEPS : -Math.PI / 2;
+  return KINDS[kind].aim ?? (step * Math.PI * 2) / AIM_STEPS;
 }
 
 /** A colour at one point: `u` cells along the blow, `v` cells across it. */
 type Shape = (u: number, v: number) => string | null;
 
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const easeOut = (t: number): number => 1 - (1 - t) * (1 - t);
 
 /** How long one piece of the broken ray is, and each gap between pieces, in cells. */
@@ -158,17 +159,11 @@ function withoutHairlines(cells: Cells): Cells {
   });
 }
 
-/** Stamps by (kind, step, frame), memoised so a frame builds no key string. */
-const slots: (HTMLCanvasElement | undefined)[] = new Array<undefined>(KIND_ORDER.length * AIM_STEPS * FRAMES);
-
+/** The cached stamp for one kind, direction and frame, baked on first ask. */
 function flareStamp(kind: HitFxKind, step: number, frame: number): HTMLCanvasElement {
-  const slot = (KIND_ORDER.indexOf(kind) * AIM_STEPS + step) * FRAMES + frame;
-  const hit = slots[slot];
-  if (hit) return hit;
-  const cells = flareCells(kind, step, frame);
-  const made = stamps.get(`hitfx|${kind}|${step}|${frame}`, SIDE, SIDE, (g, w, h) => fillRuns(g, w, h, cells));
-  slots[slot] = made;
-  return made;
+  return stamps.get(`hitfx|${kind}|${step}|${frame}`, SIDE, SIDE, (g, w, h) =>
+    fillRuns(g, w, h, flareCells(kind, step, frame)),
+  );
 }
 
 /** Everything a flare needs. Nothing about who struck or what was hit. */

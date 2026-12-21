@@ -33,7 +33,7 @@
  * impact points ARROW RAIN computed. A painter that derived its own would be
  * free to draw a promise the game does not keep.
  */
-import { stamps } from './stamps';
+import { clamp01, stamps } from './stamps';
 
 /**
  * The ultimate ramp, lightest first.
@@ -61,10 +61,6 @@ export const GROUND_SQUASH = 0.42;
 
 const TAU = Math.PI * 2;
 
-/** Keeps an alpha usable after arithmetic that can overshoot either end. */
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /** A ground-plane ellipse, so no caller repeats the squash by hand. */
 function groundEllipse(

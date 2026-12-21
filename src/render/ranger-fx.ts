@@ -25,12 +25,8 @@
  * constants rather than the closures the rest of the codebase uses.
  */
 
-import { stamps, type StampPainter } from './stamps';
+import { clamp01, type StampPainter, stamps } from './stamps';
 
-/** Clamps to 0..1. Poses arrive from sim timers that can overshoot a frame. */
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /**
  * A stable 0..1 from an integer.

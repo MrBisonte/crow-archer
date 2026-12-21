@@ -30,6 +30,15 @@ export class StampCache {
 export const stamps = new StampCache();
 
 /**
+ * Clamps to 0..1. A painter's pose comes from a sim timer that can overshoot a
+ * frame, and `globalAlpha` out of range is ignored, which silently keeps the
+ * previous alpha.
+ */
+export function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/**
  * Fills a stamp one cell at a time, with one `fillRect` per run of equal colour
  * in a row. `colourAt` gets a cell's column and row and returns null for an
  * empty cell. Every filled cell is opaque, so the stamp has hard edges only.
