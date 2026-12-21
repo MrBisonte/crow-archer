@@ -38,7 +38,7 @@
  * the size on screen is exact while the number of canvases is fixed.
  */
 
-import { stamps, type StampPainter } from './stamps';
+import { clamp01, fillRuns, type StampPainter, stamps } from './stamps';
 
 /**
  * How long one blast is on screen, in seconds.
@@ -428,22 +428,7 @@ function framePainter(water: boolean, t: number, unit: number): StampPainter {
   return (g, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
-    for (let y = 0; y < h; y++) {
-      let colour: string | null = null;
-      let start = 0;
-      // One past the row deliberately: the sentinel closes the last run without
-      // repeating the fill after the loop.
-      for (let x = 0; x <= w; x++) {
-        const here = x === w ? null : cell((x + 0.5 - cx) / unit, (y + 0.5 - cy) / unit);
-        if (here === colour) continue;
-        if (colour !== null) {
-          g.fillStyle = colour;
-          g.fillRect(start, y, x - start, 1);
-        }
-        colour = here;
-        start = x;
-      }
-    }
+    fillRuns(g, w, h, (x, y) => cell((x + 0.5 - cx) / unit, (y + 0.5 - cy) / unit));
   };
 }
 
@@ -699,9 +684,6 @@ function hash01(n: number): number {
   return s - Math.floor(s);
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /** `#RRGGBB` plus an alpha, as the `rgba()` string a fill wants. */
 function rgba(hex: string, alpha: number): string {

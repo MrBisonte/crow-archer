@@ -1,200 +1,192 @@
 /**
- * Pixel-art hit effects: baked once from pixelfx, then one `drawImage` each.
+ * The flare where a blow lands: a hard-edged mark at the point of contact that
+ * shows which way the blow went.
  *
- * `burst()` throws sparks out of a hit. It does not draw the hit: there is no
- * flare at the point of contact and nothing that says which way the blow went.
- * This paints that, and leaves the sparks `burst()` already throws alone, the
- * way `explosion.ts` paints a blast's body and leaves its sparks.
+ * `burst()` throws a hit's sparks in random directions. It cannot show where the
+ * blow landed or which way it travelled. This paints that, and leaves the sparks
+ * to `burst()`, the way `explosion.ts` paints a blast's body and leaves its
+ * sparks. pixelfx is a reference for the look only: no pixelfx code is used
+ * (`docs/adr/0001-use-pixelfx-as-reference-only.md`).
  *
- * ## Where the pixels come from
- *
- * `src/vendor/pixelfx` is a copy of github.com/patch-gg/pixelfx at `5294518`
- * (v0.3.1, MIT): all of `src/core`, and `hit-spark.js` from `src/fx/impacts`.
- * Nothing in the copy is edited, so a later upstream version drops in over it.
- * Every kind in {@link EFFECTS} is that one effect in another palette.
- *
- * ## Why it is baked
- *
- * A pixelfx effect is a small simulation that paints into a pixel buffer. Run
- * live, every hit on screen would step particles and composite a buffer on
- * every frame. The effect is seeded, so two hits of one kind in one direction
- * are the same pixels. They are therefore simulated once, cut into
- * still frames laid side by side on one canvas, and every later hit is a
- * `drawImage` out of that strip. `stamps.get` returns the cached canvas without
- * calling the painter (see `docs/design-patterns.md`).
- *
- * The direction of a blow is a float, and a cache keyed on a float misses on
- * every hit and keeps every canvas: `explosion.ts` names that leak. A blow is
- * snapped to {@link AIM_STEPS} directions, so the cache holds at most one strip
- * per kind per direction: 17 canvases.
+ * The pattern is the one `explosion.ts` uses. Each frame is a function of the
+ * cell, rasterised once into a stamp through `stamps`. The direction of a blow
+ * is a float, and a cache keyed on a float leaks, so it is snapped to
+ * {@link AIM_STEPS} directions. Every frame after the first bake is one
+ * `drawImage`. Every cell is opaque or empty: no glow, no alpha.
  */
 
-import { clearFrame, composite, createFrame, createFx } from '../vendor/pixelfx/core/index.js';
-import * as hitSpark from '../vendor/pixelfx/fx/impacts/hit-spark.js';
-import { stamps } from './stamps';
+import { clamp01, fillRuns, stamps } from './stamps';
 
 /**
- * Each hit the game draws, as a dark-to-bright colour ramp. The colours follow
- * the sparks `burst()` already throws for the same event, so the flare and its
- * sparks read as one hit.
- *
- * An `aimed` kind has its long ray along the blow and is baked once per
- * direction. A block has no direction in its event, so its ray points up and
- * its sparks rain back down.
+ * How long a flare is on screen, in seconds. The caller owns the timer and
+ * divides by this. The release and the freeze of a blow last about 0.14 s
+ * (`docs/playbooks/effects.md`); the flare holds for twice that, then is gone
+ * while `burst()`'s sparks still fly.
  */
-const EFFECTS = {
+export const HIT_FX_SECS = 0.28;
+
+/**
+ * Each hit the game draws, hottest colour first. The colours follow the sparks
+ * `burst()` throws for the same event, so flare and sparks read as one. `aim` is
+ * a fixed direction in radians, or `null` for the direction of the blow.
+ */
+const KINDS = {
   /** A blade or a point lands on a body. */
-  steel: { aimed: true, palette: ['#1c2030', '#4a5068', '#8088a0', '#b8c0d0', '#e0e6f0', '#f4f8ff', '#ffffff'] },
+  steel: { aim: null, core: '#FFFFFF', hot: '#E0E6F0', body: '#A8B0C8', edge: '#5A6078' },
   /** The same blow from a burning blade. */
-  fire: { aimed: true, palette: ['#4a1712', '#c9281f', '#f2561d', '#ff8a2a', '#ffe26b', '#fff3a6', '#ffffff'] },
-  /** A shield stops a blow. */
-  block: { aimed: false, palette: ['#2a1a08', '#6a4410', '#b07a1a', '#e8b030', '#ffe066', '#fff6c4', '#ffffff'] },
+  fire: { aim: null, core: '#FFFFFF', hot: '#FFE26B', body: '#FF8A2A', edge: '#C9281F' },
+  /** A shield stops a blow. The event has no direction, so the flare points up. */
+  block: { aim: -Math.PI / 2, core: '#FFFFFF', hot: '#FFE066', body: '#FFB400', edge: '#B07A1A' },
 } as const;
 
-export type HitFxKind = keyof typeof EFFECTS;
+export type HitFxKind = keyof typeof KINDS;
+type Ramp = (typeof KINDS)[HitFxKind];
 
-/** How many directions an aimed effect is baked in. */
+/** How many directions an aimed flare is baked in. */
 export const AIM_STEPS = 8;
 
-/**
- * How far below the hit the effect's floor sits, in px. Chips and sparks fall
- * to it and bounce. A hit event carries the struck body's world position,
- * which sits 8 to 10 px above its feet (a hero is drawn from row 22 of 32, a
- * soldier from row 16 of 24), so this puts the floor at the feet.
- */
-const FLOOR_DROP = 9;
+/** How many still frames the life is cut into: one per 2.8 game frames at 60 fps. */
+export const FRAMES = 6;
+
+/** World px per stamp cell. Hard 2x2 blocks, the same grain as a blast. */
+const CHUNK = 2;
 
 /**
- * How strong the effect's soft light is, 0 to 1. `explosion.ts` keeps glow out
- * of a blast because every other sprite here is hard-edged; this is the same
- * knob for a hit.
+ * Half the narrowest mark, in cells. The canvas only scales down, to 0.69 at
+ * the smallest, and a one-cell mark loses whole rows on the way
+ * (`a-hairline-mark-is-deleted-not-thinned`). A band this far either side of
+ * its line is two cells wide on an axis, and stays solid on a diagonal, where
+ * a band of exactly two cells breaks into a one-cell staircase.
  */
-const LIGHT = 0;
+const HALF_MIN = 1.25;
 
-/**
- * The scratch buffer the effect is simulated in, with the hit at its centre.
- * Measured over all eight directions, nothing is painted more than 95 px from
- * the hit; {@link bakeHitFx} crops the result to what was.
- */
-const SCRATCH = 256;
+/** The stamp's side, in cells, with the point of contact at its centre. */
+export const SIDE = 34;
 
 /** Which of the {@link AIM_STEPS} directions `angle` (radians) snaps to. */
 export function aimStep(kind: HitFxKind, angle: number): number {
-  if (!EFFECTS[kind].aimed) return 0;
+  if (KINDS[kind].aim !== null) return 0;
   const step = Math.round(angle / ((Math.PI * 2) / AIM_STEPS)) % AIM_STEPS;
   return (step + AIM_STEPS) % AIM_STEPS;
 }
 
-/** One effect in one direction: equal-sized RGBA frames, cropped to their ink. */
-export interface BakedHitFx {
-  /** Frame size in px. */
-  readonly w: number;
-  readonly h: number;
-  /** Where the hit sits inside a frame. */
-  readonly ox: number;
-  readonly oy: number;
-  readonly frames: readonly Uint8ClampedArray<ArrayBuffer>[];
+/** The direction a baked step points, in radians. A block points up. */
+function stepAngle(kind: HitFxKind, step: number): number {
+  return KINDS[kind].aim ?? (step * Math.PI * 2) / AIM_STEPS;
 }
 
+/** A colour at one point: `u` cells along the blow, `v` cells across it. */
+type Shape = (u: number, v: number) => string | null;
+
+const easeOut = (t: number): number => 1 - (1 - t) * (1 - t);
+
+/** How long one piece of the broken ray is, and each gap between pieces, in cells. */
+const PIECE = 3;
+
 /**
- * Simulates one effect in one direction and returns its frames.
+ * The flare at one instant `t` (0..1): a white core at the point of contact,
+ * short rays across the blow, and a long ray along it. The ray shoots out over
+ * the first 45% of the life, then leaves the core and flies on, and breaks into
+ * pieces after 60%. The core and the cross rays are gone by half the life.
  *
- * Pure: no canvas and no cache, so it runs under Node and a test can read the
- * pixels.
+ * Pieces are counted back from the head and only whole ones are kept, so no
+ * piece is a sliver one cell long. A ray shorter than one piece is gone.
  */
-export function bakeHitFx(kind: HitFxKind, step: number): BakedHitFx {
-  const { aimed, palette } = EFFECTS[kind];
-  const { duration, fps } = hitSpark.meta;
-  const mid = SCRATCH / 2;
-  const fx = createFx(hitSpark, {
-    x: mid,
-    y: mid + FLOOR_DROP,
-    height: FLOOR_DROP,
-    aim: aimed ? (step * Math.PI * 2) / AIM_STEPS : -Math.PI / 2,
-    palette,
-    light: LIGHT,
-  });
-  const scratch = createFrame(SCRATCH, SCRATCH);
-  const full: Uint8ClampedArray[] = [];
-  let x0 = SCRATCH, y0 = SCRATCH, x1 = -1, y1 = -1;
-  for (let i = 0; i < Math.round(duration * fps); i++) {
-    fx.update(1 / fps);
-    clearFrame(scratch);
-    fx.draw(scratch);
-    const px = composite(scratch, new Uint8ClampedArray(SCRATCH * SCRATCH * 4), null);
-    for (let y = 0; y < SCRATCH; y++) {
-      for (let x = 0; x < SCRATCH; x++) {
-        if (px[(y * SCRATCH + x) * 4 + 3] === 0) continue;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-      }
+function spike(t: number, c: Ramp): Shape {
+  const head = 15 * easeOut(clamp01(t / 0.45));
+  const flown = 15 * clamp01((t - 0.45) / 0.55);
+  const breaking = t > 0.6;
+  const tail = breaking ? head - Math.floor((head - flown) / PIECE) * PIECE : flown;
+  const core = 5 * (1 - t / 0.45);
+  const cross = 6 * (1 - t / 0.5);
+  return (u, v) => {
+    if (core > 0 && Math.abs(u) + Math.abs(v) < core) return c.core;
+    if (u >= tail && u < head) {
+      const half = Math.max(HALF_MIN, 3.5 * (1 - (u - tail) / Math.max(1, head - tail)));
+      const gap = breaking && Math.floor((head - u) / PIECE) % 2 === 1;
+      if (Math.abs(v) < half && !gap) return u < (tail + head) / 2 ? c.hot : c.body;
     }
-    full.push(px);
-  }
-  const w = x1 - x0 + 1, h = y1 - y0 + 1;
-  const frames = full.map((px) => {
-    const out = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y++) {
-      const from = ((y0 + y) * SCRATCH + x0) * 4;
-      out.set(px.subarray(from, from + w * 4), y * w * 4);
-    }
-    return out;
-  });
-  return { w, h, ox: mid - x0, oy: mid - y0, frames };
+    if (cross > 0 && Math.abs(u) < HALF_MIN && Math.abs(v) < cross) return c.edge;
+    if (cross > 0 && Math.abs(v) < HALF_MIN && u < 0 && u > -cross * 0.6) return c.body;
+    return null;
+  };
 }
 
-/** A baked effect on a canvas: its frames side by side, left to right. */
-interface Strip {
-  readonly canvas: HTMLCanvasElement;
-  readonly w: number;
-  readonly h: number;
-  readonly ox: number;
-  readonly oy: number;
-  readonly count: number;
+/** A frame on the stamp's cell grid, row by row, `null` where it is empty. */
+type Cells = (string | null)[];
+
+/**
+ * One frame of one flare on the stamp's cell grid, `null` where it is empty.
+ * Pure, so a test reads the cells without a canvas.
+ */
+export function flareCells(kind: HitFxKind, step: number, frame: number): (x: number, y: number) => string | null {
+  // Sampled at the middle of the frame's slice, so frame 0 is not the empty
+  // instant before the blow lands.
+  const shape = spike((frame + 0.5) / FRAMES, KINDS[kind]);
+  const angle = stepAngle(kind, step);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const raw: Cells = new Array<string | null>(SIDE * SIDE);
+  for (let y = 0; y < SIDE; y++) {
+    for (let x = 0; x < SIDE; x++) {
+      const dx = x + 0.5 - SIDE / 2;
+      const dy = y + 0.5 - SIDE / 2;
+      raw[y * SIDE + x] = shape(dx * cos + dy * sin, dy * cos - dx * sin);
+    }
+  }
+  const kept = withoutHairlines(raw);
+  return (x, y) => kept[y * SIDE + x] ?? null;
 }
 
-const strips = new Map<string, Strip>();
-
-function stripFor(kind: HitFxKind, step: number): Strip {
-  const key = `hitfx|${kind}|${step}`;
-  let strip = strips.get(key);
-  if (!strip) {
-    const { w, h, ox, oy, frames } = bakeHitFx(kind, step);
-    const canvas = stamps.get(key, w * frames.length, h, (g) => {
-      frames.forEach((px, i) => g.putImageData(new ImageData(px, w, h), i * w, 0));
-    });
-    strip = { canvas, w, h, ox, oy, count: frames.length };
-    strips.set(key, strip);
-  }
-  return strip;
+/** Whether the 2x2 block with its top-left cell at (x, y) is filled. */
+function blockAt(cells: Cells, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x + 1 >= SIDE || y + 1 >= SIDE) return false;
+  const i = y * SIDE + x;
+  return cells[i] != null && cells[i + 1] != null && cells[i + SIDE] != null && cells[i + SIDE + 1] != null;
 }
 
 /**
- * How long a hit effect is on screen, in seconds. The caller owns the timer, as
- * it does for a blast; this is the number it divides by.
+ * Drops every cell that is not inside a filled 2x2 block. Rotating a band onto
+ * the grid leaves one-cell nibs at its ends and corners, and a one-cell mark
+ * does not survive the scale to the screen (see {@link HALF_MIN}).
  */
-export const HIT_FX_SECS: number = hitSpark.meta.duration;
+function withoutHairlines(cells: Cells): Cells {
+  return cells.map((colour, i) => {
+    const x = i % SIDE;
+    const y = Math.floor(i / SIDE);
+    const held = blockAt(cells, x, y) || blockAt(cells, x - 1, y) || blockAt(cells, x, y - 1) || blockAt(cells, x - 1, y - 1);
+    return held ? colour : null;
+  });
+}
 
-/** Everything a hit effect needs. Nothing about who struck or what was hit. */
+/** The cached stamp for one kind, direction and frame, baked on first ask. */
+function flareStamp(kind: HitFxKind, step: number, frame: number): HTMLCanvasElement {
+  return stamps.get(`hitfx|${kind}|${step}|${frame}`, SIDE, SIDE, (g, w, h) =>
+    fillRuns(g, w, h, flareCells(kind, step, frame)),
+  );
+}
+
+/** Everything a flare needs. Nothing about who struck or what was hit. */
 export interface HitFxPose {
   readonly kind: HitFxKind;
-  /** Canvas position of the hit. */
+  /** Canvas position of the point of contact. */
   readonly x: number;
   readonly y: number;
-  /** The way the blow travelled, in radians. Ignored by an effect with no aim. */
+  /** The way the blow travelled, in radians. A block ignores it. */
   readonly angle: number;
-  /** 0..1 through the effect's life. Outside that range paints nothing. */
+  /** 0..1 through the flare's life. Outside that range paints nothing. */
   readonly age: number;
 }
 
+/** Paints one frame of a flare, centred on the point of contact. One `drawImage`. */
 export function paintHitFx(ctx: CanvasRenderingContext2D, p: HitFxPose): void {
-  if (p.age < 0 || p.age >= 1) return;
-  const s = stripFor(p.kind, aimStep(p.kind, p.angle));
-  const i = Math.floor(p.age * s.count);
-  ctx.drawImage(
-    s.canvas, i * s.w, 0, s.w, s.h,
-    Math.round(p.x) - s.ox, Math.round(p.y) - s.oy, s.w, s.h,
-  );
+  if (!(p.age >= 0) || p.age >= 1) return;
+  const frame = Math.min(FRAMES - 1, Math.floor(p.age * FRAMES));
+  const stamp = flareStamp(p.kind, aimStep(p.kind, p.angle), frame);
+  const size = SIDE * CHUNK;
+  const smooth = ctx.imageSmoothingEnabled;
+  // Smoothing would blur the 2x2 blocks back into the glow this avoids.
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(stamp, Math.round(p.x - size / 2), Math.round(p.y - size / 2), size, size);
+  ctx.imageSmoothingEnabled = smooth;
 }

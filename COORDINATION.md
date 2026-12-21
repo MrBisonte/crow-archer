@@ -4,10 +4,12 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-17`, cut from `master` at `5cc6788`.**
+**Current round: `integration/round-18`, cut from `master` at `5cc6788`, with `master` at `58cb447` merged in.**
 Round 16 merged as PR #56: every hero's third ability in multiplayer. Round 17
-is open and holds the first pixelfx effects: a hit spark on a melee hit and a
-clash on a shield block. Its PR stays a draft until Alex has seen them move. The
+(PR #57) merged on 12-22 against ADR-0001, which keeps pixelfx code out:
+it copied pixelfx into `src/vendor`. Round 18 removes that copy. Round 18 is open and holds steps A0 and A1 of
+the pixel art plan below. Its PR stays a draft until Alex has seen the flare
+move. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -60,15 +62,34 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `5cc6788`, `STALE` otherwise. `In r17` is whether Merger has merged
+`master` at `58cb447`, `STALE` otherwise. `In r18` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r17 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r18 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-17` | Assemble round 17; open a draft PR. Also does the round's one task: pixelfx hit effects | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The clones on the Windows disk are behind this round: fetch before the next commit there. The work is committed on this branch directly: one session, no second branch to fold. `src/vendor/pixelfx` is a copy of patch-gg/pixelfx `5294518` (v0.3.1, MIT): all of `src/core` and one effect, unedited. `src/render/hit-fx.ts` bakes it into strips. A melee hit draws a steel flare, or a fire one from the fire sword; a shield block draws a gold one. Gate at the tip: typecheck 0, 2633 of 2633 tests across 97 files, 35 todo. Held for Alex: the look is his call, and it has been seen only as rendered frames. |
+| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold.. The effects playbook is in from `docs/effects-playbook` `af8650d`: `docs/playbooks/effects.md` and its row in `docs/playbooks/README.md`, without that branch's ledger commits. ADR-0001 is in, and the Pixel art plan section sits above Open findings. A1: the hit flare is painted by hand in `src/render/hit-fx.ts`, look A (a spike along the blow) as Alex picked on 12-21. Look B and its `?flare=` switch are deleted. The hookup in `game.js` and its six tests come from round 17. Ponytail cuts: the flare drops its slot table and its `aimed` flag, one `clamp01` in `stamps.ts` replaces four copies, and one `ageOut` ages blasts and flares. Pushed to `origin` at `43cb868`. `docs/pr-writing-standard.md` forbids an attribution footer or trailer: PRs #55, #56 and #57 carry one in their bodies, and master carries none. PR #57 merged into `master` as `58cb447` against ADR-0001. Round 18 merges `master` in and removes `src/vendor/pixelfx` and its `AGENTS.md` line. Draft PR #58 is open from `integration/round-18`. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
+
+## Pixel art plan (decided 2026-12-20)
+
+| Step | Use case | What | Gate |
+|---|---|---|---|
+| A0 | none | Sync, effects playbook in, ADR-0001, this section | master equals origin |
+| A1 | Hit flare | Two hand painted variants, Alex picks one | Alex's pick, gates |
+| A2 | Third abilities and flare in multiplayer | Reuse the existing painters in match-view.ts | Seen in a match |
+| B0 | pixelcore spike | One still of a stage, outside the repo | Alex decides on lighting |
+| A3 | Pickups | One burst() preset at collection | Gates, Alex's eyes |
+| A4 | Weather | Existing particles, per map flag, cosmetic only | Frame time unchanged |
+| U5 | One hero as a baked image | Inlined in the one file, size assert | Only if B0 says yes |
+
+- pixelfx is a reference for recipes. No pixelfx code is copied in.
+  Decision record: docs/adr/0001-use-pixelfx-as-reference-only.md
+- pixelcore (github.com/xikhar/pixelcore) is an offline tool only.
+- Dropped: lit backgrounds, live lighting, HUD and menu rework.
+- Every step: typecheck and tests pass, single player and multiplayer,
+  and Alex has seen it on screen.
 
 ## Open findings, owned by nobody
 
@@ -89,12 +110,6 @@ session saying so. Replace it with the real value.
   it. `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6. `wizBoltCooldown`
   and the Staff's rate stay two figures. `satchelThrowSpeed` is a second copy
   of `dynamiteSpeed` inside `CONFIG`.
-- **The hit flare, round 17.** Three things nobody has judged on a screen.
-  The built page grows from 471 kB to 511 kB: the flare needs the pixelfx
-  painter and particle simulation. `burst()` still throws its sparks on the
-  same hit, so sparks come from two painters. On a canvas scaled to 0.69, the
-  thin end of the long ray breaks into dashes
-  (`a-hairline-mark-is-deleted-not-thinned`); the core and the sparks stay.
 
 ## Landed
 

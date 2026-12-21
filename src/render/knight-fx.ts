@@ -44,16 +44,11 @@
  * for the cache can never round the drawn edge off the real one.
  */
 
-import { stamps, glowDotStamp, type StampPainter } from './stamps';
+import { clamp01, glowDotStamp, type StampPainter, stamps } from './stamps';
 import type { KnightKind } from './character-grids';
 
 const TAU = Math.PI * 2;
 
-/** Clamps to the range `globalAlpha` accepts. Out of range it is *ignored*,
- * which silently leaves the previous frame's alpha in place. */
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /** Fractional part, for the sawtooth lives the dust motes run on. */
 function frac1(v: number): number {

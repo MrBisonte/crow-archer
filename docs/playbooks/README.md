@@ -18,6 +18,9 @@ restate it.
 
 ## The files
 
+- [effects.md](effects.md) - what a hit has to do to read as a hit: the
+  five phases of a blow, the particle kinds and their physics, and the five
+  behaviours `burst()` cannot express.
 - [screens.md](screens.md) — character select, HUD, menus: anything laid out in
   canvas coordinates and clicked.
 - [proving-a-change.md](proving-a-change.md) — making a test, a probe or a

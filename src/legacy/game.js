@@ -3871,11 +3871,12 @@ function drawAbilityFx() {
   }
 }
 
-/** Ages every blast, dropping the ones whose half second is up. */
-function updateBlasts(dt) {
-  for (let i = blasts.length - 1; i >= 0; i--) {
-    blasts[i].t += dt;
-    if (blasts[i].t >= BLAST_SECS) blasts.splice(i, 1);
+/** Ages every timed effect in `list` by `dt`, dropping the ones `secs` old:
+ *  a blast, a hit flare. */
+function ageOut(list, secs, dt) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    list[i].t += dt;
+    if (list[i].t >= secs) list.splice(i, 1);
   }
 }
 
@@ -3916,14 +3917,6 @@ function drawUltimateCast() {
 function addHitFx(kind, x, y, angle) {
   if (hitFx.length >= HIT_FX_CAP) hitFx.shift();
   hitFx.push({ kind, x, y, angle, t: 0 });
-}
-
-/** Ages every hit effect, dropping the ones that have played out. */
-function updateHitFx(dt) {
-  for (let i = hitFx.length - 1; i >= 0; i--) {
-    hitFx[i].t += dt;
-    if (hitFx[i].t >= HIT_FX_SECS) hitFx.splice(i, 1);
-  }
 }
 
 function drawHitFx() {
@@ -4350,8 +4343,8 @@ let shockRings = [];
 let blasts = [];
 /**
  * Hit effects still being drawn: the flare where a blow landed. A hit is one
- * frame in the simulation and half a second on screen, as a blast is, so it
- * lives here on its own timer.
+ * frame in the simulation and {@link HIT_FX_SECS} on screen, so it lives here on
+ * its own timer, as a blast does.
  */
 let hitFx = [];
 const HIT_FX_CAP = 24;
@@ -16923,7 +16916,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -16931,14 +16924,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); updateBlasts(dt); updateHitFx(dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
