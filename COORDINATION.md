@@ -67,7 +67,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r18 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-20 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold. Not pushed yet. |
+| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-21 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold. Not pushed yet. The effects playbook is in from `docs/effects-playbook` `af8650d`: `docs/playbooks/effects.md` and its row in `docs/playbooks/README.md`, without that branch's ledger commits. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
