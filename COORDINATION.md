@@ -4,10 +4,10 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-16`, cut from `master` at `4bbc017`.**
-Round 15 merged as PR #55: the ledger reset and the hero drift ledger. Round 16
-is open and holds `parked/heroes-multiplayer`: every hero's third ability in
-multiplayer, and two lobby fixes. Its PR stays a draft until Alex plays it. The
+**Current round: `integration/round-17`, cut from `master` at `5cc6788`.**
+Round 16 merged as PR #56: every hero's third ability in multiplayer. Round 17
+is open and holds the first pixelfx effects: a hit spark on a melee hit and a
+clash on a shield block. Its PR stays a draft until Alex has seen them move. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -60,16 +60,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `4bbc017`, `STALE` otherwise. `In r16` is whether Merger has merged
+`master` at `5cc6788`, `STALE` otherwise. `In r17` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r16 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r17 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-16` | Assemble round 16; open a draft PR | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `4bbc017` (PR #55). The clones on the Windows disk are behind this round: fetch before the next commit there. `parked/heroes-multiplayer` `d1b9eae` folded by one merge. Conflicts: this file (round 16 copy kept), `LESSONS.jsonl` (both sides kept, the branch's five lines appended) and `src/sim/hero-parity.test.ts` (the branch's later copy kept). Gate after the fold: typecheck 0, 2608 of 2608 tests across 96 files, 35 todo. After the fold, one fix on this branch: a knight inside his untouchable wind-up no longer swings or starts a whirlwind (`an-untouchable-wind-up-must-own-the-swing`). Gate at the tip: typecheck 0, 2610 of 2610 tests across 96 files, 35 todo. Held for Alex's play-check: not played in real time. |
-| `Lobby` | `parked/heroes-multiplayer` | A seat is sealed while its match runs; a hero that two seats share is named | `finished` | `907d3ea` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Was `feat/heroes-multiplayer`, parked since 09-15. `SET_CHARACTER` and `SET_READY` are refused mid-match with `ROOM_IN_MATCH`. Rows read `SHARED` through `describeSlots`. **Call for Alex:** ban a duplicate pick or not, and per team or per room. The code allows it. |
-| `Figures` | `parked/heroes-multiplayer` | One home for the figures both runtimes fight with: `src/sim/weapon-figures.ts` | `finished` | `3df0cd3` | `master` `270b6d1` (round 10) | **yes** | 12-07 | `CONFIG` imports the figures back, so one tune moves both runtimes. **Calls for Alex, not reconciled:** `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6; `wizBoltCooldown` and the Staff's rate stay two figures; `satchelThrowSpeed` is a second copy of `dynamiteSpeed` inside `CONFIG`. |
-| `Parity` | `parked/heroes-multiplayer` | The hero drift ledger, later copy: third abilities and the `shared` relationship | `finished` | `fe29454` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Replaces the copy that round 15 landed from `parked/hero-drift-ledger`. |
-| `Abilities` | `parked/heroes-multiplayer` | Every hero's third ability in multiplayer: `src/sim/abilities.ts`, and `battle-world.ts` reads `Button.SNIPE` | `finished` | `8abdea3` | `master` `270b6d1` (round 10) | **yes** | 12-07 | Shift in multiplayer is the ranger's MARK; no net exists there. The shot flavour field is 3 bits. `AbilityPhase` and a `marked` bit sit on the player word. `src/ui/match-view.ts` does not draw the two new fields yet. **Two calls for Alex, one constant each in `abilities.ts`:** `MARK_DAMAGE_MULTIPLIER` 2.5 and `MARK_COOLDOWN_TICKS` 12 s. |
+| `Merger` | `integration/round-17` | Assemble round 17; open a draft PR. Also does the round's one task: pixelfx hit effects | `started` | `see tip` | current | n/a | 12-07 | Cloud session `session_01JK4ubke9CUQR1gmexvZ3Em`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The clones on the Windows disk are behind this round: fetch before the next commit there. The work is committed on this branch directly: one session, no second branch to fold. `src/vendor/pixelfx` is a copy of patch-gg/pixelfx `5294518` (v0.3.1, MIT): all of `src/core` and one effect, unedited. `src/render/hit-fx.ts` bakes it into strips. A melee hit draws a steel flare, or a fire one from the fire sword; a shield block draws a gold one. Gate at the tip: typecheck 0, 2633 of 2633 tests across 97 files, 35 todo. Held for Alex: the look is his call, and it has been seen only as rendered frames. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -81,15 +77,32 @@ session saying so. Replace it with the real value.
   reads neither `ability` nor `marked` off the player word: a wind-up, a dash,
   a blink arrival and a mark have nothing on screen. A shock round is drawn as
   an arrow (`a-second-copy-of-a-union-hides-a-missing-painter`). New art needs
-  eyes on a screen, so it is not in this round.
+  eyes on a screen, so round 16 did not draw it.
 - **An untouchable wind-up has no time limit.** The knight is immune for as
   long as Shift is held, in both runtimes. Against players that is a body
   nobody can remove. A whirlwind started before the wind-up also keeps
   spinning inside it. Both are calls for Alex: a cap on the hold, a refusal
   while a burst runs, or a wind-up that is not immune against players.
+- **Calls round 16 left for Alex.** `MARK_DAMAGE_MULTIPLIER` 2.5 and
+  `MARK_COOLDOWN_TICKS` 12 s, one constant each in `src/sim/abilities.ts`. A
+  duplicate hero pick: ban it or not, and per team or per room; the code allows
+  it. `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6. `wizBoltCooldown`
+  and the Staff's rate stay two figures. `satchelThrowSpeed` is a second copy
+  of `dynamiteSpeed` inside `CONFIG`.
+- **The hit flare, round 17.** Three things nobody has judged on a screen.
+  The built page grows from 471 kB to 511 kB: the flare needs the pixelfx
+  painter and particle simulation. `burst()` still throws its sparks on the
+  same hit, so sparks come from two painters. On a canvas scaled to 0.69, the
+  thin end of the long ray breaks into dashes
+  (`a-hairline-mark-is-deleted-not-thinned`); the core and the sparks stay.
 
 ## Landed
 
+- **PR #56** (`5cc6788`): round 16. Every hero's third ability in multiplayer,
+  `src/sim/abilities.ts`. The lobby seals a seat while its match runs. The
+  figures both runtimes read have one home, `src/sim/weapon-figures.ts`. A
+  knight inside his wind-up cannot swing. Merged with the two findings above
+  still open, and not played in real time.
 - **PR #55** (`4bbc017`): round 15. The round 15 ledger and the hero drift
   ledger, `src/sim/hero-parity.test.ts`. No gameplay figure moves. Tag `v0.3.5`
   sits on this commit.

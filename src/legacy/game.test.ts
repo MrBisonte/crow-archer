@@ -25,6 +25,7 @@ import { DEFAULT_REGROWTH, regrowthDelay } from '../sim/regrowth';
 import { COMMANDER_WAVE, SOLDIER_STATS, waveComposition } from '../sim/soldiers';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
 import { onGuardGround } from '../sim/guards';
+import { HIT_FX_SECS } from '../render/hit-fx';
 import { ONE_SECOND, aimAt, clearArena, press, stepPast } from './arena-testkit';
 import { boot, devHooks as g } from './game.js';
 import { ANIM_FRAMES, type PixelGrid } from '../render/pixel-grid';
@@ -695,6 +696,105 @@ describe('the cavern garrison', () => {
       swing();
 
       expect((g.fires() as unknown[]).length > 0).toBe(fires);
+    });
+
+    describe('and the flare a blow leaves', () => {
+      type HitFx = { kind: string; x: number; y: number; angle: number };
+      // A flare outlives the frame that made it and a new run does not clear
+      // the list, so each case empties it first and reads only its own.
+      const hitFx = (): HitFx[] => g.hitFx() as HitFx[];
+      /** The first MELEE_HIT from here on, as the event carried it. */
+      function firstMeleeHit(): { at: { x: number; y: number } | null } {
+        const seen: { at: { x: number; y: number } | null } = { at: null };
+        g.onEvent((e: { type: string; x: number; y: number }) => {
+          if (e.type === 'MELEE_HIT' && !seen.at) seen.at = { x: e.x, y: e.y };
+        });
+        return seen;
+      }
+
+      it.each([
+        { side: 'east', dx: 60, angle: 0 },
+        { side: 'west', dx: -60, angle: Math.PI },
+      ])('is steel, on the soldier, and aimed $side with the thrust', ({ dx, angle }) => {
+        const p = knightAimedEast();
+        aimAt(p.x + dx * 3, p.y);
+        const s = place('spearman', p.x + dx, p.y);
+        s.heldTimer = 5;
+        hitFx().length = 0;
+        const seen = firstMeleeHit();
+
+        g.shoot();
+        stepPast(3);
+
+        expect(seen.at, 'the thrust landed').not.toBeNull();
+        expect(hitFx().map((h) => h.kind)).toEqual(['steel']);
+        expect(hitFx()[0]).toMatchObject(seen.at!);
+        expect(Math.abs(hitFx()[0]!.angle)).toBeCloseTo(angle);
+      });
+
+      it('is fire when the fire sword lands', () => {
+        const p = knightAimedEast();
+        const s = place('shieldman', p.x + 110, p.y);
+        s.facing = 0;
+        s.heldTimer = 1;
+        (g.inv() as { knightFireSwordTimer: number }).knightFireSwordTimer = 8;
+        hitFx().length = 0;
+
+        swing();
+
+        expect(new Set(hitFx().map((h) => h.kind))).toEqual(new Set(['fire']));
+      });
+
+      it('is a block on a guard that stops the thrust, and never steel', () => {
+        const p = knightAimedEast();
+        const s = place('shieldman', p.x + 60, p.y);
+        s.facing = Math.PI;
+        s.heldTimer = 1;
+        hitFx().length = 0;
+
+        swing();
+
+        expect(new Set(hitFx().map((h) => h.kind))).toEqual(new Set(['block']));
+      });
+
+      it('is gone once it has played out, and not before', () => {
+        const p = knightAimedEast();
+        const s = place('spearman', p.x + 60, p.y);
+        s.heldTimer = 5;
+        hitFx().length = 0;
+        g.shoot();
+        stepPast(3);
+        expect(hitFx()).toHaveLength(1);
+        // Out of reach, so the second half of the swing adds no flare of its own.
+        s.x = p.x + 300;
+
+        const life = Math.ceil(HIT_FX_SECS * ONE_SECOND);
+        stepPast(life - 6);
+        expect(hitFx(), 'still playing').toHaveLength(1);
+        stepPast(8);
+        expect(hitFx()).toHaveLength(0);
+      });
+
+      // A dash through a flock emits a hit for every crow on one frame.
+      it('keeps the newest 24 when a charge lands on a flock at once', () => {
+        const p = knightAimedEast();
+        for (let i = 0; i < 30; i++) g.spawnCrow();
+        const crows = g.crows() as { x: number; y: number; heldTimer: number }[];
+        crows.forEach((c, i) => { c.x = p.x + 40; c.y = p.y - 15 + i; c.heldTimer = 5; });
+        hitFx().length = 0;
+        const struck: { x: number; y: number }[] = [];
+        g.onEvent((e: { type: string; x: number; y: number }) => {
+          if (e.type === 'MELEE_HIT') struck.push({ x: e.x, y: e.y });
+        });
+
+        g.shift();
+        g.stepSim(2);
+        g.shiftUp();
+        stepPast(4);
+
+        expect(struck.length, 'the flock was struck').toBeGreaterThan(24);
+        expect(hitFx().map(({ x, y }) => ({ x, y }))).toEqual(struck.slice(-24));
+      });
     });
   });
 
