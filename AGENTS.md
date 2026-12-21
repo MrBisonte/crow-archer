@@ -80,4 +80,5 @@ fails before your commit does.
 | Rendering and sprites | `src/render/` |
 | Multiplayer client and server | `src/net/`, `src/server/` |
 | Dev tooling (flight recorder) | `src/dev/` |
+| Third-party code, copied in unedited | `src/vendor/` |
 | Prose docs, playbooks, balance | `docs/` |

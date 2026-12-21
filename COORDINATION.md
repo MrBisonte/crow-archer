@@ -4,10 +4,10 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-18`, cut from `master` at `5cc6788`.**
+**Current round: `integration/round-18`, cut from `master` at `5cc6788`, with `master` at `58cb447` merged in.**
 Round 16 merged as PR #56: every hero's third ability in multiplayer. Round 17
-(PR #57) does not merge: it copied pixelfx code into `src/vendor`, and
-ADR-0001 keeps pixelfx code out. Round 18 is open and holds steps A0 and A1 of
+(PR #57) merged on 12-22 against ADR-0001, which keeps pixelfx code out:
+it copied pixelfx into `src/vendor`. Round 18 removes that copy. Round 18 is open and holds steps A0 and A1 of
 the pixel art plan below. Its PR stays a draft until Alex has seen the flare
 move. The
 integration branch's name is written here once; everything else refers to
@@ -62,7 +62,7 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `5cc6788`, `STALE` otherwise. `In r18` is whether Merger has merged
+`master` at `58cb447`, `STALE` otherwise. `In r18` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r18 | Updated | Notes |
