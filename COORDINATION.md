@@ -67,10 +67,29 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r18 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-21 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold. Not pushed yet. The effects playbook is in from `docs/effects-playbook` `af8650d`: `docs/playbooks/effects.md` and its row in `docs/playbooks/README.md`, without that branch's ledger commits. |
+| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-21 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold. Not pushed yet. The effects playbook is in from `docs/effects-playbook` `af8650d`: `docs/playbooks/effects.md` and its row in `docs/playbooks/README.md`, without that branch's ledger commits. ADR-0001 is in, and the Pixel art plan section sits above Open findings. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
+
+## Pixel art plan (decided 2026-12-20)
+
+| Step | Use case | What | Gate |
+|---|---|---|---|
+| A0 | none | Sync, effects playbook in, ADR-0001, this section | master equals origin |
+| A1 | Hit flare | Two hand painted variants, Alex picks one | Alex's pick, gates |
+| A2 | Third abilities and flare in multiplayer | Reuse the existing painters in match-view.ts | Seen in a match |
+| B0 | pixelcore spike | One still of a stage, outside the repo | Alex decides on lighting |
+| A3 | Pickups | One burst() preset at collection | Gates, Alex's eyes |
+| A4 | Weather | Existing particles, per map flag, cosmetic only | Frame time unchanged |
+| U5 | One hero as a baked image | Inlined in the one file, size assert | Only if B0 says yes |
+
+- pixelfx is a reference for recipes. No pixelfx code is copied in.
+  Decision record: docs/adr/0001-use-pixelfx-as-reference-only.md
+- pixelcore (github.com/xikhar/pixelcore) is an offline tool only.
+- Dropped: lit backgrounds, live lighting, HUD and menu rework.
+- Every step: typecheck and tests pass, single player and multiplayer,
+  and Alex has seen it on screen.
 
 ## Open findings, owned by nobody
 
