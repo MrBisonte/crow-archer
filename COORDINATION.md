@@ -4,12 +4,10 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-18`, cut from `master` at `5cc6788`, with `master` at `58cb447` merged in.**
-Round 16 merged as PR #56: every hero's third ability in multiplayer. Round 17
-(PR #57) merged on 12-22 against ADR-0001, which keeps pixelfx code out:
-it copied pixelfx into `src/vendor`. Round 18 removes that copy. Round 18 is open and holds steps A0 and A1 of
-the pixel art plan below. Its PR stays a draft until Alex has seen the flare
-move. The
+**Current round: `integration/round-19`, cut from `master` at `8fc2d9c`.**
+Round 18 merged as PR #58: ADR-0001, the effects playbook, the hand-painted
+hit flare, and the removal of the pixelfx copy that round 17 (PR #57) merged.
+Round 19 is open. Its next step is A2 of the pixel art plan below. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -62,12 +60,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `58cb447`, `STALE` otherwise. `In r18` is whether Merger has merged
+`master` at `8fc2d9c`, `STALE` otherwise. `In r19` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r18 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r19 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-18` | Assemble round 18; open a draft PR. Also does A0 and A1 of the pixel art plan | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5cc6788` (PR #56). The work is committed on this branch directly: one session, no second branch to fold.. The effects playbook is in from `docs/effects-playbook` `af8650d`: `docs/playbooks/effects.md` and its row in `docs/playbooks/README.md`, without that branch's ledger commits. ADR-0001 is in, and the Pixel art plan section sits above Open findings. A1: the hit flare is painted by hand in `src/render/hit-fx.ts`, look A (a spike along the blow) as Alex picked on 12-21. Look B and its `?flare=` switch are deleted. The hookup in `game.js` and its six tests come from round 17. Ponytail cuts: the flare drops its slot table and its `aimed` flag, one `clamp01` in `stamps.ts` replaces four copies, and one `ageOut` ages blasts and flares. Pushed to `origin` at `43cb868`. `docs/pr-writing-standard.md` forbids an attribution footer or trailer: PRs #55, #56 and #57 carry one in their bodies, and master carries none. PR #57 merged into `master` as `58cb447` against ADR-0001. Round 18 merges `master` in and removes `src/vendor/pixelfx` and its `AGENTS.md` line. Draft PR #58 is open from `integration/round-18`. |
+| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. A2 started: `8a5c550` holds the pure parts (`src/ui/ability-phases.ts`, the blow angle in `HitEffects`) and moves the knight wind-up telegraph into `paintChargeTelegraph` in `src/render/knight-fx.ts`. The multiplayer view draws the archer draw, the knight wind-up and dash, the wizard blink, a ranger mark, a shock round and a hit flare. Mark and shock have two looks each behind a temporary `?look=b`, waiting on Alex. Shift now reaches the server in a match: `snipe` was hard-coded false in `match-view.ts`. Mark keeps brackets, shock round keeps zigzag; the chevron, the dart and `?look=` are gone. Page 476,366 B. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -93,12 +91,11 @@ session saying so. Replace it with the real value.
 
 ## Open findings, owned by nobody
 
-- **The multiplayer view does not draw the third abilities.** The client
-  already sends `Button.SNIPE`, so round 16 makes all five live. `match-view.ts`
-  reads neither `ability` nor `marked` off the player word: a wind-up, a dash,
-  a blink arrival and a mark have nothing on screen. A shock round is drawn as
-  an arrow (`a-second-copy-of-a-union-hides-a-missing-painter`). New art needs
-  eyes on a screen, so round 16 did not draw it.
+- **The third abilities in a match.** Until round 19 the client never sent
+  Shift: `match-view.ts` hard-coded `snipe: false`
+  (`a-ledger-claim-about-the-wire-was-never-checked`). Round 19 sends it and
+  draws all five. Alex saw the knight and the mark in a match on 2026-12-22 and
+  picked the looks: brackets for the mark, zigzag for the shock round.
 - **An untouchable wind-up has no time limit.** The knight is immune for as
   long as Shift is held, in both runtimes. Against players that is a body
   nobody can remove. A whirlwind started before the wind-up also keeps
@@ -113,6 +110,13 @@ session saying so. Replace it with the real value.
 
 ## Landed
 
+- **PR #58** (`8fc2d9c`): round 18. ADR-0001 keeps pixelfx code out, and
+  `docs/playbooks/effects.md` holds its recipes. A hand-painted flare where a
+  melee blow lands or a shield stops it, `src/render/hit-fx.ts`. The pixelfx
+  copy from PR #57 is removed. Merged before Alex saw the final flare in a match.
+- **PR #57** (`58cb447`): round 17. A pixelfx copy in `src/vendor` and a flare
+  baked from it. Merged against ADR-0001 and undone by PR #58. Its squash
+  message carries Claude trailers that stay in history.
 - **PR #56** (`5cc6788`): round 16. Every hero's third ability in multiplayer,
   `src/sim/abilities.ts`. The lobby seals a seat while its match runs. The
   figures both runtimes read have one home, `src/sim/weapon-figures.ts`. A

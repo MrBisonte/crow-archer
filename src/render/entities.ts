@@ -11,12 +11,18 @@
 import { TEAM_COLOURS } from './palette';
 import { glowDotStamp } from './stamps';
 import { TICK_HZ } from '../sim/tick';
-import { DYNAMITE_BLAST_RADIUS, DYNAMITE_FUSE_TICKS, SATCHEL_ARM_FUSE_TICKS } from '../sim/weapons';
+import { DYNAMITE_BLAST_RADIUS, DYNAMITE_FUSE_TICKS, SATCHEL_ARM_FUSE_TICKS, type ShotFlavour } from '../sim/weapons';
+import { paintShockRound } from './shock-round';
 
 const TAU = Math.PI * 2;
 
-/** Which projectile this is. Drives the art, not the physics. */
-export type ShotFlavour = 'arrow' | 'bolt' | 'dynamite' | 'satchel';
+/**
+ * Which projectile this is. Drives the art, not the physics. The union's one
+ * home is `src/sim/weapons.ts`: a copy here once let the sim gain `'shock'`
+ * while this table stayed exhaustive over the copy
+ * (`a-second-copy-of-a-union-hides-a-missing-painter`).
+ */
+export type { ShotFlavour };
 
 export interface ShotVisual {
   x: number;
@@ -93,6 +99,7 @@ const SHOT_PAINTERS: Readonly<Record<ShotFlavour, ShotPainter>> = {
   bolt: paintBolt,
   dynamite: paintDynamite,
   satchel: paintSatchel,
+  shock: paintShockRound,
 };
 
 /**

@@ -2473,7 +2473,7 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; calls: DrawCall[] 
   const calls: DrawCall[] = [];
   const target: Record<string, unknown> = {};
   const methods = [
-    'save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'stroke',
+    'save', 'restore', 'translate', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'stroke',
     'fill', 'setLineDash',
   ];
   for (const name of methods) {

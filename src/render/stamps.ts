@@ -67,6 +67,39 @@ export function fillRuns(
   }
 }
 
+/** A colour at one point: `u` cells along a heading, `v` cells across it. */
+export type CellShape = (u: number, v: number) => string | null;
+
+/**
+ * Samples `shape` on a square grid `side` cells wide, centred, with `u`
+ * pointing along `angle` (radians), and keeps only cells inside a filled 2x2
+ * block. Returns the colour of a cell by column and row, for {@link fillRuns}.
+ *
+ * The canvas only scales down, to 0.69 at the smallest, and a mark one cell
+ * wide loses whole rows on the way (`a-hairline-mark-is-deleted-not-thinned`).
+ * Rotating a band onto the grid leaves one-cell nibs at its ends and corners,
+ * so they are dropped here rather than left for the scale to delete.
+ */
+export function rasteriseSolid(side: number, angle: number, shape: CellShape): (x: number, y: number) => string | null {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const raw = new Array<string | null>(side * side);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const dx = x + 0.5 - side / 2;
+      const dy = y + 0.5 - side / 2;
+      raw[y * side + x] = shape(dx * cos + dy * sin, dy * cos - dx * sin);
+    }
+  }
+  const block = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x + 1 >= side || y + 1 >= side) return false;
+    const i = y * side + x;
+    return raw[i] != null && raw[i + 1] != null && raw[i + side] != null && raw[i + side + 1] != null;
+  };
+  return (x, y) =>
+    block(x, y) || block(x - 1, y) || block(x, y - 1) || block(x - 1, y - 1) ? (raw[y * side + x] ?? null) : null;
+}
+
 /**
  * Radius is quantized to 0.25 px and blur to 1 px, so shrinking particles
  * reuse stamps and the cache stays bounded.

@@ -94,7 +94,7 @@ import { BLAST_SECS, paintExplosion } from '../render/explosion';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintNet, paintSatchel } from '../render/ranger-fx';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
-import { chargeCommitColour, paintChargeDash, paintWhirlwind } from '../render/knight-fx';
+import { chargeCommitColour, paintChargeDash, paintChargeTelegraph, paintWhirlwind } from '../render/knight-fx';
 import { BLINK_FX_SECS, STORM_FX_SECS, paintBlinkArrival, paintLightningStorm } from '../render/wizard-fx';
 
 /**
@@ -12216,80 +12216,6 @@ function drawSapper() {
   ctx.restore();
 }
 
-/**
- * The windup telegraph: the wedge the dash will sweep, and the mark it will
- * end on, drawn behind the knight in the mirrored space his body is drawn in.
- *
- * Takes the context it paints into rather than reaching for the module's, the
- * way stamps.ts's painters already do, so what it asks the canvas for can be
- * read back with no canvas at all.
- */
-function drawKnightChargeTelegraph(g, tele, facing) {
-  g.save();
-  drawKnightChargeReach(g, tele, mirrorAngle(tele.angle, facing));
-  drawKnightChargeTravel(g, tele, facing);
-  g.restore();
-}
-
-/**
- * The wedge itself: a dashed outline at its true reach, filled with streaks
- * converging on the blade.
- *
- * Every distance and angle is read off the telegraph, which carries the wedge
- * inKnightArc() hits with, so the drawn edge is the real edge. How hard the
- * charge is held shows in colour, alpha, glow and streak count, never in the
- * radius: reach does not grow with the hold, and a wedge that grew with it
- * would promise a range the dash never has.
- */
-function drawKnightChargeReach(g, tele, ang) {
-  const col = chargeCommitColour(tele.frac);
-  const pulse = 0.7 + 0.3 * Math.sin(loopT * 4);
-  g.strokeStyle = col; g.shadowColor = col;
-  g.shadowBlur = 6 + 10 * tele.frac + (tele.frac >= 1 ? 6 * Math.sin(loopT * 18) : 0);
-  // Dashed pie outline — the sapper reticle's blast-ring read, narrowed from
-  // a circle to the wedge this actually reaches.
-  g.globalAlpha = (0.3 + 0.5 * tele.frac) * pulse;
-  g.lineWidth = 1.2 + 1.3 * tele.frac;
-  g.setLineDash([4, 5]);
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.arc(0, 0, tele.radius, ang - tele.half, ang + tele.half);
-  g.closePath();
-  g.stroke();
-  g.setLineDash([]);
-  // Streaks converging on the blade: more of them, and livelier, near full.
-  const streaks = 3 + Math.round(4 * tele.frac);
-  for (let i = 0; i < streaks; i++) {
-    const a = ang - tele.half + ((i + 0.5) / streaks) * tele.half * 2;
-    const inner = tele.radius * (0.4 + 0.3 * Math.sin(loopT * (8 + 10 * tele.frac) + i * 1.7));
-    const ca = Math.cos(a), sa = Math.sin(a);
-    g.beginPath();
-    g.moveTo(ca * inner, sa * inner);
-    g.lineTo(ca * tele.radius, sa * tele.radius);
-    g.stroke();
-  }
-}
-
-/**
- * Where that wedge is carried to: a dashed line along the heading to the point
- * the dash stops at, ringed. Reuses drawAimLine's read — dashes fading out to
- * a mark — for the half of the commitment a fill bar cannot state, since the
- * dash drags the knight the length of this line whatever he does after
- * letting go.
- */
-function drawKnightChargeTravel(g, tele, facing) {
-  const col = chargeCommitColour(tele.frac);
-  // The endpoint is a world position; the knight is drawn mirrored about his
-  // own x. facing is ±1, so scaling the offset by it maps either way round.
-  const lx = (tele.endX - player.x) * facing, ly = tele.endY - player.y;
-  g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 4;
-  g.globalAlpha = 0.3 + 0.4 * tele.frac;
-  g.lineWidth = 1;
-  g.setLineDash([3, 4]);
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(lx, ly); g.stroke();
-  g.setLineDash([]);
-  g.beginPath(); g.arc(lx, ly, 3.5, 0, Math.PI * 2); g.stroke();
-}
 
 // Same body shape, two palettes — the fire sword's "powered up" recolor of
 // the whole knight, not just the blade. Mirrors SKELETON_PALETTES: one grid
@@ -12301,6 +12227,20 @@ function drawKnightChargeTravel(g, tele, facing) {
 // contrast itself has to carry that read. Every plate (helm, pauldrons,
 // chest) gets its own highlight rather than just one patch on the chest.
 
+/**
+ * The windup telegraph, painted into `g` at the hero in world coordinates:
+ * the wedge the dash will sweep and the mark it will end on. Takes the context
+ * it paints into, so devHooks can read back what it asks the canvas for.
+ */
+function drawKnightChargeTelegraph(g, tele) {
+  const lift = leapLiftPx();
+  paintChargeTelegraph(g, {
+    x: player.x, y: player.y + CONFIG.hudHeight - lift,
+    angle: tele.angle, half: tele.half, radius: tele.radius, frac: tele.frac,
+    endX: tele.endX, endY: tele.endY + CONFIG.hudHeight - lift, t: loopT,
+  });
+}
+
 function drawKnight() {
   const px = player.x, py = player.y + CONFIG.hudHeight, f = player.facing;
   // Off the ground while THE LEAP carries him. The ground shadow below has
@@ -12308,11 +12248,13 @@ function drawKnight() {
   // a body still pinned to the floor reads as a drawing mistake rather than as
   // a jump. Applied to the whole transform so the spear and the bloodlust
   // drops rise with him.
-  ctx.save(); ctx.translate(px, py - leapLiftPx()); ctx.scale(f, 1);
-
   // ── Charge windup: the wedge he is about to sweep, and where it lands him ─
+  // World coordinates, before the body's mirrored frame, so the wedge needs no
+  // mirrorAngle and sits behind him.
   const telegraph = knightChargeTelegraph();
-  if (telegraph) drawKnightChargeTelegraph(ctx, telegraph, f);
+  if (telegraph) drawKnightChargeTelegraph(ctx, telegraph);
+
+  ctx.save(); ctx.translate(px, py - leapLiftPx()); ctx.scale(f, 1);
 
   // Ground shadow. Drawn at the ground rather than at the body: the leap
   // lifts the whole transform, and a shadow that rises with him is the exact
@@ -17367,7 +17309,7 @@ export const devHooks = {
   knightTelegraph: () => knightChargeTelegraph(),
   paintKnightTelegraph(target) {
     const tele = knightChargeTelegraph();
-    if (tele) drawKnightChargeTelegraph(target, tele, player.facing);
+    if (tele) drawKnightChargeTelegraph(target, tele);
     return tele;
   },
   // Charge/release run off keydown/keyup edges rather than the held `keys`

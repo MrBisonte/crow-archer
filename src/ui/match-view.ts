@@ -8,6 +8,7 @@
  */
 
 import {
+  type CharacterKind,
   EntityKind,
   PlayerState,
   type EntitySnapshot,
@@ -17,7 +18,14 @@ import {
   type Snapshot,
   type WinCondition,
 } from '../net/protocol';
-import { SECONDARY_AMMO_MAX, unpackPlayerState, unpackShotState, ShotFlavourCode } from '../net/entity-state';
+import {
+  AbilityPhase,
+  SECONDARY_AMMO_MAX,
+  type PlayerVisualState,
+  unpackPlayerState,
+  unpackShotState,
+  ShotFlavourCode,
+} from '../net/entity-state';
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES } from '../render/tiles';
@@ -25,6 +33,14 @@ import { drawCharacter } from '../render/characters';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
+import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
+import { paintPowerDraw } from '../render/archer-fx';
+import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
+import { BLINK_FX_SECS, paintBlinkArrival } from '../render/wizard-fx';
+import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
+import { paintMark } from '../render/mark-fx';
+import { clamp01 } from '../render/stamps';
+import * as FIGURES from '../sim/weapon-figures';
 
 import { Interpolator } from '../net/interpolation';
 import { Predictor } from '../net/prediction';
@@ -41,13 +57,29 @@ import {
 import { MovementWorld } from '../sim/movement-world';
 import type { Transport } from '../net/transport';
 
-/** Wire code to the art that draws it. One entry per flavour, and no branch. */
-const FLAVOUR_ART: Record<number, ShotFlavour> = {
+/**
+ * Wire code to the art that draws it. One entry per flavour, and no branch.
+ * Keyed by the code union, so a new code without art fails to compile rather
+ * than flying as an arrow (`a-second-copy-of-a-union-hides-a-missing-painter`).
+ */
+const FLAVOUR_ART: Readonly<Record<ShotFlavourCode, ShotFlavour>> = {
   [ShotFlavourCode.ARROW]: 'arrow',
   [ShotFlavourCode.BOLT]: 'bolt',
   [ShotFlavourCode.DYNAMITE]: 'dynamite',
   [ShotFlavourCode.SATCHEL]: 'satchel',
+  [ShotFlavourCode.SHOCK]: 'shock',
 };
+
+/**
+ * How far a knight's dash carries him, in world px: his walking speed, for as
+ * long as the dash runs, times what the dash adds. The same three figures
+ * `Charge` in `src/sim/abilities.ts` derives its reach from.
+ */
+const KNIGHT_DASH_REACH =
+  CHARACTER_STATS.knight.speed * FIGURES.KNIGHT_DASH_SPEED_MULT * FIGURES.KNIGHT_DASH_SECS;
+
+/** The multiplayer dash hits a full circle around the knight, not a wedge. */
+const KNIGHT_DASH_HALF_ARC = Math.PI;
 
 
 /**
@@ -177,6 +209,8 @@ export class MatchView {
   /** Simulated time owed but not yet stepped, carried between frames. */
   #owedMs = 0;
   readonly #effects = new HitEffects();
+  /** When each body's third-ability phase began, for the art that times off it. */
+  readonly #phases = new AbilityPhases();
   /** This character's second weapon, which the mode and the character decide. */
   readonly #secondary: Secondary;
   /** This character's own max health, for the fallback before a snapshot arrives. */
@@ -268,7 +302,7 @@ export class MatchView {
     this.#interpolator.push(snap, this.#now());
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
-    this.#effects.observe(snap, this.#now());
+    this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
   }
@@ -309,24 +343,11 @@ export class MatchView {
   #tick(keys: Record<string, boolean>, aim: AimInput): void {
     // A dead player is ignored by the server, so holding a key while waiting to
     // respawn would predict a walk that every snapshot then takes back.
-    const dead = this.#ownState() === PlayerState.DEAD;
-    this.#raw = {
-      up: !dead && anyDown(keys, MOVE_KEYS.up),
-      down: !dead && anyDown(keys, MOVE_KEYS.down),
-      left: !dead && anyDown(keys, MOVE_KEYS.left),
-      right: !dead && anyDown(keys, MOVE_KEYS.right),
-      fire: !dead && (aim.fire || !!keys[FIRE_KEY]),
-      // Right mouse, or Q for a keyboard alone. Dynamite in a duel; the
-      // archer's second weapon in co-op; the satchel for the ranger.
-      // Gated on actually carrying a secondary. A wizard in co-op carries
-      // none, and without this the HUD wound a charge up that the server
-      // would never throw: the weapon looked loaded and did nothing.
-      special:
-        !dead && this.#secondary.kind !== 'none' &&
-        (aim.special || DYNAMITE_KEYS.some((k) => !!keys[k])),
-      snipe: false,
+    this.#raw = rawInputFrom(keys, aim, {
+      dead: this.#ownState() === PlayerState.DEAD,
+      carriesSecondary: this.#secondary.kind !== 'none',
       aimAngle: this.#angleTo(aim),
-    };
+    });
 
     // A held throw winds up at the same rate the server counts it, so the bar
     // and the distance agree. Only dynamite has a wind-up: the satchel's
@@ -452,6 +473,12 @@ export class MatchView {
     const start = this.#starts.find((s) => s.id === e.id);
     const visual = unpackPlayerState(e.state);
     const walk = this.#walkPhaseOf(e);
+    const character = start?.character ?? 'archer';
+    const now = this.#now();
+    const ability = this.#phases.observe(e.id, visual.ability, e.x, e.y, visual.aim, now);
+    if (!visual.dead && character === 'knight' && ability.phase === AbilityPhase.WINDING) {
+      this.#drawWindUp(e, visual, phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS), loopT);
+    }
     drawCharacter(
       this.#ctx,
       {
@@ -473,8 +500,75 @@ export class MatchView {
       HUD_HEIGHT,
     );
     if (!visual.dead) {
-      const maxHp = CHARACTER_STATS[start?.character ?? 'archer'].maxHp;
+      this.#drawAbility(e, character, visual, ability, now, loopT);
+      const maxHp = CHARACTER_STATS[character].maxHp;
       this.#drawHealthBar(e, e.y + HUD_HEIGHT, visual.shielded, maxHp);
+      if (visual.marked) paintMark(this.#ctx, e.x, e.y + HUD_HEIGHT, loopT);
+    }
+  }
+
+  /**
+   * The knight's wind-up telegraph, under his body: the circle the dash will
+   * hit and the point it ends on, coloured by how long he has held. The end
+   * point is the full reach on open ground; a wall in the way is not probed.
+   */
+  #drawWindUp(e: EntitySnapshot, visual: PlayerVisualState, age: number, loopT: number): void {
+    paintChargeTelegraph(this.#ctx, {
+      x: e.x,
+      y: e.y + HUD_HEIGHT,
+      angle: visual.aim,
+      half: KNIGHT_DASH_HALF_ARC,
+      radius: FIGURES.KNIGHT_CHARGE_RADIUS,
+      frac: clamp01(age),
+      endX: e.x + Math.cos(visual.aim) * KNIGHT_DASH_REACH,
+      endY: e.y + HUD_HEIGHT + Math.sin(visual.aim) * KNIGHT_DASH_REACH,
+      t: loopT,
+    });
+  }
+
+  /**
+   * A body's third ability, over it, with the painters single player uses: the
+   * archer's draw, the knight's dash, the wizard's blink arrival. Each is timed
+   * from when its phase began on this client, since the wire carries only the
+   * phase. The knight's wind-up is drawn under the body instead, in
+   * {@link MatchView.#drawWindUp}.
+   */
+  #drawAbility(
+    e: EntitySnapshot,
+    character: CharacterKind,
+    visual: PlayerVisualState,
+    ability: BodyAbility,
+    now: number,
+    loopT: number,
+  ): void {
+    const ctx = this.#ctx;
+    const y = e.y + HUD_HEIGHT;
+    if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
+      const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
+      paintPowerDraw(ctx, { x: e.x, y, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
+    }
+    if (character === 'knight' && ability.phase === AbilityPhase.SURGING) {
+      const secs = (now - ability.since) / 1000;
+      paintChargeDash(ctx, {
+        x: e.x,
+        y,
+        angle: ability.aimAtStart,
+        radius: FIGURES.KNIGHT_CHARGE_RADIUS,
+        arc: KNIGHT_DASH_HALF_ARC * 2,
+        frac: clamp01(ability.heldMs / (FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS * 1000)),
+        progress: secs / FIGURES.KNIGHT_DASH_SECS,
+        tick: (secs % FIGURES.KNIGHT_CHARGE_TICK_SECS) / FIGURES.KNIGHT_CHARGE_TICK_SECS,
+      });
+    }
+    if (character === 'wizard' && ability.phase === AbilityPhase.SURGING) {
+      paintBlinkArrival(ctx, {
+        fromX: ability.fromX,
+        fromY: ability.fromY + HUD_HEIGHT,
+        toX: e.x,
+        toY: y,
+        radius: FIGURES.BLINK_PULSE_RADIUS,
+        age: phaseAge(ability, now, BLINK_FX_SECS),
+      });
     }
   }
 
@@ -607,6 +701,11 @@ export class MatchView {
       const y = effect.y + HUD_HEIGHT;
       const fade = 1 - progress;
       const death = effect.kind === EffectKind.DEATH;
+
+      if (effect.angle !== null) {
+        const age = (now - effect.startedAt) / (HIT_FX_SECS * 1000);
+        paintHitFx(ctx, { kind: 'steel', x: effect.x, y, angle: effect.angle, age });
+      }
 
       ctx.globalAlpha = fade;
       ctx.strokeStyle = death ? '#FF3B30' : '#FFFFFF';
@@ -753,6 +852,46 @@ export class MatchView {
     const secs = Math.floor(left % 60);
     return `${score}  ${mins}:${String(secs).padStart(2, '0')}`;
   }
+}
+
+/** The key that fires a hero's third ability: Shift, as in single player. */
+const THIRD_KEY = 'Shift';
+
+/** What about this client's own body decides which keys count. */
+export interface InputGate {
+  /** A dead player is ignored by the server, so nothing is sent. */
+  readonly dead: boolean;
+  /** Whether this character carries a second weapon at all. */
+  readonly carriesSecondary: boolean;
+  /** Where the body aims, in radians. */
+  readonly aimAngle: number;
+}
+
+/**
+ * The input this client sends for one tick, from the held keys and the mouse.
+ * Pure, so a test can hold a key without a canvas or a socket.
+ */
+export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate: InputGate): RawInput {
+  // A dead player is ignored by the server, so holding a key while waiting to
+  // respawn would predict a walk that every snapshot then takes back.
+  const live = !gate.dead;
+  return {
+    up: live && anyDown(keys, MOVE_KEYS.up),
+    down: live && anyDown(keys, MOVE_KEYS.down),
+    left: live && anyDown(keys, MOVE_KEYS.left),
+    right: live && anyDown(keys, MOVE_KEYS.right),
+    fire: live && (aim.fire || !!keys[FIRE_KEY]),
+    // Right mouse, or F for a keyboard alone. Dynamite in a duel; the archer's
+    // second weapon in co-op; the satchel for the ranger. Gated on actually
+    // carrying a secondary. A wizard in co-op carries none, and without this
+    // the HUD wound a charge up that the server would never throw: the weapon
+    // looked loaded and did nothing.
+    special: live && gate.carriesSecondary && (aim.special || DYNAMITE_KEYS.some((k) => !!keys[k])),
+    // The third ability. This was hard-coded false, so no third ability ever
+    // left a browser in a match.
+    snipe: live && !!keys[THIRD_KEY],
+    aimAngle: gate.aimAngle,
+  };
 }
 
 function blankInput(): RawInput {

@@ -486,6 +486,112 @@ export function paintWhirlwind(ctx: CanvasRenderingContext2D, p: WhirlwindPose):
   ctx.restore();
 }
 
+// ── Charge wind-up ──────────────────────────────────────────────────────────
+
+/**
+ * Everything the wind-up telegraph needs: the wedge the dash will sweep, how
+ * hard it is held, and the point the dash ends on. World coordinates, like the
+ * dash: `angle` is the live aim and needs no `mirrorAngle`.
+ */
+export interface ChargeTelegraphPose {
+  /** The knight, in the frame everything else is drawn in. */
+  readonly x: number;
+  readonly y: number;
+  /** The heading the dash would take if released now, in radians. */
+  readonly angle: number;
+  /** Half the wedge's sweep, in radians. `Math.PI` draws a full circle. */
+  readonly half: number;
+  /** The wedge's reach, in world px: the reach the dash hits with. */
+  readonly radius: number;
+  /** How far through the longest hold, 0 to 1. Colour, weight and streaks. */
+  readonly frac: number;
+  /** Where the dash stops, in the same frame as `x`/`y`. */
+  readonly endX: number;
+  readonly endY: number;
+  /** A free-running clock in seconds, for the pulse and the streaks. */
+  readonly t: number;
+}
+
+/**
+ * Paints the wind-up telegraph: the wedge the dash will sweep, and a dashed
+ * line to the mark it will end on. Saves and restores the context. Call it
+ * *outside* the knight's `scale(facing, 1)`, before the body, so it sits
+ * behind him.
+ *
+ * Moved here out of `game.js` (`drawKnightChargeReach`,
+ * `drawKnightChargeTravel`) so the multiplayer view can draw the same promise.
+ * The reach is still the sim's: nothing below states a radius or an arc.
+ */
+export function paintChargeTelegraph(ctx: CanvasRenderingContext2D, p: ChargeTelegraphPose): void {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  paintChargeReach(ctx, p);
+  paintChargeTravel(ctx, p);
+  ctx.restore();
+}
+
+/**
+ * The wedge: a dashed outline at its true reach, filled with streaks
+ * converging on the blade. How hard the charge is held shows in colour, alpha,
+ * glow and streak count, never in the radius: reach does not grow with the
+ * hold, and a wedge that grew with it would promise a range the dash never has.
+ */
+function paintChargeReach(g: CanvasRenderingContext2D, p: ChargeTelegraphPose): void {
+  const col = chargeCommitColour(p.frac);
+  const pulse = 0.7 + 0.3 * Math.sin(p.t * 4);
+  g.strokeStyle = col;
+  g.shadowColor = col;
+  g.shadowBlur = 6 + 10 * p.frac + (p.frac >= 1 ? 6 * Math.sin(p.t * 18) : 0);
+  // Dashed pie outline: the sapper reticle's blast-ring read, narrowed from a
+  // circle to the wedge this actually reaches.
+  g.globalAlpha = (0.3 + 0.5 * p.frac) * pulse;
+  g.lineWidth = 1.2 + 1.3 * p.frac;
+  g.setLineDash([4, 5]);
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.arc(0, 0, p.radius, p.angle - p.half, p.angle + p.half);
+  g.closePath();
+  g.stroke();
+  g.setLineDash([]);
+  // Streaks converging on the blade: more of them, and livelier, near full.
+  const streaks = 3 + Math.round(4 * p.frac);
+  for (let i = 0; i < streaks; i++) {
+    const a = p.angle - p.half + ((i + 0.5) / streaks) * p.half * 2;
+    const inner = p.radius * (0.4 + 0.3 * Math.sin(p.t * (8 + 10 * p.frac) + i * 1.7));
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    g.beginPath();
+    g.moveTo(ca * inner, sa * inner);
+    g.lineTo(ca * p.radius, sa * p.radius);
+    g.stroke();
+  }
+}
+
+/**
+ * Where the wedge is carried to: a dashed line along the heading to the point
+ * the dash stops at, ringed. The dash drags the knight the length of this line
+ * whatever he does after letting go, which a fill bar cannot state.
+ */
+function paintChargeTravel(g: CanvasRenderingContext2D, p: ChargeTelegraphPose): void {
+  const col = chargeCommitColour(p.frac);
+  const lx = p.endX - p.x;
+  const ly = p.endY - p.y;
+  g.strokeStyle = col;
+  g.shadowColor = col;
+  g.shadowBlur = 4;
+  g.globalAlpha = 0.3 + 0.4 * p.frac;
+  g.lineWidth = 1;
+  g.setLineDash([3, 4]);
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(lx, ly);
+  g.stroke();
+  g.setLineDash([]);
+  g.beginPath();
+  g.arc(lx, ly, 3.5, 0, TAU);
+  g.stroke();
+}
+
 // ── Charge dash ─────────────────────────────────────────────────────────────
 
 /**
