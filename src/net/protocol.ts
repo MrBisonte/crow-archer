@@ -32,7 +32,7 @@ export type { MapKind };
  * message repeats it. This keeps the version out of SNAPSHOT, which is sent
  * 20 times a second.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Players in one room. Fixed at 4: 4-player co-op or 2v2 deathmatch. */
 export const MAX_PLAYERS = 4;
@@ -282,7 +282,9 @@ export type ErrorCode =
   // No free room code turned up, or the server is at its room cap
   | 'SERVER_FULL'
   // Create or join arrived from a connection that already holds a seat
-  | 'ALREADY_IN_ROOM';
+  | 'ALREADY_IN_ROOM'
+  // A pick of a hero a teammate already holds: one of each per team
+  | 'CHARACTER_TAKEN';
 
 // ---------------------------------------------------------------------------
 // Messages
@@ -414,6 +416,7 @@ const ERROR_CODES: readonly ErrorCode[] = [
   'NOT_HOST',
   'SERVER_FULL',
   'ALREADY_IN_ROOM',
+  'CHARACTER_TAKEN',
 ];
 
 const ENTITY_KINDS: readonly EntityKind[] = Object.values(EntityKind);

@@ -195,6 +195,51 @@ describe('RoomStore', () => {
     });
   });
 
+  // Alex's call on 2026-12-22: one of each hero per team. A new room opens in
+  // deathmatch, where slots 0 and 2 are team A and slots 1 and 3 team B.
+  describe('one of each hero per team', () => {
+    const pickOf = (slot: number) => ok(store.viewOf('AAAA')).slots[slot]!.character;
+
+    beforeEach(() => {
+      ok(store.create(10, 'alex'));
+      ok(store.join(11, 'AAAA', 'sam'));
+      ok(store.join(12, 'AAAA', 'kim'));
+    });
+
+    it('seats a joiner as the first hero their team lacks', () => {
+      // Slot 1 is alone on team B, so it keeps the archer slot 0 holds on A.
+      expect([pickOf(0), pickOf(1), pickOf(2)]).toEqual(['archer', 'archer', 'wizard']);
+    });
+
+    it('refuses a hero a teammate holds, and leaves the seat as it was', () => {
+      expect(store.setCharacter(12, 'archer')).toEqual({ ok: false, error: 'CHARACTER_TAKEN' });
+      expect(pickOf(2)).toBe('wizard');
+    });
+
+    it('lets each team hold the same hero', () => {
+      ok(store.setCharacter(11, 'wizard'));
+      expect([pickOf(1), pickOf(2)]).toEqual(['wizard', 'wizard']);
+    });
+
+    it('lets a seat pick its own hero again', () => {
+      expect(ok(store.setCharacter(12, 'wizard')).slots[2]!.character).toBe('wizard');
+    });
+
+    it('moves the later seat to a free hero when a mode change puts two on one team', () => {
+      ok(store.setReady(11, Readiness.READY));
+      const view = ok(store.setMode(10, 'coop'));
+      // Co-op is one team: slot 1's archer meets slot 0's, and slot 2 holds the wizard.
+      expect(view.slots.map((s) => s.character)).toEqual(['archer', 'knight', 'wizard']);
+      expect(view.slots[1]!.ready).toBe(false);
+    });
+
+    it('fills a co-op room of four with four different heroes', () => {
+      ok(store.setMode(10, 'coop'));
+      ok(store.join(13, 'AAAA', 'lee'));
+      expect(new Set(ok(store.viewOf('AAAA')).slots.map((s) => s.character)).size).toBe(MAX_PLAYERS);
+    });
+  });
+
   describe('mode and teams', () => {
     beforeEach(() => {
       ok(store.create(10, 'alex'));

@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r20 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. |
+| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. One of each hero per team: `CHARACTER_TAKEN`, protocol version 6, a joiner takes the first free hero, and a mode change moves the later seat. Page 476,385 B. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -96,10 +96,6 @@ session saying so. Replace it with the real value.
   (`a-ledger-claim-about-the-wire-was-never-checked`). Round 19 sends it and
   draws all five. Alex saw the knight and the mark in a match on 2026-12-22 and
   picked the looks: brackets for the mark, zigzag for the shock round.
-- **A duplicate hero pick.** Alex's call on 2026-12-22: banned per team. Not
-  built: it needs a refusal code in `src/net/protocol.ts`, a first free hero
-  on join (every seat starts as `archer`), and a rule for a mode change that
-  re-teams two seats onto one team (co-op is one team). Round 20.
 - **Two figures for one thing.** `wizBoltCooldown` and the Staff's rate.
   `satchelThrowSpeed` is a second copy of `dynamiteSpeed` inside `CONFIG`.
   No call asked.
