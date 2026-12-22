@@ -168,6 +168,13 @@ describe('RoomStore', () => {
       expect(store.setReady(11, Readiness.NOT_READY)).toEqual({ ok: false, error: 'ROOM_IN_MATCH' });
     });
 
+    it('refuses a mode change, which would re-team the seats and move their heroes', () => {
+      // Both seats are archers on opposite deathmatch teams; co-op would put
+      // them on one team and move slot 1 to another hero mid-match.
+      expect(store.setMode(10, 'coop')).toEqual({ ok: false, error: 'ROOM_IN_MATCH' });
+      expect(ok(store.viewOf('AAAA')).slots.map((s) => s.character)).toEqual(['archer', 'archer']);
+    });
+
     it('takes both again once the match has ended', () => {
       store.endMatch('AAAA');
       expect(ok(store.setCharacter(11, 'knight')).slots[1]!.character).toBe('knight');

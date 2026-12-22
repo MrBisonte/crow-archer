@@ -137,13 +137,9 @@ function settlePicks(room: Room): void {
   room.seats.forEach((seat, slot) => {
     if (!seat) return;
     const team = teamFor(slot, room.mode);
-    const clash = room.seats.some(
-      (other, otherSlot) =>
-        other !== undefined &&
-        otherSlot < slot &&
-        teamFor(otherSlot, room.mode) === team &&
-        other.character === seat.character,
-    );
+    const clash = room.seats
+      .slice(0, slot)
+      .some((o, s) => o?.character === seat.character && teamFor(s, room.mode) === team);
     if (!clash) return;
     seat.character = firstFree(teammatePicks(room, slot));
     seat.readiness = Readiness.NOT_READY;
@@ -269,6 +265,9 @@ export class RoomStore {
     if (!found) return err('NOT_IN_ROOM');
     const { room, slot } = found;
     if (room.host !== slot) return err('NOT_HOST');
+    // Sealed for the same reason a pick is: the running world was built from
+    // the teams and heroes a mode change would rewrite.
+    if (room.phase === RoomPhase.IN_MATCH) return err('ROOM_IN_MATCH');
 
     room.mode = mode;
     settlePicks(room);

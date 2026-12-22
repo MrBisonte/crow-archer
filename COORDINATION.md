@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r20 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. One of each hero per team: `CHARACTER_TAKEN`, protocol version 6, a joiner takes the first free hero, and a mode change moves the later seat. Page 476,385 B. |
+| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. One of each hero per team: `CHARACTER_TAKEN`, protocol version 6, a joiner takes the first free hero, and a mode change moves the later seat. Page 476,385 B. Review fixes: a refused pick reverts in the lobby, a mode change is refused mid-match, and the clash check in `settlePicks` is 3 lines. PR #60 is open as a draft. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
