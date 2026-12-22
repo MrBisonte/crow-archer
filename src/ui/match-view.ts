@@ -349,24 +349,11 @@ export class MatchView {
   #tick(keys: Record<string, boolean>, aim: AimInput): void {
     // A dead player is ignored by the server, so holding a key while waiting to
     // respawn would predict a walk that every snapshot then takes back.
-    const dead = this.#ownState() === PlayerState.DEAD;
-    this.#raw = {
-      up: !dead && anyDown(keys, MOVE_KEYS.up),
-      down: !dead && anyDown(keys, MOVE_KEYS.down),
-      left: !dead && anyDown(keys, MOVE_KEYS.left),
-      right: !dead && anyDown(keys, MOVE_KEYS.right),
-      fire: !dead && (aim.fire || !!keys[FIRE_KEY]),
-      // Right mouse, or Q for a keyboard alone. Dynamite in a duel; the
-      // archer's second weapon in co-op; the satchel for the ranger.
-      // Gated on actually carrying a secondary. A wizard in co-op carries
-      // none, and without this the HUD wound a charge up that the server
-      // would never throw: the weapon looked loaded and did nothing.
-      special:
-        !dead && this.#secondary.kind !== 'none' &&
-        (aim.special || DYNAMITE_KEYS.some((k) => !!keys[k])),
-      snipe: false,
+    this.#raw = rawInputFrom(keys, aim, {
+      dead: this.#ownState() === PlayerState.DEAD,
+      carriesSecondary: this.#secondary.kind !== 'none',
       aimAngle: this.#angleTo(aim),
-    };
+    });
 
     // A held throw winds up at the same rate the server counts it, so the bar
     // and the distance agree. Only dynamite has a wind-up: the satchel's
@@ -871,6 +858,46 @@ export class MatchView {
     const secs = Math.floor(left % 60);
     return `${score}  ${mins}:${String(secs).padStart(2, '0')}`;
   }
+}
+
+/** The key that fires a hero's third ability: Shift, as in single player. */
+const THIRD_KEY = 'Shift';
+
+/** What about this client's own body decides which keys count. */
+export interface InputGate {
+  /** A dead player is ignored by the server, so nothing is sent. */
+  readonly dead: boolean;
+  /** Whether this character carries a second weapon at all. */
+  readonly carriesSecondary: boolean;
+  /** Where the body aims, in radians. */
+  readonly aimAngle: number;
+}
+
+/**
+ * The input this client sends for one tick, from the held keys and the mouse.
+ * Pure, so a test can hold a key without a canvas or a socket.
+ */
+export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate: InputGate): RawInput {
+  // A dead player is ignored by the server, so holding a key while waiting to
+  // respawn would predict a walk that every snapshot then takes back.
+  const live = !gate.dead;
+  return {
+    up: live && anyDown(keys, MOVE_KEYS.up),
+    down: live && anyDown(keys, MOVE_KEYS.down),
+    left: live && anyDown(keys, MOVE_KEYS.left),
+    right: live && anyDown(keys, MOVE_KEYS.right),
+    fire: live && (aim.fire || !!keys[FIRE_KEY]),
+    // Right mouse, or F for a keyboard alone. Dynamite in a duel; the archer's
+    // second weapon in co-op; the satchel for the ranger. Gated on actually
+    // carrying a secondary. A wizard in co-op carries none, and without this
+    // the HUD wound a charge up that the server would never throw: the weapon
+    // looked loaded and did nothing.
+    special: live && gate.carriesSecondary && (aim.special || DYNAMITE_KEYS.some((k) => !!keys[k])),
+    // The third ability. This was hard-coded false, so no third ability ever
+    // left a browser in a match.
+    snipe: live && !!keys[THIRD_KEY],
+    aimAngle: gate.aimAngle,
+  };
 }
 
 function blankInput(): RawInput {
