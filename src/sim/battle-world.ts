@@ -589,15 +589,14 @@ export class BattleWorld implements World {
 
   /** Turns held buttons into whatever the held weapon makes of them. */
   #act(f: Fighter, cmd: InputCommand): void {
-    // The third key first, because an untouchable wind-up owns the swing, as
-    // it does in `game.js`: an attack from inside it would be free for as long
-    // as the key is held.
+    // The third key first, because the knight's wind-up owns the swing, as it
+    // does in `game.js`: he cannot attack until he lets go.
     this.#useAbility(f, (cmd.buttons & Button.SNIPE) !== 0);
-    const windingUntouchable =
+    const windingUnarmed =
       f.third.on === 'release' &&
       f.third.windUp !== null &&
-      f.third.hold.windUp === 'rooted-and-untouchable';
-    if (windingUntouchable) return;
+      f.third.hold.windUp === 'rooted-and-unarmed';
+    if (windingUnarmed) return;
     if (cmd.buttons & Button.FIRE && f.cooldown <= 0) {
       f.cooldown = f.weapon.cooldownTicks;
       this.#apply(f, f.weapon.use());
@@ -632,11 +631,6 @@ export class BattleWorld implements World {
         f.third.windUp = 0;
       } else {
         f.third.windUp = Math.min(f.third.hold.windUpTicks, f.third.windUp + 1);
-      }
-      // Renewed every tick rather than granted for the whole wind-up, so
-      // letting go ends the protection with the root that bought it.
-      if (f.third.hold.windUp === 'rooted-and-untouchable') {
-        f.invulnerable = Math.max(f.invulnerable, 2);
       }
       return;
     }

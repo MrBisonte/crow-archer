@@ -598,7 +598,8 @@ export class PowderCharge implements Weapon {
  */
 export const STORM_BLAST_RADIUS = 180;
 export const STORM_DAMAGE = DYNAMITE_DAMAGE;
-export const STORM_COOLDOWN_TICKS = ticks(6);
+/** Alex's call on 2026-12-22: single player's `stormCooldown`, 10 s, in both runtimes. */
+export const STORM_COOLDOWN_TICKS = ticks(10);
 
 /**
  * The knight's real secondary, replacing the dynamite stand-in.

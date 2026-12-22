@@ -280,11 +280,12 @@ describe('wizard', () => {
       expect(CONFIG.stormBlastRadius).toBe(450);
       expect(STORM_BLAST_RADIUS).toBe(180);
     });
-    it('cooldown — diverged: STORM_COOLDOWN_TICKS=6s vs stormCooldown=10s', () => {
+    // Alex's call on 2026-12-22: one storm cooldown, single player's 10 s.
+    it('cooldown — matched: STORM_COOLDOWN_TICKS is stormCooldown', () => {
       expect(CONFIG.stormCooldown).toBe(10);
       expect(burst.tickIntervalTicks).toBe(0); // instant, not channelled
       expect(new LightningStorm().cooldownTicks).toBe(STORM_COOLDOWN_TICKS);
-      expect(STORM_COOLDOWN_TICKS).toBe(ticks(6));
+      expect(STORM_COOLDOWN_TICKS).toBe(ticks(CONFIG.stormCooldown));
     });
 
     // COULD NOT COMPARE
@@ -788,13 +789,17 @@ describe('knight: the charge', () => {
         * CONFIG.knightChargeDashDuration,
     );
   });
-  it('the wind-up protects and the DASH does not — shared rule', () => {
-    // `damagePlayer` returns early on `knightCharge.on` and says in its own
-    // comment that the dash afterwards is exposed. The multiplayer travel
-    // carries no i-frames for exactly that reason.
-    expect(charge.trigger.on === 'release' && charge.trigger.windUp)
-      .toBe('rooted-and-untouchable');
+  it('the DASH is exposed in both — shared rule', () => {
+    // `damagePlayer` says in its own comment that the dash is exposed, and
+    // the multiplayer travel carries no i-frames.
     expect(travel.invulnerableTicks).toBe(0);
+  });
+  it('the wind-up — diverged: untouchable in single player, unarmed only in a match', () => {
+    // Alex's call on 2026-12-22. `damagePlayer` returns early on
+    // `knightCharge.on`, which costs nothing against crows; a match has only
+    // players, where an untouchable hold had no limit.
+    expect(charge.trigger.on === 'release' && charge.trigger.windUp)
+      .toBe('rooted-and-unarmed');
   });
 
   it('HOW THE HOLD IS MEASURED — diverged, structurally: a wall clock vs ticks', () => {
@@ -863,10 +868,9 @@ describe('ranger: the mark', () => {
     'the multiplier — legacy rangerMarkCritMult=2.5 multiplies BOSS damage, ' +
       'and CONFIG\'s own comment says why: an ordinary body has one hit point ' +
       'and dies to any bolt, so a crit on a crow is a number nobody can see. ' +
-      'MARK_DAMAGE_MULTIPLIER=2.5 in abilities.ts multiplies damage to a ' +
-      '10-point PLAYER, which is a different question answered with the same ' +
-      'number because it is the only number anyone has stated. Flagged for a ' +
-      'product decision rather than asserted equal',
+      'MARK_DAMAGE_MULTIPLIER=2 in abilities.ts multiplies damage to a ' +
+      '10-point PLAYER, a different question that Alex answered on 2026-12-22. ' +
+      'Two figures for two questions, so not asserted equal',
   );
   it.todo(
     'what it settles on — legacy `markTarget` prefers the BOSS outright and ' +

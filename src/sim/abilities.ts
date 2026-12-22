@@ -130,15 +130,15 @@ export type AbilityTrigger =
  * What holding the key costs, for the two abilities that are held.
  *
  * Both root: neither the archer nor the knight may move while the meter fills,
- * and that is the price of every figure the hold buys. They differ in what
- * being rooted is worth. `damagePlayer` in `game.js` refuses a hit outright
- * while the knight winds up -- "his whole defence for those seconds: he cannot
- * move or attack, so he eats nothing" -- and says in the next breath that the
- * DASH afterwards is exposed. The archer gets no such protection: he stands
- * there and takes it, which is why his draw is a gamble and the knight's is a
- * commitment.
+ * and that is the price of every figure the hold buys. The knight also cannot
+ * swing or spin until he lets go.
+ *
+ * Neither is protected in a match. `damagePlayer` in `game.js` refuses every
+ * hit while the knight winds up, which costs nothing against crows. Against
+ * players it was a body nobody could remove for as long as the key was held,
+ * and Alex's call on 2026-12-22 took it away here.
  */
-export type WindUpCost = 'rooted' | 'rooted-and-untouchable';
+export type WindUpCost = 'rooted' | 'rooted-and-unarmed';
 
 export type AbilityKind = 'draw' | 'blink' | 'charge' | 'mark' | 'shock';
 
@@ -206,15 +206,13 @@ export const SHOCK_DAMAGE = SAPPER_CHARGE_DAMAGE * SHOCK_DAMAGE_MULT;
 /**
  * What a hit on a marked body is multiplied by.
  *
- * **This is a product call nobody has made.** Single-player's 2.5 is a BOSS
- * multiplier, and it exists because "an ordinary body has one hit point and
- * dies to any bolt: a crit on a crow is a number nobody can see". A player is
- * neither: at 2.5 the ranger's burst goes from 2.1 to 5.25, which kills a
- * nine-point archer in two bursts and does it for the eight seconds the mark
- * lasts. Built at the single-player figure because that is the only number
- * anyone has stated, and kept here as one constant so changing it is one edit.
+ * Alex's call on 2026-12-22: double. Single-player's 2.5 is a BOSS multiplier,
+ * and it exists because "an ordinary body has one hit point and dies to any
+ * bolt: a crit on a crow is a number nobody can see". A player is neither: at
+ * 2.5 the ranger's burst went from 2.1 to 5.25, which killed a nine-point
+ * archer in two bursts. At 2 the same burst is 4.2.
  */
-export const MARK_DAMAGE_MULTIPLIER = 2.5;
+export const MARK_DAMAGE_MULTIPLIER = 2;
 
 /**
  * How long the ranger waits between marks.
@@ -323,9 +321,9 @@ export class Blink implements Ability {
  * The knight's charge: held in place to wind up, released to run.
  *
  * The slowest body on the roster, and this is the only thing that lets him
- * choose the distance a fight happens at. He is rooted and untouchable for the
- * wind-up and EXPOSED for the dash, which is the bargain the single-player game
- * strikes too. The angle is committed the instant the key comes up -- he cannot
+ * choose the distance a fight happens at. He is rooted and cannot swing for the
+ * wind-up, and EXPOSED for both the wind-up and the dash. Single player makes
+ * the wind-up untouchable; a match does not ({@link WindUpCost}). The angle is committed the instant the key comes up -- he cannot
  * steer, which is the whole of what the hold is deciding.
  *
  * `reach` is derived rather than stated: his own walking speed, for as long as
@@ -341,7 +339,7 @@ export class Charge implements Ability {
   readonly trigger = {
     on: 'release',
     windUpTicks: ticks(FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS),
-    windUp: 'rooted-and-untouchable',
+    windUp: 'rooted-and-unarmed',
   } as const;
 
   use(heldTicks: number): AbilityEffect[] {
@@ -365,10 +363,8 @@ export class Charge implements Ability {
           // charge uses.
           minReach: FIGURES.BLINK_MIN_REACH,
           durationTicks,
-          // None. The wind-up is where the knight is untouchable, and
-          // `damagePlayer` in `game.js` says so in as many words: the dash
-          // afterwards is exposed. A dash that were also immune would make the
-          // whole four and a half seconds free.
+          // None. `damagePlayer` in `game.js` says the dash is exposed, and a
+          // dash that were immune would make the knight's run free.
           invulnerableTicks: 0,
           pulse: {
             radius: FIGURES.KNIGHT_CHARGE_RADIUS,

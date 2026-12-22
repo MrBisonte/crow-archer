@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r20 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. |
+| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -96,17 +96,13 @@ session saying so. Replace it with the real value.
   (`a-ledger-claim-about-the-wire-was-never-checked`). Round 19 sends it and
   draws all five. Alex saw the knight and the mark in a match on 2026-12-22 and
   picked the looks: brackets for the mark, zigzag for the shock round.
-- **An untouchable wind-up has no time limit.** The knight is immune for as
-  long as Shift is held, in both runtimes. Against players that is a body
-  nobody can remove. A whirlwind started before the wind-up also keeps
-  spinning inside it. Both are calls for Alex: a cap on the hold, a refusal
-  while a burst runs, or a wind-up that is not immune against players.
-- **Calls round 16 left for Alex.** `MARK_DAMAGE_MULTIPLIER` 2.5 and
-  `MARK_COOLDOWN_TICKS` 12 s, one constant each in `src/sim/abilities.ts`. A
-  duplicate hero pick: ban it or not, and per team or per room; the code allows
-  it. `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6. `wizBoltCooldown`
-  and the Staff's rate stay two figures. `satchelThrowSpeed` is a second copy
-  of `dynamiteSpeed` inside `CONFIG`.
+- **A duplicate hero pick.** Alex's call on 2026-12-22: banned per team. Not
+  built: it needs a refusal code in `src/net/protocol.ts`, a first free hero
+  on join (every seat starts as `archer`), and a rule for a mode change that
+  re-teams two seats onto one team (co-op is one team). Round 20.
+- **Two figures for one thing.** `wizBoltCooldown` and the Staff's rate.
+  `satchelThrowSpeed` is a second copy of `dynamiteSpeed` inside `CONFIG`.
+  No call asked.
 
 ## Landed
 
