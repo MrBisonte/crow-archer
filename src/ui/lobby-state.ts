@@ -196,7 +196,11 @@ export function transitionLobby(
       if (state.screen === 'joining') {
         return { state: { ...initialLobbyState(), error: errorText }, send: [] };
       }
-      return { state: { ...state, error: errorText }, send: [] };
+      // A pick is shown before the server answers it. A refusal sends no room
+      // state, so the seat's own entry in the last one is what the server holds.
+      const mySlot = state.roomView?.slots.find((s) => s.id === state.userSlot);
+      const userCharacter = mySlot?.character ?? state.userCharacter;
+      return { state: { ...state, userCharacter, error: errorText }, send: [] };
     }
   }
 }

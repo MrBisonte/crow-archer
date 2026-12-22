@@ -992,7 +992,10 @@ describe('the third ability', () => {
   });
 
   describe('the knight charges', () => {
-    it('is rooted and untouchable while the key is down', () => {
+    // Alex's call on 2026-12-22: the wind-up roots him and takes his swing,
+    // and no longer makes him immune. Every hit in a match comes from a
+    // player, and an untouchable hold with no limit was a body nobody could remove.
+    it('is rooted while the key is down, and an archer still hurts him', () => {
       const w = battle({ characters: ['knight', 'archer'], at: DUEL_SEATS });
       const at = face(w);
       const inputs = new Map([
@@ -1003,9 +1006,13 @@ describe('the third ability', () => {
       // why the measurement begins after it rather than before.
       w.step(DT, inputs);
       const rooted = player(w, 0).x;
+      const before = player(w, 0).hp;
+      // Long enough for a second arrow, the first one only strips the shield, and
+      // short of the archer killing him, which ends the wind-up.
       for (let i = 0; i < 90; i++) w.step(DT, inputs);
+      expect(phaseOf(w, 0)).toBe(AbilityPhase.WINDING);
       expect(player(w, 0).x).toBe(rooted);
-      expect(shielded(w, 0)).toBe(true);
+      expect(player(w, 0).hp).toBeLessThan(before);
     });
 
     // Inside SPEAR_REACH of each other, so a swing that happens is one that lands.

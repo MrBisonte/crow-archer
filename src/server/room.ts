@@ -10,6 +10,7 @@
 
 import { Team } from '../sim/team';
 import {
+  CHARACTERS,
   DEFAULT_WIN_CONDITION,
   MAX_PLAYERS,
   type CharacterKind,
@@ -105,6 +106,44 @@ const okay = <T>(value: T): RoomResult<T> => ({ ok: true, value });
 function teamFor(slot: PlayerId, mode: GameMode): PlayerTeam {
   if (mode === 'coop') return Team.A;
   return slot % 2 === 0 ? Team.A : Team.B;
+}
+
+/** The heroes a seat's teammates hold. The seat's own pick is not counted. */
+function teammatePicks(room: Room, slot: PlayerId): Set<CharacterKind> {
+  const team = teamFor(slot, room.mode);
+  const picks = new Set<CharacterKind>();
+  room.seats.forEach((seat, other) => {
+    if (seat && other !== slot && teamFor(other, room.mode) === team) picks.add(seat.character);
+  });
+  return picks;
+}
+
+/**
+ * The first hero in roster order that `taken` leaves free. A team has at most
+ * MAX_PLAYERS seats and the roster has more heroes than that, so one is always
+ * free; the archer stands in only if the roster ever shrinks below the seats.
+ */
+function firstFree(taken: ReadonlySet<CharacterKind>): CharacterKind {
+  return CHARACTERS.find((c) => !taken.has(c)) ?? 'archer';
+}
+
+/**
+ * One of each hero per team, Alex's call on 2026-12-22. A mode change re-teams
+ * every seat, so two picks that were legal on opposite teams can meet on one:
+ * co-op is a single team. The lower seat keeps its hero; the higher one moves
+ * to the first free hero and is no longer ready, since it did not choose it.
+ */
+function settlePicks(room: Room): void {
+  room.seats.forEach((seat, slot) => {
+    if (!seat) return;
+    const team = teamFor(slot, room.mode);
+    const clash = room.seats
+      .slice(0, slot)
+      .some((o, s) => o?.character === seat.character && teamFor(s, room.mode) === team);
+    if (!clash) return;
+    seat.character = firstFree(teammatePicks(room, slot));
+    seat.readiness = Readiness.NOT_READY;
+  });
 }
 
 function viewOfRoom(room: Room): RoomView {
@@ -203,8 +242,10 @@ export class RoomStore {
     return { kind: 'updated', view: viewOfRoom(room) };
   }
 
+  /** Refuses a hero a teammate already holds, with CHARACTER_TAKEN. */
   setCharacter(conn: ConnectionId, character: CharacterKind): RoomResult<RoomView> {
-    return this.#updateSeat(conn, (seat) => {
+    return this.#updateSeat(conn, (seat, room, slot) => {
+      if (teammatePicks(room, slot).has(character)) return 'CHARACTER_TAKEN';
       seat.character = character;
       // A pick after readying would otherwise start the match on a stale choice
       seat.readiness = Readiness.NOT_READY;
@@ -215,14 +256,21 @@ export class RoomStore {
     return this.#updateSeat(conn, (seat) => { seat.readiness = readiness; });
   }
 
-  /** Host only. Changing mode re-teams every seat through teamFor. */
+  /**
+   * Host only. Changing mode re-teams every seat through teamFor, and a seat
+   * that lands on a teammate's hero moves to a free one ({@link settlePicks}).
+   */
   setMode(conn: ConnectionId, mode: GameMode): RoomResult<RoomView> {
     const found = this.#locate(conn);
     if (!found) return err('NOT_IN_ROOM');
     const { room, slot } = found;
     if (room.host !== slot) return err('NOT_HOST');
+    // Sealed for the same reason a pick is: the running world was built from
+    // the teams and heroes a mode change would rewrite.
+    if (room.phase === RoomPhase.IN_MATCH) return err('ROOM_IN_MATCH');
 
     room.mode = mode;
+    settlePicks(room);
     return okay(viewOfRoom(room));
   }
 
@@ -303,7 +351,8 @@ export class RoomStore {
   }
 
   #seat(room: Room, slot: PlayerId, conn: ConnectionId, name: string): void {
-    room.seats[slot] = { conn, name, character: 'archer', readiness: Readiness.NOT_READY };
+    const character = firstFree(teammatePicks(room, slot));
+    room.seats[slot] = { conn, name, character, readiness: Readiness.NOT_READY };
     this.#byConnection.set(conn, room.code);
   }
 
@@ -327,14 +376,19 @@ export class RoomStore {
    * SET_READY arriving here passes allReady and starts the match a second time,
    * on a fresh seed, under the one being played.
    */
-  #updateSeat(conn: ConnectionId, change: (seat: Seat) => void): RoomResult<RoomView> {
+  #updateSeat(
+    conn: ConnectionId,
+    change: (seat: Seat, room: Room, slot: PlayerId) => ErrorCode | void,
+  ): RoomResult<RoomView> {
     const found = this.#locate(conn);
     if (!found) return err('NOT_IN_ROOM');
     if (found.room.phase === RoomPhase.IN_MATCH) return err('ROOM_IN_MATCH');
     const seat = found.room.seats[found.slot];
     if (!seat) return err('NOT_IN_ROOM');
 
-    change(seat);
+    // A setter that refuses returns its code before it changes anything.
+    const refused = change(seat, found.room, found.slot);
+    if (refused) return err(refused);
     return okay(viewOfRoom(found.room));
   }
 

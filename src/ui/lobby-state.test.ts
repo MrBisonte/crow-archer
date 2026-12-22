@@ -140,6 +140,18 @@ describe('Lobby state machine', () => {
       expect(send).toEqual([{ type: 'SET_CHARACTER', character: 'knight' }]);
     });
 
+    it('goes back to the seat\'s own hero when the server refuses a pick', () => {
+      const state = { ...initialLobbyState(), screen: 'lobby' as const, roomView, userSlot: 0 };
+      const picked = transitionLobby(state, { type: 'PICK_CHARACTER', char: 'knight' }).state;
+      const { state: next } = transitionLobby(picked, {
+        type: 'RECV_ERROR',
+        code: 'CHARACTER_TAKEN',
+        message: 'Your team already has that hero.',
+      });
+      expect(next.userCharacter).toBe('archer');
+      expect(next.error).toBe('Your team already has that hero.');
+    });
+
     it('toggles readiness: not_ready -> pending_ready -> not_ready', () => {
       const state = {
         ...initialLobbyState(),

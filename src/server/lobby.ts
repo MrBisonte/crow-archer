@@ -84,6 +84,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   NOT_HOST: 'Only the host can do that.',
   SERVER_FULL: 'The server has no room to spare.',
   ALREADY_IN_ROOM: 'You are already in a room.',
+  CHARACTER_TAKEN: 'Your team already has that hero.',
 };
 
 export class Lobby {

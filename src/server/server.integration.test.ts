@@ -175,8 +175,17 @@ describe('lobby server over websockets', () => {
       }
     }
 
+    // One of each hero per team. Each joiner took the first hero its team
+    // lacked, so slot 1 is team B's archer and slot 3 its wizard. Slot 3
+    // asking for the archer is refused, to it alone.
+    expect(roomState(await players[0]!.ask({ type: 'SET_MODE', mode: 'deathmatch' })).slots.map((s) => s.character))
+      .toEqual(['archer', 'archer', 'wizard', 'wizard']);
+    for (const p of players.slice(1)) await p.next();
+    players[3]!.send({ type: 'SET_CHARACTER', character: 'archer' });
+    expect(await players[3]!.next()).toMatchObject({ type: 'ERROR', code: 'CHARACTER_TAKEN' });
+
     // Everyone picks a character, and every pick reaches every client
-    const picks = ['archer', 'wizard', 'knight', 'wizard'] as const;
+    const picks = ['archer', 'knight', 'wizard', 'ranger'] as const;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       players[i]!.send({ type: 'SET_CHARACTER', character: picks[i]! });
       for (const p of players) await p.next();
@@ -201,9 +210,9 @@ describe('lobby server over websockets', () => {
     expect(final!.host).toBe(0);
     expect(final!.slots).toEqual([
       { id: 0, name: 'alex', character: 'archer', ready: true, team: Team.A },
-      { id: 1, name: 'sam', character: 'wizard', ready: true, team: Team.B },
-      { id: 2, name: 'kim', character: 'knight', ready: true, team: Team.A },
-      { id: 3, name: 'roo', character: 'wizard', ready: true, team: Team.B },
+      { id: 1, name: 'sam', character: 'knight', ready: true, team: Team.B },
+      { id: 2, name: 'kim', character: 'wizard', ready: true, team: Team.A },
+      { id: 3, name: 'roo', character: 'ranger', ready: true, team: Team.B },
     ]);
   });
 

@@ -159,15 +159,15 @@ describe("the knight's charge", () => {
   const windUp = ticks(FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS);
 
   it('runs for as long as the dash lasts, and is EXPOSED for all of it', () => {
-    // The wind-up is where he is untouchable; `damagePlayer` in game.js says
-    // the dash afterwards is exposed, and this is that bargain.
     const travel = travelOf(charge.use(windUp));
     expect(travel.durationTicks).toBe(ticks(FIGURES.KNIGHT_DASH_SECS));
     expect(travel.invulnerableTicks).toBe(0);
-    expect(charge.trigger.windUp).toBe('rooted-and-untouchable');
   });
 
-  it('is the only wind-up that protects: the archer just stands there', () => {
+  // Alex's call on 2026-12-22: in a match no wind-up protects. The knight's
+  // takes his swing as well as his feet; the archer's only his feet.
+  it('takes the knight\'s swing while he winds up, and protects nobody', () => {
+    expect(charge.trigger.windUp).toBe('rooted-and-unarmed');
     expect(new PowerDraw().trigger.windUp).toBe('rooted');
   });
 
@@ -209,6 +209,12 @@ describe("the ranger's mark", () => {
   it('does no damage of its own: it multiplies everyone else\'s', () => {
     expect(mark.damageMultiplier).toBeGreaterThan(1);
     expect(new Mark().use().every((e) => e.kind === 'mark')).toBe(true);
+  });
+
+  // Alex's call on 2026-12-22: a marked player takes double, not single
+  // player's boss figure of 2.5, which killed a nine-point archer in two bursts.
+  it('doubles every hit on the marked body', () => {
+    expect(mark.damageMultiplier).toBe(2);
   });
 
   it('lasts less long than the wait for the next one', () => {

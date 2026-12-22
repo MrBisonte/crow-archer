@@ -4,10 +4,10 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-19`, cut from `master` at `8fc2d9c`.**
-Round 18 merged as PR #58: ADR-0001, the effects playbook, the hand-painted
-hit flare, and the removal of the pixelfx copy that round 17 (PR #57) merged.
-Round 19 is open. Its next step is A2 of the pixel art plan below. The
+**Current round: `integration/round-20`, cut from `master` at `cd0a0c2`.**
+Round 19 merged as PR #59: the third abilities, the mark, the shock round and
+the hit flare in a match, and Shift sent at all. Round 20 is open. It builds
+the four calls Alex answered on 2026-12-22, listed under Open findings. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -60,12 +60,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `8fc2d9c`, `STALE` otherwise. `In r19` is whether Merger has merged
+`master` at `cd0a0c2`, `STALE` otherwise. `In r20` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r19 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r20 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. A2 started: `8a5c550` holds the pure parts (`src/ui/ability-phases.ts`, the blow angle in `HitEffects`) and moves the knight wind-up telegraph into `paintChargeTelegraph` in `src/render/knight-fx.ts`. The multiplayer view draws the archer draw, the knight wind-up and dash, the wizard blink, a ranger mark, a shock round and a hit flare. Mark and shock have two looks each behind a temporary `?look=b`, waiting on Alex. Shift now reaches the server in a match: `snipe` was hard-coded false in `match-view.ts`. Mark keeps brackets, shock round keeps zigzag; the chevron, the dart and `?look=` are gone. Page 476,366 B. |
+| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. One of each hero per team: `CHARACTER_TAKEN`, protocol version 6, a joiner takes the first free hero, and a mode change moves the later seat. Page 476,385 B. Review fixes: a refused pick reverts in the lobby, a mode change is refused mid-match, and the clash check in `settlePicks` is 3 lines. PR #60 is open as a draft. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -96,20 +96,17 @@ session saying so. Replace it with the real value.
   (`a-ledger-claim-about-the-wire-was-never-checked`). Round 19 sends it and
   draws all five. Alex saw the knight and the mark in a match on 2026-12-22 and
   picked the looks: brackets for the mark, zigzag for the shock round.
-- **An untouchable wind-up has no time limit.** The knight is immune for as
-  long as Shift is held, in both runtimes. Against players that is a body
-  nobody can remove. A whirlwind started before the wind-up also keeps
-  spinning inside it. Both are calls for Alex: a cap on the hold, a refusal
-  while a burst runs, or a wind-up that is not immune against players.
-- **Calls round 16 left for Alex.** `MARK_DAMAGE_MULTIPLIER` 2.5 and
-  `MARK_COOLDOWN_TICKS` 12 s, one constant each in `src/sim/abilities.ts`. A
-  duplicate hero pick: ban it or not, and per team or per room; the code allows
-  it. `stormCooldown` 10 against `STORM_COOLDOWN_TICKS` 6. `wizBoltCooldown`
-  and the Staff's rate stay two figures. `satchelThrowSpeed` is a second copy
-  of `dynamiteSpeed` inside `CONFIG`.
+- **Two figures for one thing.** `wizBoltCooldown` and the Staff's rate.
+  `satchelThrowSpeed` is a second copy of `dynamiteSpeed` inside `CONFIG`.
+  No call asked.
 
 ## Landed
 
+- **PR #59** (`cd0a0c2`): round 19. The multiplayer view draws the archer
+  draw, the knight wind-up and dash, the wizard blink, the ranger's mark
+  (corner brackets) and the shock round (zigzag), and a steel flare on each
+  hit. A match sends Shift; it was hard-coded off. Alex saw the knight and the
+  mark in a match; the shock round, blink, draw and flare were not seen.
 - **PR #58** (`8fc2d9c`): round 18. ADR-0001 keeps pixelfx code out, and
   `docs/playbooks/effects.md` holds its recipes. A hand-painted flare where a
   melee blow lands or a shield stops it, `src/render/hit-fx.ts`. The pixelfx
