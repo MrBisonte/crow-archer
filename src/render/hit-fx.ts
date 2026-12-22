@@ -15,7 +15,7 @@
  * `drawImage`. Every cell is opaque or empty: no glow, no alpha.
  */
 
-import { clamp01, fillRuns, stamps } from './stamps';
+import { type CellShape, clamp01, fillRuns, rasteriseSolid, stamps } from './stamps';
 
 /**
  * How long a flare is on screen, in seconds. The caller owns the timer and
@@ -75,9 +75,6 @@ function stepAngle(kind: HitFxKind, step: number): number {
   return KINDS[kind].aim ?? (step * Math.PI * 2) / AIM_STEPS;
 }
 
-/** A colour at one point: `u` cells along the blow, `v` cells across it. */
-type Shape = (u: number, v: number) => string | null;
-
 const easeOut = (t: number): number => 1 - (1 - t) * (1 - t);
 
 /** How long one piece of the broken ray is, and each gap between pieces, in cells. */
@@ -92,7 +89,7 @@ const PIECE = 3;
  * Pieces are counted back from the head and only whole ones are kept, so no
  * piece is a sliver one cell long. A ray shorter than one piece is gone.
  */
-function spike(t: number, c: Ramp): Shape {
+function spike(t: number, c: Ramp): CellShape {
   const head = 15 * easeOut(clamp01(t / 0.45));
   const flown = 15 * clamp01((t - 0.45) / 0.55);
   const breaking = t > 0.6;
@@ -112,51 +109,13 @@ function spike(t: number, c: Ramp): Shape {
   };
 }
 
-/** A frame on the stamp's cell grid, row by row, `null` where it is empty. */
-type Cells = (string | null)[];
-
 /**
  * One frame of one flare on the stamp's cell grid, `null` where it is empty.
- * Pure, so a test reads the cells without a canvas.
+ * Sampled at the middle of the frame's slice, so frame 0 is not the empty
+ * instant before the blow lands. Pure, so a test reads the cells without a canvas.
  */
 export function flareCells(kind: HitFxKind, step: number, frame: number): (x: number, y: number) => string | null {
-  // Sampled at the middle of the frame's slice, so frame 0 is not the empty
-  // instant before the blow lands.
-  const shape = spike((frame + 0.5) / FRAMES, KINDS[kind]);
-  const angle = stepAngle(kind, step);
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const raw: Cells = new Array<string | null>(SIDE * SIDE);
-  for (let y = 0; y < SIDE; y++) {
-    for (let x = 0; x < SIDE; x++) {
-      const dx = x + 0.5 - SIDE / 2;
-      const dy = y + 0.5 - SIDE / 2;
-      raw[y * SIDE + x] = shape(dx * cos + dy * sin, dy * cos - dx * sin);
-    }
-  }
-  const kept = withoutHairlines(raw);
-  return (x, y) => kept[y * SIDE + x] ?? null;
-}
-
-/** Whether the 2x2 block with its top-left cell at (x, y) is filled. */
-function blockAt(cells: Cells, x: number, y: number): boolean {
-  if (x < 0 || y < 0 || x + 1 >= SIDE || y + 1 >= SIDE) return false;
-  const i = y * SIDE + x;
-  return cells[i] != null && cells[i + 1] != null && cells[i + SIDE] != null && cells[i + SIDE + 1] != null;
-}
-
-/**
- * Drops every cell that is not inside a filled 2x2 block. Rotating a band onto
- * the grid leaves one-cell nibs at its ends and corners, and a one-cell mark
- * does not survive the scale to the screen (see {@link HALF_MIN}).
- */
-function withoutHairlines(cells: Cells): Cells {
-  return cells.map((colour, i) => {
-    const x = i % SIDE;
-    const y = Math.floor(i / SIDE);
-    const held = blockAt(cells, x, y) || blockAt(cells, x - 1, y) || blockAt(cells, x, y - 1) || blockAt(cells, x - 1, y - 1);
-    return held ? colour : null;
-  });
+  return rasteriseSolid(SIDE, stepAngle(kind, step), spike((frame + 0.5) / FRAMES, KINDS[kind]));
 }
 
 /** The cached stamp for one kind, direction and frame, baked on first ask. */

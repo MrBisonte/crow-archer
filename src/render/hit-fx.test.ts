@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { brokenCell, filledCells } from './cells-testing';
 import { AIM_STEPS, FRAMES, SIDE, aimStep, flareCells, type HitFxKind } from './hit-fx';
 
 const KINDS: readonly HitFxKind[] = ['steel', 'fire', 'block'];
 
 /** Every filled cell of one frame, as [x, y]. */
 function filled(kind: HitFxKind, step: number, frame: number): [number, number][] {
-  const cell = flareCells(kind, step, frame);
-  const out: [number, number][] = [];
-  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) if (cell(x, y) !== null) out.push([x, y]);
-  return out;
+  return filledCells(flareCells(kind, step, frame), SIDE);
 }
 
 describe('the hit flare', () => {
@@ -23,15 +21,7 @@ describe('the hit flare', () => {
     for (const kind of KINDS) {
       for (let step = 0; step < AIM_STEPS; step++) {
         for (let frame = 0; frame < FRAMES; frame++) {
-          const on = new Set(filled(kind, step, frame).map(([x, y]) => y * SIDE + x));
-          const has = (x: number, y: number): boolean => on.has(y * SIDE + x);
-          const block = (x: number, y: number): boolean => has(x, y) && has(x + 1, y) && has(x, y + 1) && has(x + 1, y + 1);
-          for (const i of on) {
-            const x = i % SIDE, y = Math.floor(i / SIDE);
-            const where = `${kind} step ${step} frame ${frame} cell ${x},${y}`;
-            expect(block(x, y) || block(x - 1, y) || block(x, y - 1) || block(x - 1, y - 1), where).toBe(true);
-            expect(x > 0 && y > 0 && x < SIDE - 1 && y < SIDE - 1, where).toBe(true);
-          }
+          expect(brokenCell(filled(kind, step, frame), SIDE), `${kind} step ${step} frame ${frame}`).toBeNull();
         }
       }
     }

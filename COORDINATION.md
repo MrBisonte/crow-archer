@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r19 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. |
+| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. A2 started: `8a5c550` holds the pure parts (`src/ui/ability-phases.ts`, the blow angle in `HitEffects`) and moves the knight wind-up telegraph into `paintChargeTelegraph` in `src/render/knight-fx.ts`. The multiplayer view draws the archer draw, the knight wind-up and dash, the wizard blink, a ranger mark, a shock round and a hit flare. Mark and shock have two looks each behind a temporary `?look=b`, waiting on Alex. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
