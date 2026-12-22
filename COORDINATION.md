@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r19 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. A2 started: `8a5c550` holds the pure parts (`src/ui/ability-phases.ts`, the blow angle in `HitEffects`) and moves the knight wind-up telegraph into `paintChargeTelegraph` in `src/render/knight-fx.ts`. The multiplayer view draws the archer draw, the knight wind-up and dash, the wizard blink, a ranger mark, a shock round and a hit flare. Mark and shock have two looks each behind a temporary `?look=b`, waiting on Alex. Shift now reaches the server in a match: `snipe` was hard-coded false in `match-view.ts`. |
+| `Merger` | `integration/round-19` | Assemble round 19; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `8fc2d9c` (PR #58). Not pushed yet. A2 started: `8a5c550` holds the pure parts (`src/ui/ability-phases.ts`, the blow angle in `HitEffects`) and moves the knight wind-up telegraph into `paintChargeTelegraph` in `src/render/knight-fx.ts`. The multiplayer view draws the archer draw, the knight wind-up and dash, the wizard blink, a ranger mark, a shock round and a hit flare. Mark and shock have two looks each behind a temporary `?look=b`, waiting on Alex. Shift now reaches the server in a match: `snipe` was hard-coded false in `match-view.ts`. Mark keeps brackets, shock round keeps zigzag; the chevron, the dart and `?look=` are gone. Page 476,366 B. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -94,8 +94,8 @@ session saying so. Replace it with the real value.
 - **The third abilities in a match.** Until round 19 the client never sent
   Shift: `match-view.ts` hard-coded `snipe: false`
   (`a-ledger-claim-about-the-wire-was-never-checked`). Round 19 sends it and
-  draws all five. Not yet seen in a match by Alex, and the mark and shock round
-  looks are not picked.
+  draws all five. Alex saw the knight and the mark in a match on 2026-12-22 and
+  picked the looks: brackets for the mark, zigzag for the shock round.
 - **An untouchable wind-up has no time limit.** The knight is immune for as
   long as Shift is held, in both runtimes. Against players that is a body
   nobody can remove. A whirlwind started before the wind-up also keeps

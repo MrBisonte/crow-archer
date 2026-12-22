@@ -38,8 +38,7 @@ import { paintPowerDraw } from '../render/archer-fx';
 import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
 import { BLINK_FX_SECS, paintBlinkArrival } from '../render/wizard-fx';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
-import { paintMark, setMarkLook } from '../render/mark-fx';
-import { setShockLook } from '../render/shock-round';
+import { paintMark } from '../render/mark-fx';
 import { clamp01 } from '../render/stamps';
 import * as FIGURES from '../sim/weapon-figures';
 
@@ -259,11 +258,6 @@ export class MatchView {
     const mine = options.starts.find((s) => s.id === options.you);
     this.#secondary = secondaryWeapon(mine?.character ?? 'archer', options.mode);
     this.#ownMaxHp = CHARACTER_STATS[mine?.character ?? 'archer'].maxHp;
-    // TEMPORARY, removed once Alex picks: `?look=b` draws the second look of the
-    // ranger's mark and of the shock round.
-    const lookB = new URLSearchParams(globalThis.location?.search ?? '').get('look') === 'b';
-    setMarkLook(lookB ? 'chevron' : 'brackets');
-    setShockLook(lookB ? 'zigzag' : 'dart');
   }
 
   /** The most recent snapshot applied, for the dev hook. */
