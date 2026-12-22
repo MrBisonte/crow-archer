@@ -11,7 +11,7 @@
  * knows about a canvas, and the tests need neither.
  */
 
-import { EntityKind, PlayerState, type Snapshot } from '../net/protocol';
+import { EntityKind, PlayerState, type EntitySnapshot, type Snapshot } from '../net/protocol';
 
 /** What happened. Drawing decides how each one looks. */
 export const EffectKind = {
@@ -30,6 +30,12 @@ export interface Effect {
   y: number;
   /** Health lost, for a hit. Zero for a death. */
   damage: number;
+  /**
+   * Which way the blow travelled, in radians: from the nearest standing foe to
+   * the body. The wire does not say what struck, so this is a reading of
+   * positions, not a fact. `null` when no foe stands on the field.
+   */
+  angle: number | null;
   /** When it started, on the caller's clock. */
   startedAt: number;
 }
@@ -56,7 +62,7 @@ export class HitEffects {
    * A body seen for the first time produces nothing: its health has not fallen,
    * it has only just been learned about.
    */
-  observe(snap: Snapshot, now: number): void {
+  observe(snap: Snapshot, now: number, teamOf: (id: number) => number | undefined = () => undefined): void {
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.PLAYER) continue;
       const previous = this.#health.get(e.id);
@@ -69,12 +75,13 @@ export class HitEffects {
 
       if (previous === undefined) continue;
       if (isDead && !wasDead) {
-        this.#push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, startedAt: now });
+        this.#push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, angle: null, startedAt: now });
         continue;
       }
       if (e.hp < previous) {
         const damage = previous - e.hp;
-        this.#push({ kind: EffectKind.HIT, id: e.id, x: e.x, y: e.y, damage, startedAt: now });
+        const angle = blowAngle(e, snap.entities, teamOf);
+        this.#push({ kind: EffectKind.HIT, id: e.id, x: e.x, y: e.y, damage, angle, startedAt: now });
       }
     }
   }
@@ -97,4 +104,25 @@ export class HitEffects {
     // Oldest first, because the newest is the one being looked at.
     if (this.#effects.length > MAX_EFFECTS) this.#effects.shift();
   }
+}
+
+/**
+ * The direction from the nearest standing foe of `victim` to `victim`, or
+ * `null` when there is none. A body whose team is unknown counts as a foe.
+ */
+export function blowAngle(
+  victim: EntitySnapshot,
+  entities: readonly EntitySnapshot[],
+  teamOf: (id: number) => number | undefined,
+): number | null {
+  const side = teamOf(victim.id);
+  let best: EntitySnapshot | null = null;
+  let bestD = Infinity;
+  for (const e of entities) {
+    if (e.kind !== EntityKind.PLAYER || e.id === victim.id || e.state === PlayerState.DEAD) continue;
+    if (side !== undefined && teamOf(e.id) === side) continue;
+    const d = (e.x - victim.x) ** 2 + (e.y - victim.y) ** 2;
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return best ? Math.atan2(victim.y - best.y, victim.x - best.x) : null;
 }

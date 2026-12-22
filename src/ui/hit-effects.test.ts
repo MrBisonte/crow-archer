@@ -103,3 +103,52 @@ describe('HitEffects', () => {
     expect(effects.active(0).length).toBeLessThanOrEqual(24);
   });
 });
+
+describe('the direction a hit is drawn in', () => {
+  const at = (id: number, x: number, y: number, hp: number): EntitySnapshot => ({
+    id, kind: EntityKind.PLAYER, x, y, hp, state: PlayerState.ALIVE,
+  });
+  const teams = new Map([[0, 0], [1, 1], [2, 1], [3, 0]]);
+  const teamOf = (id: number) => teams.get(id);
+
+  it('points from the nearest foe to the body that was hit', () => {
+    const effects = new HitEffects();
+    effects.observe(snap(1, [at(0, 100, 100, 10), at(1, 0, 100, 10)]), 0, teamOf);
+    effects.observe(snap(2, [at(0, 100, 100, 8), at(1, 0, 100, 10)]), 0, teamOf);
+    expect(effects.active(0)[0]!.effect.angle).toBeCloseTo(0);
+  });
+
+  it('takes the nearest foe of several', () => {
+    const effects = new HitEffects();
+    const far = at(1, 100, 900, 10);
+    const near = at(2, 100, 40, 10);
+    effects.observe(snap(1, [at(0, 100, 100, 10), far, near]), 0, teamOf);
+    effects.observe(snap(2, [at(0, 100, 100, 8), far, near]), 0, teamOf);
+    expect(effects.active(0)[0]!.effect.angle).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('never takes a teammate, however close', () => {
+    const effects = new HitEffects();
+    const mate = at(3, 110, 100, 10);
+    const foe = at(1, 100, 300, 10);
+    effects.observe(snap(1, [at(0, 100, 100, 10), mate, foe]), 0, teamOf);
+    effects.observe(snap(2, [at(0, 100, 100, 8), mate, foe]), 0, teamOf);
+    expect(effects.active(0)[0]!.effect.angle).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('never takes a dead foe', () => {
+    const effects = new HitEffects();
+    const dead: EntitySnapshot = { ...at(2, 100, 120, 0), state: PlayerState.DEAD };
+    const foe = at(1, 0, 100, 10);
+    effects.observe(snap(1, [at(0, 100, 100, 10), dead, foe]), 0, teamOf);
+    effects.observe(snap(2, [at(0, 100, 100, 8), dead, foe]), 0, teamOf);
+    expect(effects.active(0)[0]!.effect.angle).toBeCloseTo(0);
+  });
+
+  it('has no direction when no foe stands on the field', () => {
+    const effects = new HitEffects();
+    effects.observe(snap(1, [at(0, 100, 100, 10)]), 0, teamOf);
+    effects.observe(snap(2, [at(0, 100, 100, 8)]), 0, teamOf);
+    expect(effects.active(0)[0]!.effect.angle).toBeNull();
+  });
+});
