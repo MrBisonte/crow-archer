@@ -17,7 +17,7 @@ import {
  * size — chunkier than a character sprite on purpose: tiles repeat across
  * the whole map, and coarser pixels read cleaner at a glance than fine
  * detail would tiled dozens of times. */
-const TILE_GRID = 16;
+export const TILE_GRID = 16;
 
 function paintGrid(
   g: CanvasRenderingContext2D, x: number, y: number, ts: number, build: (grid: PixelGrid) => void,

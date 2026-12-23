@@ -65,7 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r21 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-21` | Assemble round 21, the forest art round; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7dc76d0` (PR #60). Not pushed yet. F2 and F5 sim: tiles PATH, MEADOW, FLOWERS, TALL_GRASS and the 2x2 OAK; the forest generator lays them; an oak burns whole; grass chars to ash under a blast or a burning patch and regrows as itself; protocol version 7. |
+| `Merger` | `integration/round-21` | Assemble round 21, the forest art round; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7dc76d0` (PR #60). Not pushed yet. F2 and F5 sim: tiles PATH, MEADOW, FLOWERS, TALL_GRASS and the 2x2 OAK; the forest generator lays them; an oak burns whole; grass chars to ash under a blast or a burning patch and regrows as itself; protocol version 7. F1: the canvas scale snaps down to whole device pixels per art pixel. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
