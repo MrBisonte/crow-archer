@@ -142,6 +142,7 @@ describe('Terrain', () => {
       ['rock', TILE.ROCK],
       ['a tree', TILE.TREE],
       ['a hut', TILE.HUT],
+      ['an oak', TILE.OAK],
     ])('stops an arrow at %s', (_name, tile) => {
       const t = blank();
       t.map.set(2, 2, tile);
@@ -154,6 +155,33 @@ describe('Terrain', () => {
     const at = (row: number, col: number) => ({
       x: col * TILE_SIZE + TILE_SIZE / 2,
       y: row * TILE_SIZE + TILE_SIZE / 2,
+    });
+
+    /** A 2x2 oak with its top-left quarter at (r, c). */
+    const plantOak = (t: Terrain, r: number, c: number): void => {
+      for (const [dr, dc] of [[0, 0], [0, 1], [1, 0], [1, 1]]) t.map.set(r + dr!, c + dc!, TILE.OAK);
+    };
+
+    it('clears a whole oak when the blast covers one quarter of it', () => {
+      const t = blank();
+      plantOak(t, 4, 4);
+      const p = at(5, 5);
+      t.destroyArea(p.x, p.y, 20);
+      for (const [r, c] of [[4, 4], [4, 5], [5, 4], [5, 5]]) expect(t.map.get(r!, c!)).toBe(TILE.EMPTY);
+    });
+
+    it.each([
+      ['a light grass patch', TILE.MEADOW],
+      ['flowers', TILE.FLOWERS],
+      ['tall grass', TILE.TALL_GRASS],
+    ])('chars %s to ash, and leaves a dirt path as it is', (_name, grass) => {
+      const t = blank();
+      t.map.set(4, 4, grass);
+      t.map.set(4, 5, TILE.PATH);
+      const p = at(4, 4);
+      t.destroyArea(p.x, p.y, 40);
+      expect(t.map.get(4, 4)).toBe(TILE.ASH);
+      expect(t.map.get(4, 5)).toBe(TILE.PATH);
     });
 
     it.each([
@@ -259,6 +287,14 @@ describe('Terrain', () => {
       const p = at(4, 4);
       expect(t.burnTile(p.x, p.y)).toBe(true);
       expect(t.tileAt(p.x, p.y)).toBe(TILE.EMPTY);
+    });
+
+    it('burns a whole oak from the quarter the arrow hit', () => {
+      const t = blank();
+      for (const [r, c] of [[4, 4], [4, 5], [5, 4], [5, 5]]) t.map.set(r!, c!, TILE.OAK);
+      const p = at(4, 5);
+      expect(t.burnTile(p.x, p.y)).toBe(true);
+      for (const [r, c] of [[4, 4], [4, 5], [5, 4], [5, 5]]) expect(t.map.get(r!, c!)).toBe(TILE.EMPTY);
     });
 
     it('does not catch rock, the one exception a blast does not make', () => {
