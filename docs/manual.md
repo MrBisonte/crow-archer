@@ -296,19 +296,23 @@ flowchart LR
 
 ## Map
 
-- 55 x 33 procedural tile grid (EMPTY, ROCK, WATER, TREE, ASH, HUT, SAPLING)
+- 55 x 33 procedural tile grid (EMPTY, ROCK, WATER, TREE, ASH, HUT, SAPLING,
+  and in the forest PATH, MEADOW, FLOWERS, TALL_GRASS and the 2x2 OAK)
 - Player spawns in a guaranteed clear zone, crows enter from the right corridor
 - Trees burn to ash on boss arrival, opening the arena
 - Dynamite, Lightning Storm and Whirlwind destroy ROCK, TREE and HUT tiles.
   On maps that allow it, ash grows back through SAPLING into TREE; the maze
   allows none of it, and nothing there can be broken at all
+- An oak burns or breaks whole, all four tiles. Meadow, flowers and tall
+  grass are walked over; a blast or a burning patch chars them, and they grow
+  back as what burned. A dirt path does not burn
 - **Five maps**, sharing the tile grid and its rules (ROCK still blocks shots
   and movement, WATER still stops you but not arrows), differing in art,
   generator and who lives there:
 
 | Map | Ground | Lives there | Terrain |
 |---|---|---|---|
-| **Forest** | Thresholded noise, scattered cover | Crows | Breakable, grows back |
+| **Forest** | Thresholded noise, scattered cover, then oaks, dirt paths, meadow, flowers and tall grass | Crows | Breakable, grows back |
 | **Castle** | The same noise, denser, reading as pillars | Crows, then the skeleton gauntlet | Breakable, grows back |
 | **Maze** | Recursive backtracker, braided into loops | A scripted rat pack and the Minotaur | **Unbreakable**, and fogged |
 | **Cavern** | Cellular automata grown into chambers | A soldier garrison and its commander | Breakable, grows back |

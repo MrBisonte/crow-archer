@@ -12,6 +12,10 @@ import {
   paintBastionAsh, paintBastionGround, paintBastionSapling, paintBastionStone,
   paintBastionTower, paintBastionTree, paintBastionWater,
 } from './bastion-tiles';
+import {
+  GRASS, WATER_BODY, landSides, oakQuarter, paintFlowers, paintForestGround, paintForestRock,
+  paintForestTree, paintMeadow, paintOakQuarter, paintPath, paintTallGrass, paintTallGrassFront, paintWater,
+} from './forest-tiles';
 
 /** Logical resolution every tile paints at, blown up to fill the real tile
  * size — chunkier than a character sprite on purpose: tiles repeat across
@@ -25,6 +29,67 @@ function paintGrid(
   const grid = makePixelGrid(TILE_GRID, TILE_GRID);
   build(grid);
   blitPixelGrid(g, grid, x, y, ts / TILE_GRID);
+}
+
+/**
+ * paintGrid for the forest's richer art: the same pixels, fewer fills. The
+ * commonest colour goes down as one rect for the whole tile, then only the
+ * other runs, and a run repeated on the rows below it is one taller rect. The
+ * contact shadows' rgba cells land on that first fill, so they darken the
+ * ground under them rather than the empty layer.
+ */
+function paintForestGrid(
+  g: CanvasRenderingContext2D, x: number, y: number, ts: number, build: (grid: PixelGrid) => void,
+): void {
+  const grid = makePixelGrid(TILE_GRID, TILE_GRID);
+  build(grid);
+  blitMerged(g, grid, x, y, ts / TILE_GRID);
+}
+
+/** The colour most cells hold, when every cell is an opaque hex colour; else null. */
+function commonestOpaque(grid: PixelGrid): string | null {
+  const counts = new Map<string, number>();
+  for (const row of grid)
+    for (const c of row) {
+      if (c === null) return null;
+      if (c.startsWith('#')) counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+  let best: string | null = null, most = 0;
+  for (const [c, n] of counts) if (n > most) { best = c; most = n; }
+  return best;
+}
+
+/** A rect of one colour, built up row by row while each next row repeats its run. */
+interface RunRect { x0: number; x1: number; y0: number; y1: number; c: string }
+
+/** Blits a grid as the base fill plus merged runs; see paintForestGrid. */
+function blitMerged(g: CanvasRenderingContext2D, grid: PixelGrid, x: number, y: number, scale: number): void {
+  const base = commonestOpaque(grid);
+  const w = grid[0]?.length ?? 0;
+  const out: RunRect[] = [];
+  if (base) out.push({ x0: 0, x1: w, y0: 0, y1: grid.length, c: base });
+  let open = new Map<string, RunRect>();
+  for (const [ry, row] of grid.entries()) {
+    const next = new Map<string, RunRect>();
+    for (let rx = 0; rx < row.length;) {
+      const c = row[rx] ?? null;
+      let end = rx + 1;
+      while (end < row.length && row[end] === c) end++;
+      if (c !== null && c !== base) {
+        const key = `${rx},${end},${c}`;
+        const rect = open.get(key) ?? { x0: rx, x1: end, y0: ry, y1: ry, c };
+        if (!open.has(key)) out.push(rect);
+        rect.y1 = ry + 1;
+        next.set(key, rect);
+      }
+      rx = end;
+    }
+    open = next;
+  }
+  for (const r of out) {
+    g.fillStyle = r.c;
+    g.fillRect(x + r.x0 * scale, y + r.y0 * scale, (r.x1 - r.x0) * scale, (r.y1 - r.y0) * scale);
+  }
 }
 
 /** Grid geometry the renderer needs. Injected so render code has no global config. */
@@ -63,64 +128,35 @@ export const SHORE = 4;
 /** Adding a tile type means adding a painter here, not editing a loop. */
 export const TILE_PAINTERS: Partial<Record<TileId, TilePainter>> = {
   [TILE.EMPTY](g, x, y, seed, { tileSize: ts }) {
-    paintGrid(g, x, y, ts, (grid) => {
-      pixelRect(grid, 0, 0, 16, 16, '#1a2a1a');
-      pixelRect(grid, 0, 0, 16, 1, '#16241a');
-      pixelRect(grid, 0, 0, 1, 16, '#16241a');
-      // Ground texture: deterministic micro-spots per tile
-      if (seed % 7 === 0)  pixelRect(grid, (seed % 11) + 1, (seed % 9) + 1, 2, 2, '#172517');
-      if (seed % 11 === 0) pixelRect(grid, (seed % 9) + 3, (seed % 7) + 3, 2, 2, '#1c2f1c');
-      if (seed % 5 === 0)  setPixel(grid, (seed % 13) + 2, (seed % 10) + 8, '#213a21');
-      // A tuft of grass on some tiles, three blades of differing height. The
-      // spots above are all stains *in* the ground; a floor the player crosses
-      // constantly needs something standing on it too, and the seed keeps it
-      // from landing in the same place on every tile that has one.
-      if (seed % 4 === 1) {
-        const gx = (seed % 10) + 3, gy = (seed % 6) + 9;
-        pixelRect(grid, gx, gy - 1, 1, 2, '#254a25');
-        pixelRect(grid, gx + 1, gy - 2, 1, 3, '#2c5a2c');
-        pixelRect(grid, gx + 2, gy - 1, 1, 2, '#254a25');
-      }
-    });
+    paintForestGrid(g, x, y, ts, (grid) => paintForestGround(grid, seed));
   },
   [TILE.ROCK](g, x, y, seed, { tileSize: ts }) {
-    paintGrid(g, x, y, ts, (grid) => {
-      pixelRect(grid, 0, 0, 16, 16, '#1a2a1a');
-      // The tree casts a contact shadow and the boulder did not, which left
-      // it looking like it hovered a little over the ground.
-      pixelEllipse(grid, 8, 14, 6, 1.6, 'rgba(0,0,0,0.30)');
-      pixelEllipse(grid, 8, 9, 6, 5, '#585858');
-      pixelEllipse(grid, 6 + (seed % 2), 7, 3, 3, '#6e6e6e');
-      pixelEllipse(grid, 6, 8, 2, 2, '#828282');
-      pixelEllipse(grid, 10, 11, 2, 2, '#484848');
-      // A crack down the face, and moss where it meets the ground
-      pixelRect(grid, 9 - (seed % 2), 7, 1, 4, '#3e3e3e');
-      if (seed % 3 === 0) pixelRect(grid, 4, 11, 3, 1, '#2c4a2c');
-    });
+    paintForestGrid(g, x, y, ts, (grid) => paintForestRock(grid, seed));
   },
-  [TILE.WATER](g, x, y, _seed, { tileSize: ts }) {
-    // Flat fill only — already blocky, no grid needed. The live overlay
-    // (AnimatedTileOverlay) draws the phase color and ripples.
-    g.fillStyle = '#1a4a8a'; g.fillRect(x, y, ts, ts);
+  // The body is the flat colour the live overlay (AnimatedTileOverlay) starts
+  // from; on each side facing land it leaves a SHORE band uncovered, and the
+  // bank painted here shows through it. Multiplayer has no overlay, so there
+  // this is the whole pond.
+  [TILE.WATER](g, x, y, seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintWater(grid, seed, landSides(at)));
   },
-  [TILE.TREE](g, x, y, _seed, { tileSize: ts }) {
-    paintGrid(g, x, y, ts, (grid) => {
-      pixelRect(grid, 0, 0, 16, 16, '#1a2a1a');
-      pixelEllipse(grid, 8, 14, 5, 2, 'rgba(0,0,0,0.30)');
-      // Roots spreading off the trunk, so the tree grows out of the ground
-      // rather than being stuck into it
-      pixelRect(grid, 4, 14, 3, 1, '#4a2a12');
-      pixelRect(grid, 9, 14, 3, 1, '#4a2a12');
-      pixelRect(grid, 6, 9, 3, 6, '#5c3317');
-      pixelRect(grid, 6, 9, 1, 6, '#6e4420'); // lit side of the trunk
-      setPixel(grid, 7, 11, '#43240f'); setPixel(grid, 8, 13, '#43240f'); // bark
-      // Three canopy lobes and a shaded underside: two circles of one green
-      // read as a lollipop, and every tree on the map is this one tile.
-      pixelEllipse(grid, 8, 6, 5, 5, '#1e7a1e');
-      pixelEllipse(grid, 11, 8, 3, 2.5, '#186016');
-      pixelEllipse(grid, 6, 5, 3.5, 3.5, '#27962a');
-      pixelEllipse(grid, 5, 4, 1.5, 1.5, '#31ad33');
-    });
+  [TILE.TREE](g, x, y, seed, { tileSize: ts }) {
+    paintForestGrid(g, x, y, ts, (grid) => paintForestTree(grid, seed));
+  },
+  [TILE.OAK](g, x, y, _seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintOakQuarter(grid, oakQuarter(at)));
+  },
+  [TILE.PATH](g, x, y, seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintPath(grid, seed, at));
+  },
+  [TILE.MEADOW](g, x, y, seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintMeadow(grid, seed, at));
+  },
+  [TILE.FLOWERS](g, x, y, seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintFlowers(grid, seed, at));
+  },
+  [TILE.TALL_GRASS](g, x, y, seed, { tileSize: ts }, _hutAbove, _hutLeft, at) {
+    paintForestGrid(g, x, y, ts, (grid) => paintTallGrass(grid, seed, at));
   },
   [TILE.ASH](g, x, y, seed, { tileSize: ts }) {
     // Charred ground, passable but scorched
@@ -156,7 +192,7 @@ export const TILE_PAINTERS: Partial<Record<TileId, TilePainter>> = {
   [TILE.HUT](g, x, y, _seed, { tileSize: ts }, hutAbove, hutLeft) {
     paintGrid(g, x, y, ts, (grid) => {
       // Ground beneath, then the outer wall, clay and stone
-      pixelRect(grid, 0, 0, 16, 16, '#1a2a1a');
+      pixelRect(grid, 0, 0, 16, 16, GRASS);
       pixelRect(grid, 1, 1, 14, 14, '#b89060');
       // Stone brick rows, 3 mortar lines
       for (let my = 0; my < 3; my++) pixelRect(grid, 1, 4 + my * 4, 14, 1, '#7a5c38');
@@ -480,7 +516,9 @@ const BASTION_TILE_PAINTERS: Partial<Record<TileId, TilePainter>> = {
  */
 export const TILE_TOP_THEMES: Record<MapKind, Partial<Record<TileId, TilePainter>>> = {
   forest: {
-    [TILE.TALL_GRASS]: () => { /* front blades: painted in the forest art pass */ },
+    [TILE.TALL_GRASS](g, x, y, seed, { tileSize: ts }) {
+      paintForestGrid(g, x, y, ts, (grid) => paintTallGrassFront(grid, seed));
+    },
   },
   castle: {},
   maze: {},
@@ -617,7 +655,7 @@ export interface AnimatedPalette {
 }
 
 const FOREST_PALETTE: AnimatedPalette = {
-  waterBase: ['#1a4a8a', '#2356a0'],
+  waterBase: [WATER_BODY, '#2356a0'],
   waterRipple: ['#2d62b0', '#1a3e7a'],
   treeFlicker: (a) => `rgba(80,200,80,${a.toFixed(2)})`,
 };

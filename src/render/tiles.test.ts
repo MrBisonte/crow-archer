@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MAP_RULES, type MapKind } from '../sim/arena-map';
+import { MAP_GEN, MAP_RULES, type MapKind } from '../sim/arena-map';
+import { mulberry32 } from '../sim/rng';
 import { TILE, type TileId, TileMap } from '../sim/tilemap';
+import { FRONT_ROWS } from './forest-tiles';
 import {
   ANIMATED_THEMES,
   AnimatedTileOverlay,
@@ -489,5 +491,91 @@ describe('AnimatedTileOverlay stays in step with a full rebuild', () => {
     const rebuilt = new AnimatedTileOverlay(fresh, LAYOUT);
     rebuilt.rebuild();
     expect(paintedBy(live, overlay)).toEqual(paintedBy(fresh, rebuilt));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The forest's own tiles: paths, grass kinds and the 2x2 oak
+// ---------------------------------------------------------------------------
+
+/** Every tile id there is, read off TILE rather than typed out again. */
+const EVERY_TILE = Object.values(TILE) as TileId[];
+
+/** What the forest generator really emits, through the same door a run uses. */
+const forestEmits = (): Set<TileId> => {
+  const seen = new Set<TileId>();
+  for (const seed of [1, 2, 3, 4, 5])
+    for (const row of MAP_GEN.forest.generate(33, 55, mulberry32(seed), null)) for (const t of row) seen.add(t);
+  return seen;
+};
+
+/** A neighbourhood where every neighbour is `fill`, except the offsets named. */
+const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}) =>
+  (dr: number, dc: number): TileId | undefined => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
+
+/** Neighbourhoods that exercise every edge, corner and quarter rule. */
+const NEIGHBOURHOODS = [
+  NOTHING_AROUND,
+  around(TILE.EMPTY),
+  around(TILE.MEADOW, { '-1,0': TILE.EMPTY, '0,-1': TILE.PATH, '1,1': TILE.EMPTY }),
+  around(TILE.PATH, { '0,1': TILE.EMPTY, '1,0': TILE.MEADOW }),
+  around(TILE.WATER, { '-1,0': TILE.EMPTY, '0,-1': TILE.EMPTY }),
+  around(TILE.EMPTY, { '-1,0': TILE.OAK, '0,-1': TILE.OAK, '-1,-1': TILE.OAK }),
+  around(TILE.EMPTY, { '0,1': TILE.OAK, '1,0': TILE.OAK, '1,1': TILE.OAK }),
+];
+
+describe('forest tiles', () => {
+  it('has a painter for every tile the forest generator emits, and for what a run grows', () => {
+    const needed = new Set([...forestEmits(), TILE.ASH, TILE.SAPLING]);
+    for (const tile of [TILE.PATH, TILE.MEADOW, TILE.FLOWERS, TILE.TALL_GRASS, TILE.OAK]) expect(needed).toContain(tile);
+    for (const tile of needed) expect(TILE_PAINTERS[tile], `tile ${tile}`).toBeTypeOf('function');
+    expect(new Set(Object.keys(TILE_PAINTERS).map(Number))).toEqual(new Set(EVERY_TILE));
+  });
+
+  // The budget the hut test above sets, held for every forest tile in every
+  // neighbourhood, since richer art is exactly what spends it.
+  it.each(EVERY_TILE)('paints tile %i in fewer than 80 fills, whatever is around it', (tile) => {
+    for (const seed of SEEDS.map((s) => s * 131 + 7))
+      for (const at of NEIGHBOURHOODS) {
+        const rec = fakeContext();
+        TILE_PAINTERS[tile]!(rec.ctx, 0, 0, seed, { tileSize: 32, hudHeight: 0 }, false, false, at);
+        expect(rectsOf(rec).length, `seed ${seed}`).toBeLessThan(80);
+      }
+  });
+
+  it.each(EVERY_TILE)('paints tile %i in canvas colours, inside its own tile, the same way twice', (tile) => {
+    for (const seed of SEEDS)
+      for (const at of NEIGHBOURHOODS) {
+        const draw = (): Recorder => {
+          const rec = fakeContext();
+          TILE_PAINTERS[tile]!(rec.ctx, 48, 48, seed, { tileSize: 16, hudHeight: 0 }, false, false, at);
+          return rec;
+        };
+        const rec = draw();
+        for (const colour of stylesOf(rec)) expect(colour).toMatch(PAINT_COLOUR);
+        for (const [rx, ry, rw, rh] of rectsOf(rec)) {
+          expect(Math.min(rx!, ry!)).toBeGreaterThanOrEqual(48);
+          expect(Math.max(rx! + rw!, ry! + rh!)).toBeLessThanOrEqual(64);
+        }
+        expect(stylesOf(draw())).toEqual(stylesOf(rec));
+      }
+  });
+
+  it('paints the front blades of tall grass only over the lower rows of its tile', () => {
+    const top = TILE_TOP_THEMES.forest[TILE.TALL_GRASS]!;
+    const scale = 2;
+    for (const seed of SEEDS) {
+      const rec = fakeContext();
+      top(rec.ctx, 0, 0, seed, { tileSize: 16 * scale, hudHeight: 0 }, false, false, NOTHING_AROUND);
+      const rects = rectsOf(rec);
+      expect(rects.length).toBeGreaterThan(0);
+      for (const [, ry] of rects) expect(ry!).toBeGreaterThanOrEqual((16 - FRONT_ROWS) * scale);
+    }
+  });
+
+  it('paints open water in the colour the live pass starts from', () => {
+    const rec = fakeContext();
+    TILE_PAINTERS[TILE.WATER]!(rec.ctx, 0, 0, 3, { tileSize: 32, hudHeight: 0 }, false, false, NOTHING_AROUND);
+    expect(stylesOf(rec)).toEqual([ANIMATED_THEMES.forest.waterBase[0]]);
   });
 });
