@@ -60,7 +60,7 @@ import {
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
-import { StaticTileLayer, AnimatedTileOverlay, ANIMATED_THEMES, TILE_THEMES, makeVignette } from '../render/tiles';
+import { StaticTileLayer, AnimatedTileOverlay, ANIMATED_THEMES, TILE_THEMES, TILE_TOP_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
@@ -16632,6 +16632,8 @@ function render(t) {
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
     if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
+    // Tall grass's front blades, over the feet of whoever stands in it.
+    tileLayer.drawTops(ctx);
     // Over every body, because half of what sells a blast is that it briefly
     // hides what it went off on. Under the floaters, so the damage numbers
     // still read through it.
@@ -17723,7 +17725,7 @@ export function boot() {
   rawCtx = canvas.getContext('2d');
   ctx = rawCtx;
 
-  tileLayer      = new StaticTileLayer(tileMap, tileLayout);
+  tileLayer      = new StaticTileLayer(tileMap, tileLayout, TILE_THEMES.forest, TILE_TOP_THEMES.forest);
   tileOverlay    = new AnimatedTileOverlay(tileMap, tileLayout);
   vignetteCanvas = makeVignette(CONFIG.canvasW, CONFIG.canvasH, CONFIG.hudHeight);
 
@@ -17766,7 +17768,7 @@ export function boot() {
   events.on(e => {
     switch (e.type) {
       case 'MAP_GENERATED':
-        tileLayer.usePainters(TILE_THEMES[e.kind]);
+        tileLayer.usePainters(TILE_THEMES[e.kind], TILE_TOP_THEMES[e.kind]);
         tileOverlay.setPalette(ANIMATED_THEMES[e.kind]);
         break;
     }

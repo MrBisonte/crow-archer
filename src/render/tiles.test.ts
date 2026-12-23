@@ -7,9 +7,11 @@ import {
   AnimatedTileOverlay,
   CASTLE_TILE_PAINTERS,
   CAVERN_TILE_PAINTERS,
+  SHORE,
   StaticTileLayer,
   TILE_PAINTERS,
   TILE_THEMES,
+  TILE_TOP_THEMES,
 } from './tiles';
 
 /** Every map there is, read off the rules table rather than typed out again. */
@@ -48,6 +50,9 @@ const stylesOf = (rec: Recorder): string[] =>
       ? [e.value]
       : []);
 
+/** A tile alone on the grid: every neighbour is off the edge. */
+const NOTHING_AROUND = (): TileId | undefined => undefined;
+
 /** The painter type TILE_THEMES holds, which tiles.ts keeps to itself. */
 type TilePainter = NonNullable<(typeof TILE_THEMES)['forest'][TileId]>;
 
@@ -82,7 +87,7 @@ describe('TILE_THEMES', () => {
     const paint = (tile: number): string[] => {
       const rec = fakeContext();
       TILE_THEMES[kind][tile as keyof (typeof TILE_THEMES)[typeof kind]]!(
-        rec.ctx, 0, 0, 5, { tileSize: 32, hudHeight: 0 }, false, false,
+        rec.ctx, 0, 0, 5, { tileSize: 32, hudHeight: 0 }, false, false, NOTHING_AROUND,
       );
       return stylesOf(rec);
     };
@@ -100,7 +105,7 @@ describe('TILE_THEMES', () => {
   it("draws a rock tile differently between themes, since a pillar isn't a boulder", () => {
     const paintRock = (painters: typeof TILE_PAINTERS): string[] => {
       const rec = fakeContext();
-      painters[TILE.ROCK]!(rec.ctx, 0, 0, 1, { tileSize: 32, hudHeight: 0 }, false, false);
+      painters[TILE.ROCK]!(rec.ctx, 0, 0, 1, { tileSize: 32, hudHeight: 0 }, false, false, NOTHING_AROUND);
       return stylesOf(rec);
     };
     const forest = paintRock(TILE_PAINTERS);
@@ -118,7 +123,7 @@ describe('TILE_THEMES', () => {
     const paint = (painters: typeof TILE_PAINTERS, tile: number): string[] => {
       const rec = fakeContext();
       painters[tile as keyof typeof painters]!(
-        rec.ctx, 0, 0, 3, { tileSize: 32, hudHeight: 0 }, false, false,
+        rec.ctx, 0, 0, 3, { tileSize: 32, hudHeight: 0 }, false, false, NOTHING_AROUND,
       );
       return stylesOf(rec);
     };
@@ -188,6 +193,55 @@ describe('StaticTileLayer', () => {
     expect(fills).toBeLessThan(80);
   });
 
+  it('hands a painter its neighbours, and the grid edge as nothing', () => {
+    const map = new TileMap(3, 3);
+    map.reset([
+      [TILE.ROCK, TILE.WATER, TILE.TREE],
+      [TILE.EMPTY, TILE.FLOWERS, TILE.PATH],
+      [TILE.ASH, TILE.OAK, TILE.MEADOW],
+    ]);
+    const seen: Record<string, TileId | undefined> = {};
+    const spy: TilePainter = (_g, _x, _y, _seed, _layout, _hutAbove, _hutLeft, at) => {
+      for (const [dr, dc] of [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as const)
+        seen[`${dr},${dc}`] = at(dr, dc);
+    };
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { [TILE.FLOWERS]: spy });
+    layer.repaintAll();
+    expect(seen).toEqual({
+      '-1,-1': TILE.ROCK, '-1,0': TILE.WATER, '-1,1': TILE.TREE,
+      '0,-1': TILE.EMPTY, '0,1': TILE.PATH,
+      '1,-1': TILE.ASH, '1,0': TILE.OAK, '1,1': TILE.MEADOW,
+    });
+    const corner: Record<string, TileId | undefined> = {};
+    const edgeSpy: TilePainter = (_g, _x, _y, _s, _l, _a, _b, at) => { corner.up = at(-1, 0); corner.left = at(0, -1); };
+    new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { [TILE.ROCK]: edgeSpy }).repaintAll();
+    expect(corner).toEqual({ up: undefined, left: undefined });
+  });
+
+  it('paints a second layer from the top painters, and repaints it with the tile', () => {
+    const map = new TileMap(2, 2);
+    const ground = fakeContext();
+    const tops = fakeContext();
+    const marker: TilePainter = (g) => { g.fillRect(1, 2, 3, 4); };
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, {}, { [TILE.TALL_GRASS]: marker });
+    Reflect.set(layer, 'g', ground.ctx);
+    Reflect.set(layer, 'topG', tops.ctx);
+    map.set(1, 1, TILE.TALL_GRASS);
+    const topFills = tops.log.filter((e) => e.kind === 'call' && e.name === 'fillRect');
+    expect(topFills).toHaveLength(1);
+    expect(ground.log.filter((e) => e.kind === 'call' && e.name === 'fillRect')).toHaveLength(0);
+    // Burnt, the tile's top is cleared and nothing is drawn back.
+    map.set(1, 1, TILE.ASH);
+    expect(tops.log.filter((e) => e.kind === 'call' && e.name === 'fillRect')).toHaveLength(1);
+    expect(tops.log.some((e) => e.kind === 'call' && e.name === 'clearRect'
+      && (e.args as number[])[0] === 32 && (e.args as number[])[1] === 32)).toBe(true);
+  });
+
+  it('has top painters only in the forest, the one theme with tall grass', () => {
+    expect(Object.keys(TILE_TOP_THEMES.forest).map(Number)).toEqual([TILE.TALL_GRASS]);
+    for (const kind of EVERY_MAP.filter((k) => k !== 'forest')) expect(TILE_TOP_THEMES[kind]).toEqual({});
+  });
+
   it('paints every tile once per map reset, not once per listener', () => {
     const rows = 4, cols = 4;
     const map = new TileMap(rows, cols);
@@ -203,6 +257,27 @@ describe('StaticTileLayer', () => {
 });
 
 describe('AnimatedTileOverlay', () => {
+  it('leaves a shore band on every side of a pond tile that faces land', () => {
+    const map = new TileMap(3, 3);
+    const overlay = new AnimatedTileOverlay(map, { tileSize: 32, hudHeight: 0 });
+    map.reset([
+      [TILE.WATER, TILE.WATER, TILE.EMPTY],
+      [TILE.WATER, TILE.WATER, TILE.EMPTY],
+      [TILE.EMPTY, TILE.EMPTY, TILE.EMPTY],
+    ]);
+    const rec = fakeContext();
+    overlay.draw(rec.ctx, 0, true);
+    const fills = rec.log.flatMap((e) => (e.kind === 'call' && e.name === 'fillRect' ? [e.args as number[]] : []));
+    // The base fill comes first, one rect per water tile.
+    const base = fills.slice(0, 4).map((a) => a.join(','));
+    expect(base).toEqual([
+      '0,0,32,32',
+      `32,0,${32 - SHORE},32`,
+      `0,32,32,${32 - SHORE}`,
+      `32,32,${32 - SHORE},${32 - SHORE}`,
+    ]);
+  });
+
   it('draws with the default palette without throwing', () => {
     const map = new TileMap(2, 2);
     map.set(0, 0, TILE.WATER);
@@ -268,7 +343,7 @@ const paintOnce = (
   painter: TilePainter, seed: number, above = false, left = false, at = 0,
 ): Recorder => {
   const rec = fakeContext();
-  painter(rec.ctx, at, at, seed, { tileSize: 16, hudHeight: 0 }, above, left);
+  painter(rec.ctx, at, at, seed, { tileSize: 16, hudHeight: 0 }, above, left, NOTHING_AROUND);
   return rec;
 };
 

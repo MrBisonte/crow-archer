@@ -33,6 +33,14 @@ export interface TileLayout {
   hudHeight: number;
 }
 
+/**
+ * The tile at an offset from the one being painted, or undefined off the grid.
+ * Neighbour-aware art (a pond's bank, an oak's quarter, a path's edge) reads its
+ * neighbours through this. A change repaints the 3x3 window around it, so art
+ * that reads only the eight neighbours stays current.
+ */
+export type TileAt = (dr: number, dc: number) => TileId | undefined;
+
 /** Draws the static part of one tile at layer-local (x, y). */
 type TilePainter = (
   g: CanvasRenderingContext2D,
@@ -42,7 +50,15 @@ type TilePainter = (
   layout: TileLayout,
   hutAbove: boolean,
   hutLeft: boolean,
+  at: TileAt,
 ) => void;
+
+/**
+ * Width in canvas px of the bank a pond tile keeps along each side that faces
+ * land. The live water pass leaves it uncovered, so the static WATER painter's
+ * bank shows; two art pixels at TILE_GRID 16.
+ */
+export const SHORE = 4;
 
 /** Adding a tile type means adding a painter here, not editing a loop. */
 export const TILE_PAINTERS: Partial<Record<TileId, TilePainter>> = {
@@ -458,6 +474,20 @@ const BASTION_TILE_PAINTERS: Partial<Record<TileId, TilePainter>> = {
 };
 
 /** Which painter table draws each map's tiles. One row per MapKind. */
+/**
+ * What each theme draws in front of the bodies (StaticTileLayer.tops). Only the
+ * forest has any: the front blades of tall grass, over a walker's feet.
+ */
+export const TILE_TOP_THEMES: Record<MapKind, Partial<Record<TileId, TilePainter>>> = {
+  forest: {
+    [TILE.TALL_GRASS]: () => { /* front blades: painted in the forest art pass */ },
+  },
+  castle: {},
+  maze: {},
+  cavern: {},
+  bastion: {},
+};
+
 export const TILE_THEMES: Record<MapKind, Partial<Record<TileId, TilePainter>>> = {
   forest: TILE_PAINTERS,
   castle: CASTLE_TILE_PAINTERS,
@@ -472,19 +502,36 @@ export const TILE_THEMES: Record<MapKind, Partial<Record<TileId, TilePainter>>> 
  */
 export class StaticTileLayer {
   readonly canvas: HTMLCanvasElement;
+  /**
+   * What a tile shows in front of the bodies standing on it: the front blades
+   * of tall grass over a walker's feet. Drawn by `drawTops` after the bodies.
+   */
+  readonly tops: HTMLCanvasElement;
   private map: TileMap;
   private layout: TileLayout;
   private g: CanvasRenderingContext2D | null;
+  private topG: CanvasRenderingContext2D | null;
   private painters: Partial<Record<TileId, TilePainter>>;
+  private topPainters: Partial<Record<TileId, TilePainter>>;
 
-  constructor(map: TileMap, layout: TileLayout, painters: Partial<Record<TileId, TilePainter>> = TILE_PAINTERS) {
+  constructor(
+    map: TileMap,
+    layout: TileLayout,
+    painters: Partial<Record<TileId, TilePainter>> = TILE_PAINTERS,
+    topPainters: Partial<Record<TileId, TilePainter>> = {},
+  ) {
     this.map = map;
     this.layout = layout;
     this.painters = painters;
+    this.topPainters = topPainters;
     this.canvas = document.createElement('canvas');
     this.canvas.width = map.cols * layout.tileSize;
     this.canvas.height = map.rows * layout.tileSize;
     this.g = this.canvas.getContext('2d');
+    this.tops = document.createElement('canvas');
+    this.tops.width = this.canvas.width;
+    this.tops.height = this.canvas.height;
+    this.topG = this.tops.getContext('2d');
     map.onReset(() => this.repaintAll());
     // Hut art depends on neighbours, so repaint the 3x3 window around a change.
     map.onChange((r, c) => this.repaintWindow(r, c));
@@ -501,8 +548,8 @@ export class StaticTileLayer {
    * is not optional here: without one the canvas keeps showing the old theme
    * until the next unrelated tile change happens to touch it.
    */
-  setPainters(painters: Partial<Record<TileId, TilePainter>>): void {
-    this.usePainters(painters);
+  setPainters(painters: Partial<Record<TileId, TilePainter>>, topPainters: Partial<Record<TileId, TilePainter>> = {}): void {
+    this.usePainters(painters, topPainters);
     this.repaintAll();
   }
 
@@ -512,8 +559,9 @@ export class StaticTileLayer {
    * theme, and that reset repaints everything; going through setPainters
    * there would paint all 693 tiles twice for one map.
    */
-  usePainters(painters: Partial<Record<TileId, TilePainter>>): void {
+  usePainters(painters: Partial<Record<TileId, TilePainter>>, topPainters: Partial<Record<TileId, TilePainter>> = {}): void {
     this.painters = painters;
+    this.topPainters = topPainters;
   }
 
   repaintWindow(r: number, c: number): void {
@@ -525,21 +573,28 @@ export class StaticTileLayer {
   }
 
   paintTile(r: number, c: number): void {
-    const g = this.g;
-    if (!g) return;
     const ts = this.layout.tileSize, x = c * ts, y = r * ts;
-    g.clearRect(x, y, ts, ts);
+    this.g?.clearRect(x, y, ts, ts);
+    this.topG?.clearRect(x, y, ts, ts);
     const tile = this.map.get(r, c);
     if (tile === undefined) return;
-    const painter = this.painters[tile];
-    if (!painter) return;
     const hutAbove = r > 0 && this.map.get(r - 1, c) === TILE.HUT;
     const hutLeft = c > 0 && this.map.get(r, c - 1) === TILE.HUT;
-    painter(g, x, y, r * 97 + c * 31, this.layout, hutAbove, hutLeft);
+    const at: TileAt = (dr, dc) => this.map.get(r + dr, c + dc);
+    const seed = r * 97 + c * 31;
+    const painter = this.painters[tile];
+    if (painter && this.g) painter(this.g, x, y, seed, this.layout, hutAbove, hutLeft, at);
+    const top = this.topPainters[tile];
+    if (top && this.topG) top(this.topG, x, y, seed, this.layout, hutAbove, hutLeft, at);
   }
 
   draw(target: CanvasRenderingContext2D): void {
     target.drawImage(this.canvas, 0, this.layout.hudHeight);
+  }
+
+  /** The tops layer, after the bodies, so tall grass stands in front of feet. */
+  drawTops(target: CanvasRenderingContext2D): void {
+    target.drawImage(this.tops, 0, this.layout.hudHeight);
   }
 }
 
@@ -547,6 +602,8 @@ interface AnimatedTile {
   x: number;
   y: number;
   seed: number;
+  /** For water: canvas px left uncovered on each side that faces land. */
+  inset: { left: number; top: number; right: number; bottom: number };
 }
 
 /** The live-animated colours a theme needs: water's two-phase base and its
@@ -641,6 +698,11 @@ export class AnimatedTileOverlay {
     map.onChange((r, c, old, tile) => {
       this.listFor(old)?.delete(this.cellOf(r, c));
       this.seat(r, c, tile);
+      // A pond's shore follows which neighbours are water, so a tile turning to
+      // or from water re-seats the water around it.
+      if ((old === TILE.WATER) !== (tile === TILE.WATER))
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const)
+          if (this.map.get(r + dr, c + dc) === TILE.WATER) this.seat(r + dr, c + dc, TILE.WATER);
     });
   }
 
@@ -670,7 +732,14 @@ export class AnimatedTileOverlay {
     const list = this.listFor(tile);
     if (!list) return;
     const ts = this.layout.tileSize, hh = this.layout.hudHeight;
-    list.set(this.cellOf(r, c), { x: c * ts, y: r * ts + hh, seed: r * 97 + c * 31 });
+    // Off the grid counts as water, so a pond against the map's edge keeps no
+    // bank there.
+    const land = (dr: number, dc: number): number => {
+      const n = this.map.get(r + dr, c + dc);
+      return n !== undefined && n !== TILE.WATER && tile === TILE.WATER ? SHORE : 0;
+    };
+    const inset = { left: land(0, -1), top: land(-1, 0), right: land(0, 1), bottom: land(1, 0) };
+    list.set(this.cellOf(r, c), { x: c * ts, y: r * ts + hh, seed: r * 97 + c * 31, inset });
   }
 
   /**
@@ -688,7 +757,10 @@ export class AnimatedTileOverlay {
     const [ripple0, ripple1] = this.palette.waterRipple;
     // Water: phase-flipped base plus three ripple bands per tile
     target.fillStyle = phase ? base0 : base1;
-    for (const w of this.water.values()) target.fillRect(w.x, w.y, ts, ts);
+    for (const w of this.water.values()) {
+      const { left, top, right, bottom } = w.inset;
+      target.fillRect(w.x + left, w.y + top, ts - left - right, ts - top - bottom);
+    }
     target.fillStyle = phase ? ripple0 : ripple1;
     for (const w of this.water.values()) {
       const wp = t * 1.8 + (w.seed % 10) * 0.7;
