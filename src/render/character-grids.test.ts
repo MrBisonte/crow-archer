@@ -16,7 +16,6 @@ import {
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
-  SAPPER_SPRITE, buildSapperGrid,
   type KnightKind,
 } from './character-grids';
 import { ANIM_FRAMES, type AnimFrame, type PixelGrid } from './pixel-grid';
@@ -72,7 +71,6 @@ interface HeroSpec {
 const HEROES: readonly HeroCase[] = ([
   { name: 'wizard', sprite: WIZARD_SPRITE, build: (f) => buildWizardGrid(f, TRIM), before: 320 },
   { name: 'ranger', sprite: RANGER_SPRITE, build: (f) => buildRangerGrid(f, TRIM), before: 350 },
-  { name: 'sapper', sprite: SAPPER_SPRITE, build: (f) => buildSapperGrid(f, TRIM), before: 380 },
   ...KNIGHT_KINDS.map((kind) => ({
     name: `knight|${kind}`,
     sprite: KNIGHT_SPRITE,
@@ -94,7 +92,7 @@ describe('hero pixel grids', () => {
     // catches a deletion and misses an addition, and a sixth hero arriving
     // with no rows here is precisely the gap that left the sapper unchecked.
     const expected = new Set<string>();
-    for (const hero of ['wizard', 'ranger', 'sapper']) {
+    for (const hero of ['wizard', 'ranger']) {
       for (const frame of ANIM_FRAMES) expected.add(`${hero}|${frame}`);
     }
     for (const kind of KNIGHT_KINDS) {

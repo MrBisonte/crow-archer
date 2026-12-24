@@ -1,0 +1,158 @@
+/**
+ * The charge in the sapper's hand, and the throwing arm that holds it out.
+ *
+ * Drawn live, not baked, because it follows the aim: a charge held out toward
+ * where it will be thrown is the only warning anyone gets. Where the body's
+ * pose bakes the arm in (the overhand throw), the rig says where the charge
+ * sits in the hand instead, or that the hand is empty.
+ *
+ * Plotted in whole cells on the body's own lattice, the way the archer's bow
+ * is (`./archer-bow.ts`), so the charge has the same hard edge as the sprite
+ * holding it. One painter for the single-player game, a match and the
+ * character-select preview: each sets up the same mirrored transform and hands
+ * over the pose's rig from `SAPPER_ART.rig`.
+ *
+ * The thrown dynamite, the barrage and the shock round in flight have their
+ * own painters; this one only draws what is still in the hand.
+ */
+
+import type { Pt, SapperRig } from './heroes/sapper';
+
+/** Cells from the elbow to the fist: the forearm, which is what turns to the aim. */
+const FOREARM = 5;
+/** Cells from the fist to the charge's centre. */
+const GRIP = 3;
+
+/** The charge's iron, lit to dark, and the brass collar its fuse leaves from. */
+const IRON_LIT = '#9A9EA6';
+const IRON = '#5C6068';
+const IRON_DARK = '#2E3036';
+const BRASS = '#C29A3E';
+const BRASS_LIT = '#F2D27A';
+const FUSE = '#3A3028';
+
+/**
+ * The ember. Drawn in its own colour, never washed: a fuse washed grey on a
+ * downed body still has to read as lit, and a white one in a hit flash would
+ * read as the flash rather than as fire.
+ */
+export const EMBER = '#FF7A1A';
+const EMBER_CORE = '#FFE08A';
+
+/** Whether the fuse is burning: a charge ready to throw, or one on its cooldown. */
+export type Fuse = 'lit' | 'dead';
+
+export interface ChargePose {
+  /** Aim angle in the mirrored local frame, not the world angle. */
+  readonly aim: number;
+  readonly fuse: Fuse;
+  /** Seconds on any steady clock. Makes the ember gutter. */
+  readonly t: number;
+  /** Applied to every colour but the ember's, so a hit flash or a downed body washes the charge too. */
+  readonly wash: (colour: string) => string;
+  /** Where the body this frame holds the charge. See `SAPPER_ART.rig`. */
+  readonly rig: SapperRig;
+}
+
+/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
+function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+  const h = Math.floor(w / 2);
+  ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
+}
+
+/** A straight run of cells `w` wide from `a` to `b`. */
+function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
+  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
+}
+
+/** A limb three cells thick: shaded under, lit along its upper edge. */
+function plotLimb(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, ramp: SapperRig['sleeve'], wash: (c: string) => string): void {
+  ctx.fillStyle = wash(ramp.dark);
+  plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, 2);
+  ctx.fillStyle = wash(ramp.body);
+  plotLine(ctx, a, b, 2);
+  ctx.fillStyle = wash(ramp.lit);
+  plotLine(ctx, { x: a.x, y: a.y - 1 }, { x: b.x, y: b.y - 1 }, 2);
+}
+
+/** Where the charge's centre is this frame, or null when the hand is empty. Pure, so it is tested as numbers. */
+export function chargeCentre(p: Pick<ChargePose, 'aim' | 'rig'>): Pt | null {
+  const hold = p.rig.hold;
+  switch (hold.kind) {
+    case 'empty':
+      return null;
+    case 'cocked':
+      return hold.hand;
+    case 'aimed': {
+      const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
+      return { x: hold.elbow.x + cos * (FOREARM + GRIP), y: hold.elbow.y + sin * (FOREARM + GRIP) - 1 };
+    }
+  }
+}
+
+/** The round charge: seven cells across, lit on its upper left, a brass collar on top. */
+function plotCharge(ctx: CanvasRenderingContext2D, c: Pt, wash: (c: string) => string): void {
+  const x = Math.round(c.x) - 3, y = Math.round(c.y) - 3;
+  ctx.fillStyle = wash(IRON_DARK);
+  ctx.fillRect(x, y + 2, 7, 3);
+  ctx.fillRect(x + 1, y + 1, 5, 5);
+  ctx.fillRect(x + 2, y, 3, 7);
+  ctx.fillStyle = wash(IRON);
+  ctx.fillRect(x, y + 2, 5, 2);
+  ctx.fillRect(x + 1, y + 1, 4, 3);
+  ctx.fillRect(x + 2, y, 3, 2);
+  ctx.fillStyle = wash(IRON_LIT);
+  ctx.fillRect(x + 1, y + 2, 2, 1);
+  ctx.fillRect(x + 2, y + 1, 2, 1);
+  // The collar the fuse leaves from.
+  ctx.fillStyle = wash(BRASS);
+  ctx.fillRect(x + 2, y - 1, 4, 2);
+  ctx.fillStyle = wash(BRASS_LIT);
+  ctx.fillRect(x + 2, y - 1, 2, 1);
+}
+
+/** The fuse, up and back from the collar, and its ember when it burns. */
+function plotFuse(ctx: CanvasRenderingContext2D, c: Pt, p: ChargePose): void {
+  const x = Math.round(c.x) + 1, y = Math.round(c.y) - 4;
+  ctx.fillStyle = p.wash(FUSE);
+  ctx.fillRect(x, y - 2, 2, 2);
+  ctx.fillRect(x + 1, y - 3, 2, 1);
+  if (p.fuse === 'dead') return;
+  // Gutters between two sizes, never steady.
+  const flare = Math.sin(p.t * 11) > 0 ? 3 : 2;
+  ctx.fillStyle = EMBER;
+  ctx.fillRect(x + 2 - (flare - 2), y - 5 - (flare - 2), flare, flare);
+  ctx.fillStyle = EMBER_CORE;
+  ctx.fillRect(x + 2, y - 4, 1, 1);
+}
+
+/**
+ * Paints the throwing arm when it is live, then the charge in its hand.
+ *
+ * Expects the caller's transform to already be at the body's origin and
+ * mirrored for facing. Leaves `fillStyle` dirty; every caller is already
+ * inside its own save/restore pair.
+ */
+export function paintSapperCharge(ctx: CanvasRenderingContext2D, p: ChargePose): void {
+  const centre = chargeCentre(p);
+  if (!centre) return;
+  const hold = p.rig.hold;
+  if (hold.kind === 'aimed') {
+    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
+    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
+    plotLimb(ctx, hold.shoulder, hold.elbow, p.rig.sleeve, p.wash);
+    plotLimb(ctx, hold.elbow, fist, p.rig.fore, p.wash);
+  }
+  plotCharge(ctx, centre, p.wash);
+  plotFuse(ctx, centre, p);
+  if (hold.kind === 'aimed') {
+    // The fist closes over the charge's near side.
+    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
+    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
+    ctx.fillStyle = p.wash(p.rig.fore.body);
+    cell(ctx, fist.x, fist.y, 3);
+    ctx.fillStyle = p.wash(p.rig.fore.lit);
+    ctx.fillRect(Math.round(fist.x) - 1, Math.round(fist.y) - 1, 2, 1);
+  }
+}

@@ -457,10 +457,25 @@ describe('the sapper', () => {
     expect(rec.points.some((p) => p.x > 6)).toBe(true);
   });
 
-  it('keeps the ember lit through a hit flash and through being down', () => {
-    for (const over of [{ hitFlash: 1 }, { dead: true }]) {
-      const rec = draw({ character: 'sapper', ...over });
-      expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A')).toBe(true);
+  it('keeps the ember lit through a hit flash', () => {
+    const rec = draw({ character: 'sapper', hitFlash: 1 });
+    expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A')).toBe(true);
+  });
+
+  it('drops the charge when he falls, so no fuse burns on a body that is down', () => {
+    // Posed since the rebuild: the death frames bake a spent charge on the
+    // ground (see heroes/sapper.ts), and nothing is left in the hand.
+    for (const downSecs of [0.05, 3]) {
+      const rec = draw({ character: 'sapper', dead: true, downSecs });
+      expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A'), `${downSecs}s down`).toBe(false);
     }
+  });
+
+  it('poses the sapper from what the frame says about him', () => {
+    const still = bodyCanvas(draw({ character: 'sapper' }));
+    const walking = bodyCanvas(draw({ character: 'sapper', motion: Motion.MOVING, walkPhase: 1 }));
+    const reeling = bodyCanvas(draw({ character: 'sapper', hurt: struck(0) }));
+    expect(new Set([still, walking, reeling]).size).toBe(3);
+    expect(headroom('sapper')).toBe(12);
   });
 });
