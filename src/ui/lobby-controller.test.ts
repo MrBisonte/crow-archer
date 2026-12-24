@@ -102,6 +102,7 @@ function open(notice = '') {
   const press = (...keys: string[]): void => { for (const key of keys) controller.handleKey(key); };
   /** Takes a seat, and forgets what was sent to get there. */
   const enter = (state: ServerMessage): void => {
+    if (controller.state.screen === 'multiplayer') press('h');
     transport.deliver(state);
     controller.frame();
     transport.sent.length = 0;
@@ -110,6 +111,7 @@ function open(notice = '') {
   const click = (text: string, dx = 0): void => {
     const at = frame().find((d) => d.text.includes(text));
     if (!at) throw new Error(`nothing drawn says ${text}`);
+    controller.pointerDown();
     controller.click(at.x + dx, at.y);
   };
   return { transport, controller, clock, asked, frame, says, press, enter, click };
@@ -189,14 +191,45 @@ describe('the lobby', () => {
     ]);
   });
 
+  it('counts every quick tap, before and between the answers', () => {
+    const { transport, press, enter, frame, says } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');
+    expect(says('FIRST TO 20 FRAGS')).toBe(true);
+    transport.deliver(roomState([seat(0)], { win: { kind: 'frags', target: 15 } }));
+    frame();
+    press('ArrowRight', 'ArrowRight');
+    expect(transport.sent.at(-1)).toEqual({ type: 'SET_WIN_CONDITION', win: { kind: 'frags', target: 30 } });
+  });
+
+  it('counts every quick tap on the hero too', () => {
+    const { transport, press, enter, frame } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowRight', 'ArrowRight');
+    transport.deliver(roomState([seat(0, { character: 'wizard' })]));
+    frame();
+    press('ArrowRight');
+    expect(transport.sent.at(-1)).toEqual({ type: 'SET_CHARACTER', character: 'ranger' });
+  });
+
+  it('follows the server again once it has answered', () => {
+    const { transport, press, enter, says } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowDown', 'ArrowDown', 'ArrowRight');
+    transport.deliver(roomState([seat(0)], { mapKind: 'castle' }));
+    expect(says('CASTLE')).toBe(true);
+    transport.deliver(roomState([seat(0)], { mapKind: 'maze' }));
+    expect(says('MAZE')).toBe(true);
+  });
+
   it('changes a setting with a click on the side it points to', () => {
     const { transport, enter, click } = open();
     enter(roomState([seat(0)]));
     click('FOREST', 40);
-    click('FOREST', -40);
+    click('CASTLE', -40);
     expect(transport.sent).toEqual([
       { type: 'SET_MAP', mapKind: 'castle' },
-      { type: 'SET_MAP', mapKind: 'bastion' },
+      { type: 'SET_MAP', mapKind: 'forest' },
     ]);
   });
 
@@ -233,12 +266,44 @@ describe('the lobby', () => {
     expect(transport.sent).toEqual([{ type: 'SET_MAP', mapKind: 'castle' }]);
   });
 
+  it('ignores a button held since the match, however late it comes up', () => {
+    const { transport, controller, clock, enter, frame } = open();
+    enter(roomState([seat(0)]));
+    const map = frame().find((d) => d.text.includes('FOREST'))!;
+    enter({ type: 'MATCH_START', seed: 1, mode: 'deathmatch', mapKind: 'forest', starts: [], win: DEFAULT_WIN_CONDITION });
+    controller.pointerDown();
+    enter({ type: 'MATCH_END', result: { outcome: 'DEATHMATCH', winner: Team.A, scoreA: 10, scoreB: 4 } });
+    clock.ms += 5000;
+    controller.click(map.x + 40, map.y);
+    expect(transport.sent).toEqual([]);
+  });
+
   it('leaves the room on Escape and stays in multiplayer', () => {
     const { transport, controller, enter } = open();
     enter(roomState([seat(0)]));
     expect(controller.handleKey('Escape')).toBe(true);
     expect(transport.sent).toEqual([{ type: 'LEAVE_ROOM' }]);
     expect(controller.state.screen).toBe('multiplayer');
+  });
+
+  it('stays out of a room it left, whatever was still on its way', () => {
+    const { transport, controller, frame, press, enter } = open();
+    enter(roomState([seat(0), seat(1)]));
+    press('Escape');
+    transport.deliver(roomState([seat(0), seat(1, { ready: true })]));
+    transport.deliver({ type: 'MATCH_START', seed: 1, mode: 'deathmatch', mapKind: 'forest', starts: [], win: DEFAULT_WIN_CONDITION });
+    frame();
+    expect(controller.state.screen).toBe('multiplayer');
+    expect(controller.matchStart()).toBeNull();
+
+    press('h');
+    transport.deliver(roomState([seat(0), seat(1)]));
+    frame();
+    expect(controller.state.screen).toBe('joining');
+    transport.deliver(roomState([seat(0)], { code: 'BBBB' }));
+    frame();
+    expect(controller.state.roomCode).toBe('BBBB');
+    expect(controller.state.screen).toBe('lobby');
   });
 
   it('shows every seat: who is in it, their hero, and the open ones', () => {
@@ -274,6 +339,7 @@ describe('inviting a friend', () => {
     enter(roomState([seat(0)]));
     press('ArrowUp', 'Enter');
     await Promise.resolve();
+    press('Escape');
     enter(roomState([seat(0)], { code: 'BBBB' }));
     expect(says('LINK COPIED')).toBe(false);
   });

@@ -202,6 +202,11 @@ export class MultiplayerSession {
     return key === 'Escape' && !handled ? 'leave' : 'stay';
   }
 
+  /** The mouse button went down, in the lobby or in a match. */
+  pointerDown(): void {
+    this.#controller?.pointerDown();
+  }
+
   /** One click, in canvas pixels. */
   click(x: number, y: number): void {
     this.#lobby()?.click(x, y);

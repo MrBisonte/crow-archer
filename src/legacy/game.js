@@ -4430,6 +4430,7 @@ function installInput() {
     initAudio();
     if (e.button === 0) {
       mouseLeftHeld = true;
+      multiplayerSession?.pointerDown();
       if (inGame()) shootPressed = true;
       // A stage intro waits for exactly this: one click, no key, since it is
       // shown mid-run with the keyboard already busy with movement held down.
