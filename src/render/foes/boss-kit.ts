@@ -61,6 +61,15 @@ export class Mask {
     return this;
   }
 
+  /**
+   * Two cells by two with their upper left corner on `c`: the smallest mark
+   * that reaches the screen. The canvas only scales down, and a mark one cell
+   * across drops out (`CLAUDE.md`, Sprites).
+   */
+  block(c: Cell): this {
+    return this.rect(Math.round(c.x), Math.round(c.y), 2, 2);
+  }
+
   ellipse(cx: number, cy: number, rx: number, ry: number): this {
     for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
       for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
@@ -107,6 +116,24 @@ export class Mask {
   cut(other: Mask): this {
     for (let i = 0; i < this.on.length; i++) if (other.on[i]) this.on[i] = 0;
     return this;
+  }
+
+  /** Keeps only the cells another mask has. */
+  clip(to: Mask): this {
+    for (let i = 0; i < this.on.length; i++) if (!to.on[i]) this.on[i] = 0;
+    return this;
+  }
+
+  /**
+   * Drops every cell that is not part of a two by two block of the mask, so a
+   * mark cut to fit a part keeps no sliver one cell across.
+   */
+  solid(): this {
+    const keep = new Mask(this.w, this.h);
+    for (const { x, y } of this.cells()) {
+      if (this.has(x + 1, y) && this.has(x, y + 1) && this.has(x + 1, y + 1)) keep.block({ x, y });
+    }
+    return this.clip(keep);
   }
 
   /** The cells as a list, row by row. */
@@ -163,6 +190,19 @@ export function shade(g: PixelGrid, m: Mask, t: Tone4, split = 0.5): void {
 /** Shades a part with one flat colour: a glow, a rune, an eye. */
 export function fill(g: PixelGrid, m: Mask, colour: string): void {
   for (const { x, y } of m.cells()) setPixel(g, x, y, colour);
+}
+
+/**
+ * The darker strands of a pelt: tufts two cells wide and three tall, one every
+ * few cells, kept inside the pelt's edge so its lit rim stays whole.
+ */
+export function strands(pelt: Mask): Mask {
+  const out = new Mask(pelt.w, pelt.h);
+  for (const { x, y } of pelt.cells()) {
+    const tuft = (Math.floor(x / 2) * 3 + Math.floor(y / 3)) % 5 === 0;
+    if (tuft && pelt.has(x, y - 1) && pelt.has(x + 1, y)) out.set(x, y);
+  }
+  return out.solid();
 }
 
 /** A ramp one step darker: the far arm and leg, so near and far never share a value. */

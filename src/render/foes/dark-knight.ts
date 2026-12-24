@@ -19,7 +19,7 @@
 import type { PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import {
-  partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts, joint,
+  partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts, joint, strands,
   type Axis, type BossArt, type Cell, type Drawn, type Tone4,
 } from './boss-kit';
 
@@ -49,6 +49,8 @@ interface Palette {
   readonly hilt: Tone4;
   readonly glow: string; readonly glowHot: string; readonly glowCore: string;
   readonly slit: string;
+  /** The strands of the pelt, in a tone nothing else is painted in. See `DARK_KNIGHT_MARKS`. */
+  readonly strand: string;
 }
 
 const PALETTE: Palette = {
@@ -61,7 +63,14 @@ const PALETTE: Palette = {
   hilt: ['#E8DCC0', '#C4B48E', '#9C8A66', '#6A5A40'],
   glow: '#FF6A1E', glowHot: '#FFA040', glowCore: '#FFE8A0',
   slit: '#1A120A',
+  strand: '#362A1E',
 };
+
+/**
+ * The tone of each small mark, by name. No part of him is shaded in one of
+ * them, so a test can find every mark in a finished pose and measure it.
+ */
+export const DARK_KNIGHT_MARKS = { strand: PALETTE.strand } as const;
 
 // ── The figure ──────────────────────────────────────────────────────────────
 
@@ -328,7 +337,7 @@ function paintPauldron(g: PixelGrid, t: Axis, pal: Palette): void {
 }
 
 function paintHead(g: PixelGrid, h: Axis, eyes: Eyes, pal: Palette): Cell[] {
-  const eye = [on(h, 6, 8), on(h, 7, 8)];
+  const eye = mask().block(on(h, 5.5, 8.8));
   // A gorget under it.
   shade(g, mask().poly(polyOn(h, [[-6, -2], [6, -2], [6, 3], [-6, 3]])), pal.plate);
   // A ram's skull: cranium, muzzle, and horns curled back round the ears.
@@ -347,9 +356,8 @@ function paintHead(g: PixelGrid, h: Axis, eyes: Eyes, pal: Palette): Cell[] {
     const c = on(h, ...curl[i]!);
     fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 2, 2), pal.trim[3]);
   }
-  const lit = eyes === 'flare' ? pal.glowCore : pal.glowHot;
-  if (eyes !== 'shut') for (const c of eye) fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 1, 1), lit);
-  return eye.map((c) => ({ x: Math.round(c.x), y: Math.round(c.y) }));
+  if (eyes !== 'shut') fill(g, eye, eyes === 'flare' ? pal.glowCore : pal.glowHot);
+  return eye.cells();
 }
 
 /** A pelt hung from the shoulders, torn at the hem. */
@@ -380,7 +388,7 @@ function paintPelt(g: PixelGrid, t: Axis, pal: Palette): void {
   const heap = mask().poly(polyOn(t, ovalPts(-5, 24, 10, 7))).poly(polyOn(t, [[-14, 24], [-6, 30], [2, 28], [-4, 12], [-13, 14]]));
   for (const c of heap.cells()) if ((c.x * 3 + Math.floor(c.y / 2)) % 4 === 0 && !heap.has(c.x, c.y + 1)) heap.clear(c.x, c.y);
   shade(g, heap, pal.cape, 0.45);
-  for (const c of heap.cells()) if ((c.x * 3 + Math.floor(c.y / 3)) % 5 === 0 && heap.has(c.x, c.y - 1)) fill(g, mask().set(c.x, c.y), pal.cape[3]);
+  fill(g, strands(heap), pal.strand);
 }
 
 /** A loincloth hanging from the belt at the front. */
