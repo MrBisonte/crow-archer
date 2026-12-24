@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { beamLine } from '../render/ultimate-fx';
+import { CROW_ART } from '../render/foes/crows';
+import { LOOKS } from '../render/heroes/looks';
+import { ALL_POSES, poseKey } from '../render/pose';
 import { devHooks as g } from './game.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,8 +38,9 @@ const ratio = (a: string, b: string): number => {
 const FOREST_FLOOR = '#1a2a1a';
 
 describe('a crow reads against the forest floor', () => {
-  it.each(['a', 'mid', 'b'])('keeps a third of frame %s at 3:1 or better', (frame) => {
-    const grid = (g as unknown as { crowGrid: (k: string, f: string) => (string | null)[][] }).crowGrid('normal', frame);
+  const frames = LOOKS.flatMap((look) => ALL_POSES.map((pose) => ({ look, pose, name: `${look} ${poseKey(pose)}` })));
+  it.each(frames)('keeps a third of $name at 3:1 or better', ({ look, pose }) => {
+    const grid = CROW_ART.grid('normal', pose, look);
     const cells = grid.flat().filter((c): c is string => c !== null);
     const strong = cells.filter((c) => ratio(c, FOREST_FLOOR) >= 3);
     expect(strong.length / cells.length).toBeGreaterThanOrEqual(1 / 3);

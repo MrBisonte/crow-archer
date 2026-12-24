@@ -10,6 +10,10 @@
 
 import { TEAM_COLOURS } from './palette';
 import { glowDotStamp } from './stamps';
+import { spriteCanvas } from './pixel-sprite';
+import { lookFor } from './heroes/looks';
+import { Motion, UNHURT, poseKey, type Life } from './pose';
+import { CROW_ART, CROW_LOOK_NAME, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallPose, crowPose } from './foes/crows';
 import { TICK_HZ } from '../sim/tick';
 import { DYNAMITE_BLAST_RADIUS, DYNAMITE_FUSE_TICKS, SATCHEL_ARM_FUSE_TICKS, type ShotFlavour } from '../sim/weapons';
 import { paintShockRound } from './shock-round';
@@ -53,6 +57,8 @@ export interface CrowVisual {
   y: number;
   /** Drives the wing flap. */
   wingPhase: number;
+  /** Flying, or shot and falling for this many seconds. */
+  life: Life;
 }
 
 /**
@@ -424,20 +430,14 @@ function paintShieldPickup(ctx: CanvasRenderingContext2D, loopT: number, phase: 
   ctx.closePath(); ctx.fill();
 }
 
-/**
- * The plain crow. The white and aggro variants were boss-fight state, and the
- * arena has no boss, so they are not ported.
- */
-const CROW = {
-  body: '#0A0A0A',
-  edge: '#1F1F1F',
-  beak: '#FFB400',
-  eye: '#FFB400',
-  glint: '#FF1F1F',
-} as const;
+/** The match crow's eye: amber, with a red glint. White and aggro crows are boss-fight state, not ported. */
+const CROW_EYE = '#FFB400';
+const CROW_GLINT = '#FF1F1F';
 
 /**
- * Draws one crow, facing -x because crows cross the arena leftwards.
+ * Draws one crow, posed (see src/render/foes/crows.ts), facing -x because
+ * crows cross the arena leftwards. A shot one falls through its death frames
+ * onto the ground under where it died.
  *
  * The only glow on the bird is its eye, and that comes from a pre-baked stamp,
  * so a whole flock draws without a single live shadowBlur pass.
@@ -451,55 +451,28 @@ export function drawCrow(
   ctx.save();
   ctx.translate(v.x, v.y + hudHeight);
   ctx.shadowBlur = 0;
+  const flying = v.life.kind === 'alive';
   // The wing phase doubles as the body phase: a bird whose bob is unrelated to
   // its flapping looks like two animations played over one sprite.
-  const bobY = 0.8 * Math.sin(loopT * 3 + v.wingPhase);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 6, 7, 1.8, 0, 0, TAU); ctx.fill();
-  paintCrowBody(ctx, bobY);
-  // Far wing half a cycle behind the near one, so the two ellipses read as one
-  // bird flapping instead of as a body bouncing between two fins.
-  paintCrowWing(ctx, -3, bobY, v.wingPhase + Math.PI);
-  paintCrowWing(ctx, 3, bobY, v.wingPhase);
-  paintCrowHead(ctx, bobY);
+  const bobY = flying ? Math.round(0.8 * Math.sin(loopT * 3 + v.wingPhase)) : 0;
+  if (flying) {
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(0, 6, 7, 1.8, 0, 0, TAU); ctx.fill();
+  }
+  const pose = v.life.kind === 'down'
+    ? crowFallPose(v.life.secsDown)
+    : crowPose({ hurt: UNHURT, dive: CRUISE, motion: Motion.MOVING, wingPhase: v.wingPhase, clock: loopT });
+  const look = lookFor(CROW_LOOK_NAME);
+  const grid = CROW_ART.grid('normal', pose, look);
+  ctx.scale(-1, 1);
+  const dy = -CROW_ORIGIN_ROW + bobY;
+  ctx.drawImage(spriteCanvas(`crow|normal|${look}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h), -CROW_SPRITE.w / 2, dy);
+  const at = CROW_ART.eye('normal', pose, look);
+  if (at) {
+    const eye = glowDotStamp(CROW_EYE, 1.2, 3);
+    ctx.drawImage(eye, at.x - eye.width / 2, at.y + bobY - eye.height / 2);
+    ctx.fillStyle = CROW_GLINT;
+    ctx.fillRect(Math.floor(at.x), Math.floor(at.y + bobY), 1, 1);
+  }
   ctx.restore();
-}
-
-/** Body and the tail wedge that trails behind it. */
-function paintCrowBody(ctx: CanvasRenderingContext2D, bobY: number): void {
-  ctx.fillStyle = CROW.body;
-  ctx.beginPath(); ctx.ellipse(0, bobY, 8, 5, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = CROW.edge; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.ellipse(0, bobY, 8, 5, 0, 0, TAU); ctx.stroke();
-  ctx.fillStyle = CROW.body;
-  ctx.beginPath();
-  ctx.moveTo(6, bobY + 1); ctx.lineTo(11, bobY - 2); ctx.lineTo(11, bobY + 4);
-  ctx.closePath(); ctx.fill();
-}
-
-/** One wing: it lifts and tilts on the same phase, which is what a flap is. */
-function paintCrowWing(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  bobY: number,
-  phase: number,
-): void {
-  const y = bobY - 2 + Math.sin(phase) * 3;
-  const tilt = -0.4 + 0.5 * Math.sin(phase);
-  ctx.fillStyle = CROW.body;
-  ctx.beginPath(); ctx.ellipse(x, y, 8, 3, tilt, 0, TAU); ctx.fill();
-  ctx.strokeStyle = CROW.edge; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.ellipse(x, y, 8, 3, tilt, 0, TAU); ctx.stroke();
-}
-
-/** Beak and eye. The lit eye is the only thing that tells you it is facing you. */
-function paintCrowHead(ctx: CanvasRenderingContext2D, bobY: number): void {
-  ctx.fillStyle = CROW.beak;
-  ctx.beginPath();
-  ctx.moveTo(-9, bobY - 0.5); ctx.lineTo(-13, bobY); ctx.lineTo(-9, bobY + 1.5);
-  ctx.closePath(); ctx.fill();
-  const eye = glowDotStamp(CROW.eye, 1.2, 3);
-  ctx.drawImage(eye, -6 - eye.width / 2, bobY - 1.5 - eye.height / 2);
-  ctx.fillStyle = CROW.glint;
-  ctx.fillRect(-6, bobY - 1.5, 1, 1);
 }
