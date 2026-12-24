@@ -8,10 +8,10 @@
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { setPixel, type PixelGrid } from './pixel-grid';
+import type { PixelGrid } from './pixel-grid';
 import {
-  CAP_ROWS, dim, hash01, inThickWall, isWall, latticeSeed, MOST_FILLS, remembered, showsFront, smoothNoise, TILE_GRID, tileRects,
-  type Field, type RunRect, type TileAt, type TilePainter, type TileSite,
+  CAP_ROWS, dim, hash01, inThickWall, isWall, latticeSeed, remembered, showsFront, smoothNoise, TILE_GRID, type Field, type TileAt,
+  type TileSite,
 } from './tile-kit';
 
 const N = TILE_GRID;
@@ -232,35 +232,4 @@ export function fadeRim(grid: PixelGrid, site: TileSite): void {
     const d = out + 5 * smoothNoise(site.col * N + x, site.row * N + y, 4, 91);
     dim(grid, x, y, d < 6 ? 0.3 : d < 11 ? 0.45 : d < 16 ? 0.62 : 0.8);
   });
-}
-
-// ---------------------------------------------------------------------------
-// The fill budget
-// ---------------------------------------------------------------------------
-
-/** Paints a rect over with what stands beside it, on its left or, at the tile's edge, on its right. */
-function dissolve(grid: PixelGrid, r: RunRect): void {
-  for (let y = r.y0; y < r.y1; y++) {
-    const beside = grid[y]?.[r.x0 - 1] ?? grid[y]?.[r.x1];
-    if (beside) for (let x = r.x0; x < r.x1; x++) setPixel(grid, x, y, beside);
-  }
-}
-
-/**
- * Holds a painter to the fill budget. Detail here follows noise over the whole
- * map, so now and then one tile draws an unlucky share of it; that tile loses
- * its smallest specks, a few at a time, until it fits. Most tiles pass as they are.
- */
-export function thrifty(paint: TilePainter): TilePainter {
-  return (grid, site) => {
-    paint(grid, site);
-    for (let pass = 0; pass < N; pass++) {
-      const [, ...runs] = tileRects(grid);
-      const over = runs.length + 1 - MOST_FILLS;
-      if (over <= 0) return;
-      const area = (r: RunRect): number => (r.x1 - r.x0) * (r.y1 - r.y0);
-      runs.sort((a, b) => area(a) - area(b) || a.y0 - b.y0 || a.x0 - b.x0);
-      for (const r of runs.slice(0, over + 2)) dissolve(grid, r);
-    }
-  };
 }

@@ -8,10 +8,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
+import { massOf, pathExits, type Outline } from './cavern-parts';
 import { CAVERN_THEME } from './cavern-tiles';
 import { around, painted, siteAt, variants } from './grid-testkit';
-import { luma, makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
+import { luma, type PixelGrid } from './pixel-grid';
 import { fillsOf, MOST_FILLS, originOf, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 const N = TILE_GRID;
@@ -150,35 +150,8 @@ describe('the line of a path', () => {
   });
 });
 
-describe('keeping a tile cheap', () => {
-  const GROUND = groundTones(['#101010', '#141414']);
-
-  /** A checkerboard of near-equal ground with a few cells of something bright. */
-  const costly = (): PixelGrid => {
-    const g = makePixelGrid(N, N);
-    pixelRect(g, 0, 0, N, N, '#101010');
-    for (let i = 0; i < N * N; i++) if ((i + Math.floor(i / N)) % 2 === 0) setPixel(g, i % N, Math.floor(i / N), '#141414');
-    pixelRect(g, 6, 6, 3, 3, '#181818');
-    return g;
-  };
-
-  it('folds the closest tones until the tile fits, and leaves the object on it alone', () => {
-    const g = costly();
-    expect(fillsOf(g)).toBeGreaterThan(MOST_FILLS);
-    settle(g, GROUND);
-    expect(fillsOf(g)).toBeLessThanOrEqual(MOST_FILLS);
-    // #181818 is as near to #141414 as that is to #101010, but it is no ground.
-    expect(g.flat().filter((c) => c === '#181818')).toHaveLength(9);
-  });
-
-  it('holds every painter of a table to it', () => {
-    const held = thrifty({ [TILE.EMPTY]: (grid) => costly().forEach((row, y) => row.forEach((c, x) => setPixel(grid, x, y, c!))) }, GROUND);
-    const g = makePixelGrid(N, N);
-    held[TILE.EMPTY]!(g, siteAt(0, 0, around(TILE.EMPTY)));
-    expect(fillsOf(g)).toBeLessThanOrEqual(MOST_FILLS);
-  });
-
-  it('works a remembered pattern out once per cell, with the same answer', () => {
+describe('a remembered pattern', () => {
+  it('is worked out once per cell, with the same answer', () => {
     let calls = 0;
     const f = (mx: number, my: number): number => { calls++; return smoothNoise(mx, my, 9, 1); };
     const kept = remembered(f, ...originOf(siteAt(2, 3, around(TILE.EMPTY))));

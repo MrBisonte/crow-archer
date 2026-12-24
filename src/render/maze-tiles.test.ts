@@ -9,10 +9,10 @@ import { Terrain } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { TILE, type TileId, type TileMap } from '../sim/tilemap';
 import { around, painted, siteAt } from './grid-testkit';
-import { capField, flagstones, lineReach, thrifty } from './maze-parts';
+import { capField, flagstones, lineReach } from './maze-parts';
 import { BRICK_FRONTS, brickFront, MAZE_THEME } from './maze-tiles';
-import { luma, setPixel, type PixelGrid } from './pixel-grid';
-import { CAP_ROWS, fillsOf, hash01, MOST_FILLS, showsFront, TILE_GRID as N, type TileAt, type TilePainter, type TileSite } from './tile-kit';
+import { luma, type PixelGrid } from './pixel-grid';
+import { CAP_ROWS, showsFront, TILE_GRID as N, type TileAt, type TileSite } from './tile-kit';
 
 /** Real mazes, as a run carves them. */
 const MAZES: readonly TileMap[] = [7, 21].map((seed) => Terrain.fromSeed(seed, noiseFor, 'maze').map);
@@ -122,26 +122,5 @@ describe('masonry across tiles', () => {
     expect(lineReach(bend, 15, 7)).toBeLessThan(1);
     expect(lineReach(bend, 7, 15)).toBeGreaterThan(7);
     expect(lineReach(bend, 0, 7)).toBeGreaterThan(7);
-  });
-});
-
-describe('the fill budget', () => {
-  const site: TileSite = { seed: 1, row: 0, col: 0, at: around(TILE.EMPTY) };
-
-  it('takes specks off a tile that is over it, and leaves no hole', () => {
-    const noise: TilePainter = (grid) => {
-      for (let y = 0; y < N; y++)
-        for (let x = 0; x < N; x++) setPixel(grid, x, y, ['#101010', '#202020', '#303030'][Math.floor(hash01(y * N + x, 1) * 3)]!);
-    };
-    expect(fillsOf(painted(noise, site))).toBeGreaterThan(80);
-    expect(fillsOf(painted(thrifty(noise), site))).toBeLessThanOrEqual(MOST_FILLS);
-    expect(painted(thrifty(noise), site).flat()).not.toContain(null);
-  });
-
-  it('leaves a tile inside it exactly as painted', () => {
-    const plain: TilePainter = (grid) => {
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) setPixel(grid, x, y, x === 3 && y === 4 ? '#ffffff' : '#101010');
-    };
-    expect(painted(thrifty(plain), site)).toEqual(painted(plain, site));
   });
 });

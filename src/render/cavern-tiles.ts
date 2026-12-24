@@ -10,12 +10,12 @@ import { isGrass, TILE } from '../sim/tilemap';
 import { FOREST_THEME } from './forest-tiles';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  bigQuarter, blockSeed, distanceTo, eachCell, hash01, originOf, pick, remembered, roundBanks, smoothNoise, standsAlone, wholeBig,
+  bigQuarter, blockSeed, distanceTo, eachCell, hash01, originOf, pick, remembered, roundBanks, smoothNoise, standsAlone, thrifty, wholeBig, within,
   type TilePainter, type TilePainters, type TileSite, type TileTheme,
 } from './tile-kit';
 import {
-  CAST_SHADE, CLUMP_LAYOUTS, curve, groundTones, keptPerTile, layQuarter, layRockShadow, massOf, N, openingsOf, outlineOf, pathExits,
-  plateAt, stamp, thrifty, type Inks, type Outline, type Sprite,
+  CAST_SHADE, CLUMP_LAYOUTS, curve, keptPerTile, layQuarter, layRockShadow, massOf, N, openingsOf, outlineOf, pathExits,
+  plateAt, stamp, type Inks, type Outline, type Sprite,
 } from './cavern-parts';
 
 // ---------------------------------------------------------------------------
@@ -89,6 +89,12 @@ function shoreline(grid: PixelGrid, site: TileSite): void {
     if (far(x, y) <= smoothNoise(mx, my, 6, 21) * 6 + 1.1) setPixel(grid, x, y, FLOOR.damp);
   });
 }
+
+/** An object on the floor. Over the budget the floor under it gives up its stains and joints, and the object stays whole. */
+const onFloor = (object: TilePainter): TilePainter => within(
+  (grid, site) => { layFloor(grid, site); object(grid, site); },
+  (grid, site) => { pixelRect(grid, 0, 0, N, N, FLOOR.base); layRockShadow(grid, site); object(grid, site); },
+);
 
 /** A pebble with its lit corner and its shadow. */
 function pebble(grid: PixelGrid, x: number, y: number): void {
@@ -361,22 +367,25 @@ function rillStones(grid: PixelGrid, seed: number, course: readonly (readonly [n
 
 const MOSS_OUTLINE: Outline = { wander: 4, corner: 8, foot: 8, sole: 4, salt: 110 };
 
+/** The tone of moss at a map pixel: a short nap over broad swells. */
+function mossTone(mx: number, my: number): string {
+  const nap = smoothNoise(mx, my, 3, 111), swell = smoothNoise(mx, my, 9, 112);
+  return nap < 0.3 ? MOSS.deep : nap + swell > 1.12 ? MOSS.lit : MOSS.body;
+}
+
 /** A cushion of moss over the floor, frayed where bare stone begins. */
-function layMoss(grid: PixelGrid, site: TileSite): void {
+function layMoss(grid: PixelGrid, site: TileSite, tone: (mx: number, my: number) => string): void {
   layFloor(grid, site);
   const inside = outlineOf(site, openingsOf(site.at, isGrass), MOSS_OUTLINE);
   eachCell(site, (x, y, mx, my) => {
     const fray = smoothNoise(mx, my, 4, 113);
-    if (!inside(x, y) || fray < 0.14) return;
-    const nap = smoothNoise(mx, my, 3, 111), swell = smoothNoise(mx, my, 9, 112);
-    const c = nap < 0.3 ? MOSS.deep : nap + swell > 1.12 ? MOSS.lit : MOSS.body;
-    setPixel(grid, x, y, c);
+    if (inside(x, y) && fray >= 0.14) setPixel(grid, x, y, tone(mx, my));
   });
   layRockShadow(grid, site);
 }
 
 const paintMoss: TilePainter = (grid, site) => {
-  layMoss(grid, site);
+  layMoss(grid, site, mossTone);
   const buds = 1 + pick(site.seed, 115, 3);
   for (let i = 0; i < buds; i++) {
     const x = 3 + pick(site.seed, 116 + i, 10), y = 3 + pick(site.seed, 119 + i, 10);
@@ -413,11 +422,10 @@ const SCATTER: readonly { readonly inks: Inks; readonly bits: readonly (readonly
   { inks: TOOL, bits: [[PICK, 3, 3], [STONE, 10, 9], [CHIP, 5, 12]] },
 ];
 
-const paintScatter: TilePainter = (grid, site) => {
-  layFloor(grid, site);
+const paintScatter: TilePainter = onFloor((grid, site) => {
   const { inks, bits } = SCATTER[pick(site.seed, 130, SCATTER.length)]!;
   bits.forEach(([bit, x, y], i) => stamp(grid, bit, inks, x + pick(site.seed, 131 + i, 3) - 1, y + pick(site.seed, 136 + i, 2)));
-};
+});
 
 const REED = { body: '#1f4c44', lit: '#2d6a5a', tip: '#459079', bulb: '#a4f0cc' } as const;
 
@@ -432,7 +440,8 @@ const CLUMPS: readonly Sprite[] = [
 ];
 
 const paintReeds: TilePainter = (grid, site) => {
-  layMoss(grid, site);
+  // One tone of moss: the blades alone spend nearly the whole fill budget.
+  layMoss(grid, site, () => MOSS.body);
   const start = pick(site.seed, 150, CLUMPS.length);
   CLUMP_LAYOUTS[pick(site.seed, 149, CLUMP_LAYOUTS.length)]!.forEach(([x, y], i) =>
     stamp(grid, CLUMPS[(start + i) % CLUMPS.length]!, REEDS, x + pick(site.seed, 151 + i, 2), y));
@@ -580,12 +589,11 @@ const FUNGI: readonly { readonly art: Sprite; readonly inks: Inks }[] = [
   },
 ];
 
-const paintFungus: TilePainter = (grid, site) => {
-  layFloor(grid, site);
+const paintFungus: TilePainter = onFloor((grid, site) => {
   const kind = FUNGI[pick(site.seed, 7, FUNGI.length)]!;
   // The outline takes the floor's own tone: it parts one cap from the next, and is no extra line against the floor.
   stamp(grid, kind.art, { ...kind.inks, k: FLOOR.base });
-};
+});
 
 // ---------------------------------------------------------------------------
 // Burnt ground and what grows back
@@ -701,10 +709,9 @@ const GIANTS = [
 ] as const;
 
 /** Copies the quarter of a 32x32 picture that stands on this tile over its floor. */
-const paintGiant: TilePainter = (grid, site) => {
-  layFloor(grid, site);
+const paintGiant: TilePainter = onFloor((grid, site) => {
   layQuarter(grid, bigQuarter(GIANTS[pick(blockSeed(site, TILE.OAK), 230, GIANTS.length)]!(), site.at, TILE.OAK));
-};
+});
 
 // ---------------------------------------------------------------------------
 // The theme
@@ -722,7 +729,7 @@ const TILES: TilePainters = { ...FOREST_THEME.tiles, ...thrifty({
   [TILE.FLOWERS]: paintScatter,
   [TILE.TALL_GRASS]: paintReeds,
   [TILE.OAK]: paintGiant,
-}, groundTones(Object.values(FLOOR), Object.values(MOSS), Object.values(DUST))) };
+}) };
 
 /** The living cave. It holds no hut, so that kind is the forest's. */
 export const CAVERN_THEME: TileTheme = {

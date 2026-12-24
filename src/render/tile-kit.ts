@@ -136,6 +136,44 @@ export const MOST_FILLS = 79;
 /** How many rects a painted tile costs to blit. */
 export const fillsOf = (grid: PixelGrid): number => tileRects(grid).length;
 
+/** Paints a rect over with what stands beside it, on its left or, at the tile's edge, on its right. */
+function dissolve(grid: PixelGrid, r: RunRect): void {
+  for (let y = r.y0; y < r.y1; y++) {
+    const beside = grid[y]?.[r.x0 - 1] ?? grid[y]?.[r.x1];
+    if (beside) for (let x = r.x0; x < r.x1; x++) setPixel(grid, x, y, beside);
+  }
+}
+
+/**
+ * Takes a painted tile's smallest specks off, a few at a time, until it fits the
+ * fill budget. Detail that follows noise over the whole map gives one tile now
+ * and then an unlucky share of it. Most tiles pass as they are.
+ */
+function trim(grid: PixelGrid): void {
+  for (let pass = 0; pass < N; pass++) {
+    const [, ...runs] = tileRects(grid);
+    const over = runs.length + 1 - MOST_FILLS;
+    if (over <= 0) return;
+    const area = (r: RunRect): number => (r.x1 - r.x0) * (r.y1 - r.y0);
+    runs.sort((a, b) => area(a) - area(b) || a.y0 - b.y0 || a.x0 - b.x0);
+    for (const r of runs.slice(0, over + 2)) dissolve(grid, r);
+  }
+}
+
+/** The same painters, each held to the fill budget. */
+export function thrifty(painters: TilePainters): TilePainters {
+  const held: TilePainters = {};
+  for (const [tile, paint] of Object.entries(painters))
+    held[Number(tile) as TileId] = (grid, site) => { paint(grid, site); trim(grid); };
+  return held;
+}
+
+/** The rich painter, or the plainer one where the rich one costs more fills than a tile may. */
+export const within = (rich: TilePainter, plainer: TilePainter): TilePainter => (grid, site) => {
+  rich(grid, site);
+  if (fillsOf(grid) > MOST_FILLS) plainer(grid, site);
+};
+
 /** Blits a grid as the base fill plus merged runs; see paintTile. */
 function blitMerged(g: CanvasRenderingContext2D, grid: PixelGrid, x: number, y: number, scale: number): void {
   for (const r of tileRects(grid)) {

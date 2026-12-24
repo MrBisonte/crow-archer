@@ -5,8 +5,8 @@ import { noiseFor } from '../sim/noise';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId, TileMap } from '../sim/tilemap';
 import { around, countFilled, painted, siteAt } from './grid-testkit';
-import { pixelRect } from './pixel-grid';
-import { fillsOf, FRONT_ROWS, MOST_FILLS, TILE_GRID, paintTile, waterSpans, type TileAt, type TilePainter } from './tile-kit';
+import { pixelRect, setPixel } from './pixel-grid';
+import { eachCell, fillsOf, FRONT_ROWS, hash01, MOST_FILLS, TILE_GRID, paintTile, thrifty, waterSpans, type TileAt, type TilePainter } from './tile-kit';
 import { AnimatedTileOverlay, StaticTileLayer, TILE_THEMES } from './tiles';
 
 /** Every map there is, read off the rules table rather than typed out again. */
@@ -499,6 +499,27 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
         const grid = painted(TILE_THEMES[kind].tiles[tile]!, { seed, row: 3, col: 5, at });
         expect(grid.flat().filter((c) => c === null), `seed ${seed}`).toEqual([]);
       }
+  });
+});
+
+describe('the fill budget', () => {
+  const site = siteAt(0, 0, NOTHING_AROUND);
+  /** The painter of a tile as `colour` gives it, bare and held to the budget. */
+  const both = (colour: (x: number, y: number) => string): readonly [TilePainter, TilePainter] => {
+    const bare: TilePainter = (grid) => eachCell(site, (x, y) => setPixel(grid, x, y, colour(x, y)));
+    return [bare, thrifty({ [TILE.EMPTY]: bare })[TILE.EMPTY]!];
+  };
+
+  it('takes specks off a tile that is over it, and leaves no hole', () => {
+    const [bare, held] = both((x, y) => ['#101010', '#202020', '#303030'][Math.floor(hash01(y * TILE_GRID + x, 1) * 3)]!);
+    expect(fillsOf(painted(bare, site))).toBeGreaterThan(MOST_FILLS);
+    expect(fillsOf(painted(held, site))).toBeLessThanOrEqual(MOST_FILLS);
+    expect(painted(held, site).flat()).not.toContain(null);
+  });
+
+  it('leaves a tile inside it exactly as painted', () => {
+    const [bare, held] = both((x, y) => (x === 3 && y === 4 ? '#ffffff' : '#101010'));
+    expect(painted(held, site)).toEqual(painted(bare, site));
   });
 });
 

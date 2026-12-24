@@ -15,8 +15,7 @@ import { TILE, type TileId } from '../sim/tilemap';
 import { memoBy } from './paint-kit';
 import { setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, eachCell, fillsOf, hash01, latticeSeed, MOST_FILLS, originOf, shade, smoothNoise, TILE_GRID, type TileAt, type TilePainters,
-  type TileSite,
+  dim, eachCell, hash01, latticeSeed, originOf, smoothNoise, TILE_GRID, type TileAt, type TileSite,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -296,66 +295,4 @@ export function layQuarter(grid: PixelGrid, quarter: PixelGrid): void {
     if (c === CAST_SHADE) dim(grid, x, y, SHADOW_KEEP);
     else if (c) setPixel(grid, x, y, c);
   }));
-}
-
-// ---------------------------------------------------------------------------
-// Keeping a tile cheap to paint
-// ---------------------------------------------------------------------------
-
-/** Every colour of a grid with the cells it covers. */
-function coloursOf(grid: PixelGrid): Map<string, number> {
-  const count = new Map<string, number>();
-  for (const row of grid) for (const c of row) if (c) count.set(c, (count.get(c) ?? 0) + 1);
-  return count;
-}
-
-/** How far apart two colours are, squared, over their channels. */
-function apart(a: string, b: string): number {
-  const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16);
-  return ((p >> 16) - (q >> 16)) ** 2 + (((p >> 8) & 255) - ((q >> 8) & 255)) ** 2 + ((p & 255) - (q & 255)) ** 2;
-}
-
-/** Which family of ground a colour belongs to; a colour in none stands on the ground. */
-export type GroundTones = ReadonlyMap<string, number>;
-
-/** The families of the cave's ground, each with the shades a shadow turns it into. */
-export function groundTones(...families: readonly (readonly string[])[]): GroundTones {
-  return new Map(families.flatMap((tones, i) =>
-    tones.flatMap((c) => [c, shade(c, SHADOW_KEEP), shade(c, ROCK_SHADOW_KEEP)].map((t) => [t, i] as const))));
-}
-
-/**
- * The rarer of two near-equal tones and the one that takes its place: the swap a
- * player is least likely to see. A tone folds only within its family, so no floor
- * takes on the colour of what stands on it.
- */
-function leastSeen(count: ReadonlyMap<string, number>, ground: GroundTones): readonly [string, string] | null {
-  let best: readonly [string, string] | null = null, least = Infinity;
-  for (const [a, n] of count)
-    for (const [b, m] of count) {
-      if (a === b || n > m || ground.get(a) !== ground.get(b)) continue;
-      const cost = apart(a, b) * n;
-      if (cost < least) { least = cost; best = [a, b]; }
-    }
-  return best;
-}
-
-/**
- * Folds the closest tones of a tile together until it fits the budget. Strong
- * contrast is what gives a thing its shape, and it is the last to go.
- */
-export function settle(grid: PixelGrid, ground: GroundTones): void {
-  while (fillsOf(grid) > MOST_FILLS) {
-    const swap = leastSeen(coloursOf(grid), ground);
-    if (!swap) return;
-    for (const row of grid) for (const [x, c] of row.entries()) if (c === swap[0]) row[x] = swap[1];
-  }
-}
-
-/** The same painters, each held to the budget. */
-export function thrifty(painters: TilePainters, ground: GroundTones): TilePainters {
-  const held: TilePainters = {};
-  for (const [tile, paint] of Object.entries(painters))
-    held[Number(tile) as TileId] = (grid, site) => { paint(grid, site); settle(grid, ground); };
-  return held;
 }

@@ -19,8 +19,8 @@ import {
   type CellField, type MarkPainter, type RampartSides,
 } from './bastion-parts';
 import {
-  bigQuarter, eachCell, fillsOf, FRONT_ROWS, hash01, inThickWall, latticeSeed, MOST_FILLS, pick, TILE_GRID, type TilePainter,
-  type TilePainters, type TileSite, type TileTheme,
+  bigQuarter, eachCell, FRONT_ROWS, hash01, inThickWall, latticeSeed, pick, TILE_GRID, within, type TilePainter, type TilePainters,
+  type TileSite, type TileTheme,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -542,12 +542,6 @@ const over = (ground: TilePainter, paint: TilePainter): TilePainter => (grid, si
   ground(grid, site);
   paint(grid, site);
   castWallShadow(grid, site.at);
-};
-
-/** The rich painter, or the plainer one where the rich one costs more fills than a tile may. */
-const within = (rich: TilePainter, plainer: TilePainter): TilePainter => (grid, site) => {
-  rich(grid, site);
-  if (fillsOf(grid) > MOST_FILLS) plainer(grid, site);
 };
 
 /** Ground alone. Over the budget it gives up its small marks. */

@@ -15,15 +15,15 @@
 
 import { TILE } from '../sim/tilemap';
 import {
-  armsOf, capField, contact, coursed, eachCap, fadeRim, flagstones, lineReach, patchDepth, runOf, standsOut, thrifty,
+  armsOf, capField, contact, coursed, eachCap, fadeRim, flagstones, lineReach, patchDepth, runOf, standsOut,
   wallReach, type Coursed, type Courses, type Flags,
 } from './maze-parts';
 import { FOREST_THEME } from './forest-tiles';
 import { stamp, type Palette } from './paint-kit';
 import { pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  CAP_ROWS, eachCell, FRONT_ROWS, hash01, latticeSeed, pick, remembered, shade, showsFront, smoothNoise, TILE_GRID, type Field, type TilePainter,
-  type TilePainters, type TileSite, type TileTheme, type Tones,
+  CAP_ROWS, eachCell, FRONT_ROWS, hash01, latticeSeed, pick, remembered, shade, showsFront, smoothNoise, TILE_GRID, thrifty, type Field,
+  type TilePainter, type TilePainters, type TileSite, type TileTheme, type Tones,
 } from './tile-kit';
 
 const N = TILE_GRID;
@@ -445,15 +445,14 @@ const paintWall: TilePainter = (grid, site) => {
 
 // ---------------------------------------------------------------------------
 
-const TILES: TilePainters = {
-  ...FOREST_THEME.tiles,
-  [TILE.EMPTY]: thrifty(paintFloor),
-  [TILE.ROCK]: thrifty(paintWall),
-  [TILE.PATH]: thrifty(paintGutter),
-  [TILE.MEADOW]: thrifty(paintMeadow),
-  [TILE.FLOWERS]: thrifty(paintScraps),
-  [TILE.TALL_GRASS]: thrifty(paintWeeds),
-};
+const TILES: TilePainters = { ...FOREST_THEME.tiles, ...thrifty({
+  [TILE.EMPTY]: paintFloor,
+  [TILE.ROCK]: paintWall,
+  [TILE.PATH]: paintGutter,
+  [TILE.MEADOW]: paintMeadow,
+  [TILE.FLOWERS]: paintScraps,
+  [TILE.TALL_GRASS]: paintWeeds,
+}) };
 
 /** The brick warren, complete. */
 export const MAZE_THEME: TileTheme = { tiles: TILES, tops: { [TILE.TALL_GRASS]: paintWeedsFront }, live: FOREST_THEME.live };
