@@ -21,8 +21,9 @@ import type { PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import {
   partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts, strands,
-  type Axis, type BossArt, type Cell, type Drawn, type Tone4,
+  type Axis, type BossArt, type Drawn, type Tone4,
 } from './boss-kit';
+import type { Cell } from '../paint-kit';
 
 /**
  * Cells of margin round the figure: columns each side, rows above. A hood

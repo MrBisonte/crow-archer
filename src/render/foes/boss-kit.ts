@@ -21,8 +21,6 @@ import { poseKey, type Pose } from '../pose';
 import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import { memoBy, type Cell } from '../paint-kit';
 
-export type { Cell };
-
 /** Four tones of one material: highlight, lit, mid, shadow. */
 export type Tone4 = readonly [string, string, string, string];
 
