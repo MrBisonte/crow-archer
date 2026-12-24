@@ -194,7 +194,7 @@ interface Pose {
   readonly grey: number;
   /** 0..1 through a melee swing. A pose, not a weapon state: the body leans. */
   readonly swing: number;
-  /** The pose a posed hero is drawn in. Heroes on the three-frame stride ignore it. */
+  /** The pose the hero is drawn in. */
   readonly body: BodyPose;
   /** The body's own colours, or the flat colour of a flash or a corpse. */
   readonly tint: Tint;
@@ -203,16 +203,16 @@ interface Pose {
 }
 
 /**
- * Heroes drawn through the pose contract (`./pose.ts`), by their art. The rest
- * keep their three-frame stride until their art is rebuilt on it; a rebuilt
- * hero adds its row here.
+ * Heroes drawn through the pose contract (`./pose.ts`), by their art. All five
+ * heroes have a row.
  */
 const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART, sapper: SAPPER_ART, wizard: WIZARD_ART, knight: KNIGHT_ARTS.normal };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
- * Rows a hero stands taller than the three-frame heroes, for anything drawn
- * over the head: a posed hero is 1.4x taller on the same feet.
+ * Rows a hero stands taller than the old three-frame sprite box
+ * (`SPRITE_ORIGIN_ROW`), for anything drawn over the head: a posed hero is
+ * 1.4x taller on the same feet.
  */
 export function headroom(character: CharacterKind): number {
   const art = POSED_ART[character];

@@ -13281,8 +13281,8 @@ function drawSkeleton(s) {
  *
  * Each record keeps the `skeletons` array it died out of. Every stage change
  * and run reset replaces that array rather than emptying it, so remains from a
- * stage that has gone are dropped without a reset of their own at each of the
- * seven places that clear the field.
+ * stage that has gone are dropped without a reset of their own at each place
+ * that clears the field, every `skeletons = []`.
  */
 let skeletonRemains = [];
 
@@ -17761,13 +17761,13 @@ export const devHooks = {
    *  carries — shields, i-frames, Slipstream — is exercised rather than
    *  bypassed by writing playerHP directly. */
   hurtHero(n = 1) { damagePlayer(n); return playerHP; },
-  /** Wounds every guard by n, never below 1, so the priest has work to do. */
   /** The pose key each living guard is drawn in this frame, in field order. */
   guardPoses: () => guards.map((gd) => poseKey(guardPose(gd))),
   /** The guards who have fallen and are still on the ground, drawn falling. */
   fallenGuards: () => fallenGuards,
   /** Kills guard i through the real damage path, so its fall is the game's own. */
   downGuard(i = 0) { const body = guards[i]; if (body) damageGuard(i, body.guard.hp); return fallenGuards.length; },
+  /** Wounds every guard by n, never below 1, so the priest has work to do. */
   hurtGuards(n = 1) {
     for (const body of guards) body.guard.hp = Math.max(1, body.guard.hp - n);
     return guards.map((b) => b.guard.kind + ' ' + b.guard.hp + '/' + b.guard.maxHp);
