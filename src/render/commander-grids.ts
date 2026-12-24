@@ -63,7 +63,7 @@ const PALETTES: Record<Look, Palette> = {
     B: '#7A5638', b: '#553A24', z: '#36241A', Z: '#1A1210',
     P: '#D84A52', p: '#A82836', o: '#781A28', O: '#4A0E18',
     F: '#D23C46', f: '#9A2432', X: '#F6D060', x: '#B4862A',
-    W: '#C89A5E', w: '#7E5A32',
+    W: '#CA9C60', w: '#7E5A32',
     I: '#EEF2F8', i: '#9EA8B6',
   },
   b: {

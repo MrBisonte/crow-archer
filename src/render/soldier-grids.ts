@@ -135,9 +135,9 @@ function paletteOf(kind: SoldierKind, look: Look): Palette {
  * Every colour a soldier can be painted in, per kind, plus the `accent` a
  * charge streak is drawn in.
  *
- * Kept as one flat record per kind because the retinue's test reads it: an
- * allied guard must share no colour with the garrison, and this is the whole
- * set it has to stay clear of.
+ * One flat record per kind. The game reads `accent`; `guard-grids.test.ts`
+ * reads the whole set, because an allied guard must share no colour with the
+ * garrison.
  */
 export const SOLDIER_PALETTES: Record<SoldierKind, Record<string, string>> = Object.fromEntries(
   SOLDIER_KINDS.map((kind) => {

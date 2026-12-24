@@ -24,6 +24,8 @@ import { GUARD_INK } from './guards/foot';
 import { HOOF_ROW } from './guards/mounted';
 import { MISSING } from './guards/paint';
 import { HORSE, baseColours, paletteFor } from './guards/palettes';
+import { SOLDIER_PALETTES } from './soldier-grids';
+import { COMMANDER_PALETTES } from './commander-grids';
 
 const KINDS: readonly GuardKind[] = GUARD_KINDS;
 const RANKS: readonly number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);
@@ -238,6 +240,22 @@ describe('guard grids', () => {
       const head = g.slice(0, 14).filter((r) => r.slice(shaft, shaft + 3).some((c) => c !== null && steel.has(c)));
       expect(head.length, poseKey(pose)).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  it('shares no colour with the garrison: the soldiers and the commander', () => {
+    // An allied guard and an enemy painted in one colour read as one side.
+    // The team trim is the hero's to pick and is left out.
+    const enemy = new Set([
+      ...Object.values(SOLDIER_PALETTES).flatMap((p) => Object.values(p)),
+      ...LOOKS.flatMap((look) => Object.values(COMMANDER_PALETTES[look])),
+    ].map((c) => c.toUpperCase()));
+    const shared = new Set<string>();
+    for (const kind of KINDS)
+      for (const look of LOOKS) {
+        const { '*': _trim, '#': _shade, ...own } = paletteFor(kind, look, TRIM);
+        for (const [letter, c] of Object.entries(own)) if (enemy.has(c.toUpperCase())) shared.add(`${kind} ${look} ${letter} ${c}`);
+      }
+    expect([...shared]).toEqual([]);
   });
 
   it('puts the knight on a horse that is actually visible', () => {
