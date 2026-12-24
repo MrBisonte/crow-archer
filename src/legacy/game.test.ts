@@ -5693,6 +5693,65 @@ describe('the retinue in the field', () => {
     // The body and the record leave together. A retinue that disagreed with
     // the field would promote a guard nobody can see.
     expect(siegeState().guards.length).toBe(g.guards().length);
+    // And it is drawn falling where it stood, rather than blinking out.
+    expect(g.fallenGuards()).toHaveLength(1);
+  });
+
+  it('a guard that falls stays on the ground for a moment, then is cleared', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    const body = bodies()[0]!;
+    const { kind, rank } = body.guard;
+    const before = g.guards().length;
+    g.downGuard(0);
+    expect(g.guards()).toHaveLength(before - 1);
+    expect(g.fallenGuards()).toEqual([expect.objectContaining({ x: body.x, y: body.y, kind, rank })]);
+    g.healHero();
+    stepPast(ONE_SECOND);
+    expect(g.fallenGuards(), 'gone before the fall could be seen').toHaveLength(1);
+    g.healHero();
+    stepPast(2 * ONE_SECOND);
+    expect(g.fallenGuards()).toHaveLength(0);
+  });
+
+  it('a new siege starts with nobody lying on the field', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    g.downGuard(0);
+    expect(g.fallenGuards()).toHaveLength(1);
+    g.go('playing');
+    g.stepSim(1);
+    expect(g.fallenGuards()).toHaveLength(0);
+  });
+
+  it('a guard is drawn striking on the frame its blow lands, and walking while it moves', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    const index = bodies().findIndex((b) => b.guard.kind === 'foot_soldier' || b.guard.kind === 'knight');
+    expect(index, 'the pinned retinue opens with a melee guard').toBeGreaterThanOrEqual(0);
+    const body = bodies()[index]! as GuardBody & { blowAt?: number };
+    g.spawnSkeleton('normal');
+    const sk = g.skeletons()[g.skeletons().length - 1];
+    sk.hp = 50; sk.maxHp = 50;
+    // Placed out of reach first, so the guard has to walk to it.
+    sk.x = body.x + 80; sk.y = body.y;
+    let walked = false;
+    // The skeleton hits back, and a fresh hit outranks an attack in the pose
+    // contract. The flash is pinned off after every frame so the pose read is
+    // the attack's alone; the precedence itself is covered in pose.test.ts.
+    const guarded = body as GuardBody & { hitFlash: number };
+    for (let f = 0; f < 240 && body.blowAt === undefined; f++) {
+      g.stepSim(1);
+      g.healHero();
+      guarded.hitFlash = 0;
+      if (body.blowAt === undefined && (g.guardPoses()[index] as string).startsWith('walk')) walked = true;
+    }
+    expect(walked, 'never drawn walking on the way').toBe(true);
+    expect(body.blowAt, 'never struck').toBeDefined();
+    expect(g.guardPoses()[index]).toMatch(/^attack[23]$/);
   });
 });
 
