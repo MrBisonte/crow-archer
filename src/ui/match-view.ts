@@ -105,7 +105,7 @@ export interface AimInput {
 }
 
 /** Height of the legacy HUD strip. The sim knows nothing about it. */
-const HUD_HEIGHT = 32;
+export const HUD_HEIGHT = 32;
 
 /** How wide the five health pips are together. */
 const HEALTH_BAR_WIDTH = 22;
