@@ -7,7 +7,7 @@
  *   shipped at, on the same origin: the body's centre sits on the world point.
  * - **The white crow**, the fast and dangerous one. Same frame, a different
  *   bird at a glance: pale where the black crow is dark, longer swept wings,
- *   a crest and two tail streamers, a red beak and a red eye.
+ *   a crest, a red beak and a red eye.
  * - **The crow king**, the boss. 90x62 cells, 1.4x the 64x44 he shipped at,
  *   with a crown, and a wing-spread screech as his attack.
  *
@@ -38,9 +38,10 @@ import {
 import type { Look } from '../heroes/looks';
 import { CROW_WINGS, type WingPosition } from './crow-wings';
 import {
-  despeckle, fillPoly, paintWing, place, rimOutline, shadedEllipse, stroke, turn,
-  type Edge3, type Frame, type Pt, type Ramp, type Rim, type WingBuild, type WingInk, type WingPose,
+  despeckle, fillPoly, paintWing, place, rimOutline, shadedEllipse, stroke,
+  type Edge3, type Frame, type Pt, type Ramp, type Rim, type WingBuild, type WingInk,
 } from './bird-paint';
+import { lowestRow, shiftRows } from './boss-kit';
 
 // ── Kinds and frames ─────────────────────────────────────────────────────────
 
@@ -226,7 +227,6 @@ interface Build {
   readonly wing: WingBuild;
   readonly tail: {
     readonly root: Pt; readonly len: readonly number[]; readonly w: readonly [number, number];
-    readonly streamers: number;
   };
   readonly legs: { readonly at: Pt; readonly len: number; readonly w: number };
   readonly crest: number;
@@ -261,7 +261,7 @@ function crowBuild(kind: CrowKind, look: Look): Build {
   const tailLen = look === 'a' ? [3.8, 4.6, 5.2, 4.6, 3.8] : [4.4, 3, 5.2, 3.4, 4.4];
   return {
     ...CROW_BASE, species: 'crow', wing,
-    tail: { root: { x: -5.2, y: 0.3 }, len: tailLen, w: [3, 2], streamers: 0 },
+    tail: { root: { x: -5.2, y: 0.3 }, len: tailLen, w: [3, 2] },
     crest: white ? 3 : 0, ragged: torn, regalia: 'none',
   };
 }
@@ -285,7 +285,7 @@ function kingBuild(look: Look): Build {
     tail: {
       root: { x: -6.2 * u, y: 0.2 * u },
       len: look === 'a' ? [4.6 * u, 5.4 * u, 6 * u, 5.4 * u, 4.6 * u] : [4.8 * u, 3.6 * u, 6 * u, 4 * u, 5.2 * u],
-      w: [6, 5], streamers: 0,
+      w: [6, 5],
     },
     legs: { at: { x: 0.6 * u, y: 2.7 * u }, len: 2.8 * u, w: 4 },
     crest: 0, ragged: torn, regalia: look === 'a' ? 'gold-crown' : 'bone-crown',
@@ -552,12 +552,6 @@ function paintTail(g: PixelGrid, b: Build, f: Frame, fig: Figure, ink: Ink): voi
     const end = place(f, { x: b.tail.root.x + Math.cos(a) * len, y: b.tail.root.y - Math.sin(a) * len });
     stroke(g, root, end, b.tail.w[0], b.tail.w[1], i % 2 === 0 ? ink.tail : ink.tailAlt);
   }
-  for (let s = 0; s < b.tail.streamers; s++) {
-    const a = Math.PI + fig.tail.angle + (s === 0 ? -0.08 : 0.1);
-    const len = Math.max(...b.tail.len) + 4.5 + s;
-    const end = place(f, { x: b.tail.root.x + Math.cos(a) * len, y: b.tail.root.y - Math.sin(a) * len });
-    stroke(g, root, end, 2, 2, s === 0 ? ink.tail : ink.tailAlt);
-  }
 }
 
 /** A leg, near or far. Hanging legs dangle with the toes forward; gripping ones reach with the talons open. */
@@ -792,8 +786,8 @@ function crowWingOf(p: Pose): readonly [WingPosition, Stamped] {
     case 'attack': return [(['up', 'tucked', 'upBack', 'brake'] as const)[p.frame], 'upright'];
     case 'hit': return ['upBack', 'upright'];
     // Upside down in the fall, the wing streams up off the belly; on the
-    // ground it lies spread behind.
-    case 'death': return [(['up', 'upBack', 'down', 'level'] as const)[p.frame], p.frame === 2 ? 'inverted' : 'upright'];
+    // ground it lies spread flat behind and under the body.
+    case 'death': return [(['up', 'upBack', 'down', 'flat'] as const)[p.frame], p.frame === 2 ? 'inverted' : 'upright'];
   }
 }
 
@@ -830,23 +824,6 @@ function paintCrowWing(g: PixelGrid, b: Build, f: Frame, [at, way]: readonly [Wi
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
-
-/** Moves every row down by `dy` (up if negative); rows pushed off the grid are lost. */
-function shiftRows(g: PixelGrid, dy: number): PixelGrid {
-  if (dy === 0) return g;
-  const h = g.length, w = g[0]?.length ?? 0;
-  const out = makePixelGrid(w, h) as (string | null)[][];
-  for (let y = 0; y < h; y++) {
-    const src = g[y - dy];
-    if (src) out[y] = src.slice();
-  }
-  return out;
-}
-
-const lowestRow = (g: PixelGrid): number => {
-  for (let y = g.length - 1; y >= 0; y--) if (g[y]!.some((c) => c !== null)) return y;
-  return -1;
-};
 
 interface Built { readonly grid: PixelGrid; readonly eye: Pt | null }
 

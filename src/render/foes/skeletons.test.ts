@@ -7,12 +7,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { SKELETON_ART, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE } from './skeletons';
+import { SKELETON_ART, SKELETON_INK, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE } from './skeletons';
 import { MISSING } from './skeleton-kit';
 import { LOOKS, type Look } from '../heroes/looks';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
-import type { PixelGrid } from '../pixel-grid';
+import { selectiveOutline, type PixelGrid } from '../pixel-grid';
 
 /** The shins, from below the knee to the ankle: the rows a fused pair of legs shows on. */
 const SHIN_ROWS = [33, 34];
@@ -29,6 +29,19 @@ const runs = (row: readonly (string | null)[]): number =>
 const topRow = (g: PixelGrid): number => g.findIndex((r) => r.some((c) => c !== null));
 const bottomRow = (g: PixelGrid): number => g.length - 1 - [...g].reverse().findIndex((r) => r.some((c) => c !== null));
 const mask = (g: PixelGrid): string => g.map((r) => r.map((c) => (c ? 1 : 0)).join('')).join('/');
+
+/** The row the soles stand on. */
+const GROUND_ROW = 36;
+
+/**
+ * Whether a cell is the outline pass's ink rather than the body: its colour is
+ * the one `selectiveOutline` mixes from one of its four neighbours.
+ */
+function isOutline(g: PixelGrid, x: number, y: number): boolean {
+  const c = g[y]?.[x];
+  const ns = [g[y]?.[x - 1], g[y]?.[x + 1], g[y - 1]?.[x], g[y + 1]?.[x]];
+  return ns.some((n) => n && selectiveOutline([[n, null]], SKELETON_INK)[0]![1] === c);
+}
 
 describe('the skeleton, posed', () => {
   it('draws exactly the poses the contract names, for exactly three kinds', () => {
@@ -112,6 +125,21 @@ describe('the skeleton, posed', () => {
           // Nothing of the heap rises above the standing skeleton's waist.
           expect(topRow(heap)).toBeGreaterThan(topRow(standing) + 15);
           expect(bottomRow(heap)).toBe(bottomRow(standing));
+        });
+
+        it('lies whole on the ground in the last death frame: nothing cut, the heap on the ground row', () => {
+          const heap = SKELETON_ART.grid({ kind: 'death', frame: 3 }, kind, look);
+          const h = heap.length, w = heap[0]!.length;
+          // A body cell on the frame's edge was cut there: its outline, and
+          // anything below it, fell off the grid.
+          const cut: string[] = [];
+          heap.forEach((row, y) => row.forEach((c, x) => {
+            const onEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+            if (c && onEdge && !isOutline(heap, x, y)) cut.push(`${x},${y}`);
+          }));
+          expect(cut).toEqual([]);
+          const bodyRows = heap.map((row, y) => (row.some((c, x) => c && !isOutline(heap, x, y)) ? y : -1));
+          expect(Math.max(...bodyRows)).toBe(GROUND_ROW);
         });
 
         it('has its eyes lit while it stands, and out once it is a heap', () => {

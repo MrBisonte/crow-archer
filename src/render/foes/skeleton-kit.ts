@@ -40,24 +40,6 @@ export function stamp(g: PixelGrid, rows: readonly string[], x: number, y: numbe
   });
 }
 
-/** Letter rows mirrored left to right: a drawing facing the other way. */
-export const mirrorRows = (rows: readonly string[]): string[] => {
-  const w = Math.max(...rows.map((r) => r.length));
-  return rows.map((r) => r.padEnd(w, '.').split('').reverse().join(''));
-};
-
-/** Letter rows turned a quarter clockwise: the top of the drawing ends up on the right. */
-export function turnRight(rows: readonly string[]): string[] {
-  const w = Math.max(...rows.map((r) => r.length));
-  const out: string[] = [];
-  for (let x = 0; x < w; x++) {
-    let line = '';
-    for (let y = rows.length - 1; y >= 0; y--) line += rows[y]![x] ?? '.';
-    out.push(line);
-  }
-  return out;
-}
-
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
 export function turnLeft(rows: readonly string[]): string[] {
   const w = Math.max(...rows.map((r) => r.length));
@@ -65,9 +47,6 @@ export function turnLeft(rows: readonly string[]): string[] {
   for (let x = w - 1; x >= 0; x--) out.push(rows.map((r) => r[x] ?? '.').join(''));
   return out;
 }
-
-/** Letter rows turned upside down and mirrored: a half turn. */
-export const halfTurn = (rows: readonly string[]): string[] => mirrorRows([...rows].reverse());
 
 /**
  * A straight rod from `a` to `b`, two cells thick: the lit tone along its

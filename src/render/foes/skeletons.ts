@@ -82,12 +82,13 @@ function paletteOf(look: Look, kind: SkeletonKind): Palette {
 }
 
 /** The outline ink: near-black, warmed a little so it sits on stone and earth alike. */
-const INK = '#0C0A08';
+export const SKELETON_INK = '#0C0A08';
 
 // ── Parts ───────────────────────────────────────────────────────────────────
 //
-// Each part is drawn facing +x. The skull is 11x10 with the eye socket at
-// (7, 5); its jaw is a separate piece so it can hang open.
+// Each part is drawn facing +x. The skull is 13x11 with the eye lights
+// centred at (4, 5) and (9, 5) (`EYES_IN_SKULL`); its jaw is a separate piece
+// so it can hang open.
 
 const SKULL_A = [
   '...HHHHHH....',
@@ -118,7 +119,6 @@ const SKULL_B = [
   '..SSHDHDHDH..',
 ];
 
-/** The eye socket in a skull, for an eye that has gone dim or out. */
 /** The cells of the two eye lights within a skull: the far socket, then the near one. */
 const EYE_CELLS: readonly Cell[] = [
   { x: 4, y: 5 }, { x: 5, y: 5 }, { x: 4, y: 6 }, { x: 5, y: 6 },
@@ -611,7 +611,9 @@ function paintPile(g: PixelGrid, look: Look, pal: Palette): void {
     pixelRect(g, 5, GROUND - 4, 8, 1, pal.C!);
     for (const [x, len] of [[3, 2], [8, 1], [12, 2]] as const) pixelRect(g, x, GROUND - 1, 2, len, pal.u!);
   }
-  paintSkull(g, { x: 14, y: GROUND - 11 }, 1, 'out', 'bare', look, pal);
+  // Seated so the jaw's chin row is the ground row: the jaw starts on the
+  // skull's row 10, hangs one row open, and is three rows deep, 13 in all.
+  paintSkull(g, { x: 14, y: GROUND - 13 }, 1, 'out', 'bare', look, pal);
 }
 
 /** Whether the heap has finished falling. */
@@ -634,8 +636,11 @@ function paintHeap(g: PixelGrid, look: Look, pal: Palette, s: Settling): void {
   longBone(g, { x: 3, y: floor - 1 }, { x: 12, y: floor - 4 }, pal.B!, pal.S!, pal);
   longBone(g, { x: 8, y: floor - 4 }, { x: 17, y: floor - 1 }, pal.H!, pal.B!, pal);
   longBone(g, { x: 18, y: floor - 2 }, { x: 24, y: floor - 3 }, pal.B!, pal.S!, pal);
-  // The dropped weapon, flat along the floor in front.
-  paintWeapon(g, { x: 15, y: GROUND - 1 }, s === 'falling' ? -0.12 : 0, look, pal);
+  // The dropped weapon, flat along the floor in front. The femur lies on the
+  // floor; the sword rests on its crossguard, the guard's lower end on the
+  // ground row, two rows under the grip's.
+  const grip = { x: 15, y: look === 'a' ? GROUND - 3 : GROUND - 1 };
+  paintWeapon(g, grip, s === 'falling' ? -0.12 : 0, look, pal);
 }
 
 /** A loose long bone: a two-cell shaft with a knuckle at each end. */
@@ -679,7 +684,7 @@ function buildSkeleton(pose: Pose, kind: SkeletonKind, look: Look): PixelGrid {
   if (d === 'scatter') paintScatter(g, look, pal);
   else if (d === 'pile') paintPile(g, look, pal);
   else paintFigure(g, d, look, pal);
-  return selectiveOutline(g, INK);
+  return selectiveOutline(g, SKELETON_INK);
 }
 
 /** Where the lit eye is in a pose, in grid cells; none once the light has gone. */
