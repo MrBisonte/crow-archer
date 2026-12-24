@@ -95,6 +95,30 @@ describe('a shot in flight', () => {
   }
 });
 
+describe('a fire arrow leaving the bow', () => {
+  it('sheds its flames off the shaft as it is drawn, not off its line', () => {
+    hero('archer');
+    const inv = g.inv() as Record<string, number>;
+    inv['fireArrows'] = 1;
+    shoot();
+    const arrow = (g.arrows() as Shot[])[0]!;
+    let shed = 0;
+    for (let i = 0; i < Math.floor(SETTLE_SECS * ONE_SECOND); i++) {
+      const before = g.counts().particles;
+      stepPast(1);
+      if (g.counts().particles === before) continue;
+      const shaft = drawn('arrows').find((c) => c.name === 'translate')!.args[1]!;
+      // The newest flame, a stamp drawn by its corner.
+      const [stamp, x, y] = drawn('particles').filter((c) => c.name === 'drawImage').at(-1)!.args as unknown as
+        [{ width: number; height: number }, number, number];
+      expect(Math.abs(x + stamp.width / 2 - arrow.x), `flame ${shed} is this arrow's`).toBeLessThan(20);
+      expect(Math.abs(y + stamp.height / 2 - shaft), `flame ${shed}`).toBeLessThan(3);
+      shed++;
+    }
+    expect(shed, 'flames while it settles').toBeGreaterThan(2);
+  });
+});
+
 describe('what goes over a body covers it', () => {
   const ellipseOf = (log: Call[]): readonly number[] => log.find((c) => c.name === 'ellipse')!.args;
 

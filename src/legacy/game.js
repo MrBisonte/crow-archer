@@ -6923,7 +6923,7 @@ function updateArrows(dt) {
         const rng = Math.random();
         const fc = rng < 0.6 ? '#FF7A1F' : rng < 0.9 ? '#FFB400' : '#FFFFFF';
         if (makeParticleRoom(PRI.AMBIENT)) particles.push({
-          x: a.x, y: a.y, vx: (Math.random()-.5)*20, vy: (Math.random()-.5)*20,
+          x: a.x, y: a.y - shotLift(a), vx: (Math.random()-.5)*20, vy: (Math.random()-.5)*20,
           color: fc, alpha: 1, decay: 3.0, shape: 'circle',
           r: 1.5 + Math.random(), gravity: -40, damping: 0, shadowBlur: 8, shadowColor: fc,
           shrink: false, pri: PRI.AMBIENT
@@ -17851,7 +17851,7 @@ export const devHooks = {
     const draws = {
       commander: drawCommander, crowFalls: drawCrowFalls, arrows: drawArrows, hostileBolts: drawHostileBolts,
       sapperShots: drawSapperShots, heldMarkers: drawHeldMarkers, player: drawPlayer,
-      foes: drawFoes,
+      foes: drawFoes, particles: drawParticles,
       frozenPlayer: drawPlayerFrozenOverlay, poisonedPlayer: drawPlayerPoisonOverlay,
     };
     const held = ctx;
