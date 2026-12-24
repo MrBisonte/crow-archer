@@ -25,6 +25,8 @@ import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, typ
 import { ARCHER_ART } from './heroes/archer';
 import { RANGER_ART } from './heroes/ranger';
 import { paintRangerCrossbow } from './ranger-crossbow';
+import { SAPPER_ART } from './heroes/sapper';
+import { paintSapperCharge } from './sapper-charge';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
@@ -33,7 +35,6 @@ import {
   SPRITE_ORIGIN_ROW,
   WIZARD_SPRITE, buildWizardGrid,
   KNIGHT_SPRITE, buildKnightGrid,
-  SAPPER_SPRITE, buildSapperGrid,
 } from './character-grids';
 
 /** Everything needed to draw one character. All positions are world pixels. */
@@ -165,9 +166,10 @@ const SILHOUETTES: Record<CharacterKind, Silhouette> = {
   // Posed at the archer's height on the same feet, so the halo matches his;
   // the shadow stays a column narrower under the lighter build.
   ranger: { shadowY: 9, shadowRX: 9, shadowRY: 2.5, haloY: -12, haloR: 24 },
-  // Broader than the archer and shorter than the knight: the sapper is built
-  // heavy but is not wearing plate, so the shadow widens and the halo does not.
-  sapper: { shadowY: 10, shadowRX: 11, shadowRY: 3, haloY: -1, haloR: 17 },
+  // Broader than the archer: the sapper is built heavy but is not wearing
+  // plate. 1.4x taller since the pose rebuild, so the halo rises and grows
+  // with him as the archer's did; the shadow does not move.
+  sapper: { shadowY: 10, shadowRX: 11, shadowRY: 3, haloY: -12, haloR: 24 },
 };
 
 /**
@@ -206,7 +208,7 @@ interface Pose {
  * keep their three-frame stride until their art is rebuilt on it; a rebuilt
  * hero adds its row here.
  */
-const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART };
+const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART, sapper: SAPPER_ART };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
@@ -415,56 +417,15 @@ function paintRanger(ctx: CanvasRenderingContext2D, p: Pose): void {
 // ---------------------------------------------------------------------------
 
 function paintSapper(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const frame = animFrame3(p.walk);
-  paintBakedBody(ctx, p, `sapper|${frame}`, SAPPER_SPRITE, buildSapperGrid(frame, p.trim), walkBob(p.walk));
-  paintHeldCharge(ctx, p);
-}
-
-/**
- * The charge held ready at arm's length: a dark ball on the aim line with a
- * lit fuse above it. Drawn live rather than baked, for the same reason the bow
- * and the crossbow are — it has to follow the aim.
- *
- * The ember is the one part that ignores `shade`. A fuse washed grey on a
- * downed body would still read as lit, and a white one during a hit flash
- * would read as the flash rather than as fire, so it is drawn in its own
- * colour and only its glow answers to the pose.
- */
-function paintHeldCharge(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const gx = Math.cos(p.aim) * 9;
-  const gy = Math.sin(p.aim) * 9;
-  // Arm out to the charge
-  ctx.strokeStyle = shade(p, '#2A2622');
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(gx, gy);
-  ctx.stroke();
-  // The charge itself
-  ctx.fillStyle = shade(p, '#3B3630');
-  ctx.beginPath();
-  ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = shade(p, '#8A6A22');
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
-  ctx.stroke();
-  // Fuse and its ember, guttering rather than steady
-  const flare = 0.7 + 0.3 * Math.sin(p.t * 11);
-  ctx.strokeStyle = shade(p, '#1E1A16');
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(gx, gy - 3);
-  ctx.lineTo(gx + 1.5, gy - 6);
-  ctx.stroke();
-  ctx.shadowColor = '#C6501B';
-  ctx.shadowBlur = 6 * flare;
-  ctx.fillStyle = '#FF7A1A';
-  ctx.beginPath();
-  ctx.arc(gx + 1.5, gy - 6, 1.3 * flare, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
+  // Posed: the body is one of the sapper's drawn poses (see heroes/sapper.ts),
+  // and the charge is held from the hand that pose puts it in. No cooldown
+  // crosses the wire, so a networked sapper's fuse always burns.
+  const look = lookFor('sapper');
+  const { canvas, dx, dy } = heroCanvas(SAPPER_ART, p.body, p.trim, look, p.tint);
+  ctx.drawImage(canvas, dx, dy);
+  paintSapperCharge(ctx, {
+    aim: p.aim, fuse: 'lit', t: p.t, wash: (x) => shade(p, x), rig: SAPPER_ART.rig(p.body, look),
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -31,4 +31,4 @@ export { ARCHER_SPRITE } from './heroes/archer';
 export { WIZARD_SPRITE, buildWizardGrid } from './heroes/wizard';
 export { RANGER_SPRITE } from './heroes/ranger';
 export { KNIGHT_SPRITE, buildKnightGrid, type KnightKind } from './heroes/knight';
-export { SAPPER_SPRITE, buildSapperGrid } from './heroes/sapper';
+export { SAPPER_SPRITE } from './heroes/sapper';

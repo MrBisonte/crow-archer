@@ -83,13 +83,15 @@ import {
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE,
   KNIGHT_SPRITE, buildKnightGrid,
-  SAPPER_SPRITE, buildSapperGrid,
+  SAPPER_SPRITE,
   SPRITE_ORIGIN_ROW,
 } from '../render/character-grids';
 import { paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
 import { RANGER_ART, RANGER_ORIGIN_ROW } from '../render/heroes/ranger';
 import { paintRangerCrossbow } from '../render/ranger-crossbow';
+import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sapper';
+import { paintSapperCharge } from '../render/sapper-charge';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { lookFor } from '../render/heroes/looks';
 import {
@@ -1750,7 +1752,15 @@ const CHAR_PANELS = [
               passive: 'Momentum: keep moving for up to +30%' } },
   { char:'sapper', key:'S', color:'#FF7A1A', bg:'rgba(255,122,26,0.10)', dim:'#7a3300',  dimBg:'rgba(255,255,255,0.025)', newBadge:true,
     difficulty: DIFFICULTY.hard,
-    preview: (frame) => ({ grid: buildSapperGrid(frame, SP_TRIM.sapper), sprite: SAPPER_SPRITE, key: `sapper|${frame}` }),
+    // Posed, as the archer is: the panel shows the routine's pose, and the
+    // charge sits in the hand that pose gives.
+    preview: (frame, pose) => ({
+      grid: SAPPER_ART.grid(pose, SP_TRIM.sapper, lookFor('sapper')), sprite: SAPPER_SPRITE,
+      key: `sapper|${lookFor('sapper')}|${poseKey(pose)}`, originRow: SAPPER_ORIGIN_ROW,
+    }),
+    paintWeapon: (c, v) => paintSapperCharge(c, {
+      aim: v.aim, fuse: 'lit', t: v.t, wash: (colour) => colour, rig: SAPPER_ART.rig(v.pose, lookFor('sapper')),
+    }),
     hook: 'Bombs and pitchfork', range: 2, damage: 3,
     skills: { main: 'Ten bombs, pitchfork when the pouch empties',
               secondary: 'Five-bomb barrage in a wide fan',
@@ -1949,6 +1959,10 @@ function sapperChainFrac() {
 /** Charges still owed to the burst in progress, and the timer to the next. */
 let sapperBurstLeft = 0, sapperBurstTimer = 0, sapperBurstThrown = 0;
 let sapperBarrageCD = 0, sapperShotCD = 0;
+// Seconds since a charge, a barrage or a shock round last left his hand: the
+// throw pose (see throwAttack in src/render/heroes/sapper.ts). Infinity is
+// "never", which is no pose at all.
+let sapperThrowAgo = Infinity;
 // Arcane Blink: what the wizard spends the sniper key on. The iframe is the
 // short mercy window on arrival, without which blinking out of a swarm still
 // takes the hit you blinked away from.
@@ -3536,6 +3550,7 @@ const HERO_UPKEEP = {
     inv.focus = Math.min(CONFIG.resources.focus.max, inv.focus + dt / CONFIG.wizFocusRegenSecs);
   },
   sapper: (dt) => {
+    sapperThrowAgo += dt;
     tickSapperBurst(dt);
     // The whole cascade lands inside one frame's worth of fuse, so the
     // hold is what makes it readable; the peak clears with it.
@@ -5352,7 +5367,7 @@ function initGame() {
   sapperChainPeak = 0; sapperChainRead = 0;
   stormFx = 0; blinkFx = 0;
   sapperBurstLeft = 0; sapperBurstTimer = 0; sapperBurstThrown = 0;
-  sapperBarrageCD = 0; sapperShotCD = 0; barrageBombs = []; sapperShots = [];
+  sapperBarrageCD = 0; sapperShotCD = 0; barrageBombs = []; sapperShots = []; sapperThrowAgo = Infinity;
   wizBlinkCD = 0; wizBlinkIFrame = 0; wizBlinkHops = 0; wizBlinkChainTimer = 0; wizOverchannel = 0;
   vortex = null;
   rangerSlip = 0;
@@ -6574,6 +6589,7 @@ function throwOneCharge() {
   const element = spendFirst(POUCH);
   if (element === null) return;
   launchCharge(CONFIG.sapperBombSpeed, 'bomb', element);
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'charge' });
 }
 
@@ -6701,6 +6717,7 @@ function trySapperBarrage() {
       life: CONFIG.sapperBarrageLifetime, angle: a, kind: 'barrage',
     });
   }
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'barrage' });
 }
 
@@ -6722,6 +6739,7 @@ function trySapperShot() {
     vy: Math.sin(player.aimAngle) * CONFIG.sapperShotSpeed,
     life: CONFIG.sapperShotLifetime, angle: player.aimAngle,
   });
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'sapperShot' });
 }
 
@@ -12223,7 +12241,9 @@ function drawSapper() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the charge are plotted on one cell lattice, and
+  // a fractional origin would blur every cell edge of the charge.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
@@ -12232,24 +12252,21 @@ function drawSapper() {
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.beginPath(); ctx.ellipse(0, 10, 11, 3, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art keg/apron/helm (see buildSapperGrid), three stride frames off
-  // walk phase, with the body bobbing twice a stride as the archer's does.
-  const sFrame = animFrame3(player.walkPhase || 0);
-  const sGrid = buildSapperGrid(sFrame, SP_TRIM.sapper);
-  const sBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const sDx = -(SAPPER_SPRITE.w) / 2, sDy = -22 + sBob;
-  const sCanvas = flashOn
-    ? spriteFlashCanvas(`sapper|${sFrame}`, sGrid, SAPPER_SPRITE.w, SAPPER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`sapper|${SP_TRIM.sapper}|${sFrame}`, sGrid, SAPPER_SPRITE.w, SAPPER_SPRITE.h);
-  ctx.drawImage(sCanvas, sDx, sDy);
+  // 2. The body in this frame's pose (see src/render/heroes/sapper.ts): a
+  // walk, an idle breath, a throw or a recoil, picked by the rule a match uses.
+  const sPose = sapperPose();
+  const sLook = lookFor('sapper');
+  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper, sLook,
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
-  // 3. Shield halo
+  // 3. Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -1, 17 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
@@ -12259,28 +12276,31 @@ function drawSapper() {
   // Nothing in hand at all once the pouch is empty — the pitchfork is the
   // attack then, and a bomb still drawn there would be a lie.
   const held = inv.bombs > 0 || inv.fireBombs > 0 || inv.iceBombs > 0;
-  const ready = sapperChargeCD <= 0 && held;
-  const gx = Math.cos(localAngle) * 9, gy = Math.sin(localAngle) * 9;
   if (!held) { drawPitchfork(localAngle); ctx.restore(); return; }
-  ctx.strokeStyle = '#D9B98A'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(gx, gy); ctx.stroke();
-
-  ctx.fillStyle = '#3B3630';
-  ctx.beginPath(); ctx.arc(gx, gy, 3.4, 0, Math.PI*2); ctx.fill();
-  ctx.strokeStyle = '#8A6A22'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.arc(gx, gy, 3.4, 0, Math.PI*2); ctx.stroke();
-
-  ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(gx, gy - 3); ctx.lineTo(gx + 1.5, gy - 6.5); ctx.stroke();
-  if (ready) {
-    const flare = 0.7 + 0.3 * Math.sin(loopT * 11);
-    ctx.shadowColor = '#C6501B'; ctx.shadowBlur = 6 * flare;
-    ctx.fillStyle = '#FF7A1A';
-    ctx.beginPath(); ctx.arc(gx + 1.5, gy - 6.5, 1.4 * flare, 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
-  }
+  paintSapperCharge(ctx, {
+    aim: localAngle,
+    fuse: sapperChargeCD <= 0 ? 'lit' : 'dead',
+    t: loopT,
+    wash: (colour) => (flashOn ? '#ffffff' : colour),
+    rig: SAPPER_ART.rig(sPose, sLook),
+  });
 
   ctx.restore();
+}
+
+/**
+ * The pose the sapper is drawn in this frame, from the state the run keeps.
+ * Always alive here, for the reason `archerPose` gives.
+ */
+function sapperPose() {
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: throwAttack(sapperThrowAgo),
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 
@@ -15418,8 +15438,25 @@ function _rangerPreviewAct(t) {
   return { walking: true, draw: 0, recoil: 0, aim: 0 };
 }
 
+/**
+ * The sapper's shop window: walk in, plant, throw one charge overhand, stand a
+ * beat with a fresh one in hand, walk on. The throw is the one pose play shows
+ * only half of, since a charge leaves on the press: here the cock and the arm
+ * coming over are seen too, on the wind-up's three thirds.
+ */
+function _sapperPreviewAct(t) {
+  const u = t % 4.4;
+  if (u < 1.8) return { walking: true, draw: 0, recoil: 0, aim: 0 };
+  // Cocked, over the top, released: a third of the wind-up each.
+  if (u < 2.55) return { walking: false, draw: (u - 1.8) / 0.75, recoil: 0, aim: 0 };
+  // The follow-through.
+  if (u < 2.85) return { walking: false, draw: 0, recoil: 1 - (u - 2.55) / 0.3, aim: 0 };
+  if (u < 3.8) return { walking: false, draw: 0, recoil: 0, aim: 0 };
+  return { walking: true, draw: 0, recoil: 0, aim: 0 };
+}
+
 /** What each panel is doing in its window. Absent means "just walk". */
-const PREVIEW_ACTS = { archer: _archerPreviewAct, ranger: _rangerPreviewAct };
+const PREVIEW_ACTS = { archer: _archerPreviewAct, ranger: _rangerPreviewAct, sapper: _sapperPreviewAct };
 
 function _drawCharPreview(cx, cy, panel, t, scale) {
   const act = PREVIEW_ACTS[panel.char] ? PREVIEW_ACTS[panel.char](t) : null;
@@ -17432,6 +17469,8 @@ export const devHooks = {
   sapperShot() { trySapperShot(); },
   sapperBarrageCD: () => sapperBarrageCD,
   sapperShotCD: () => sapperShotCD,
+  // The pose the sapper is drawn in this frame, so a test can see a throw.
+  sapperPose: () => sapperPose(),
   barrageBombs: () => barrageBombs,
   sapperShots: () => sapperShots,
   // The blink runs off a keydown edge rather than the held `keys` map, so a
