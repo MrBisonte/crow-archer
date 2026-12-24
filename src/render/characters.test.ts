@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../net/protocol';
 import type { CharacterKind } from '../net/protocol';
 import { drawCharacter, headroom, type CharacterVisual } from './characters';
-import { Motion, NO_ATTACK, UNHURT, struck, windup } from './pose';
+import { Motion, NO_ATTACK, UNHURT, release, struck, windup } from './pose';
 
 // ---------------------------------------------------------------------------
 // A recording stand-in for CanvasRenderingContext2D
@@ -321,9 +321,12 @@ describe('drawCharacter', () => {
       expect(bodyCanvas(draw({ dead: true }))).toBeDefined();
     });
 
-    it('is faded and tipped over, unlike a live one', () => {
-      const live = draw({ character: 'wizard' });
-      const down = draw({ character: 'wizard', dead: true });
+    // Any hero still on the three-frame stride; a posed hero falls instead.
+    // Once every hero is posed there is none, and this reports as skipped.
+    const unposed = KINDS.find((c) => headroom(c) === 0);
+    it.runIf(unposed !== undefined)('is faded and tipped over, unlike a live one', () => {
+      const live = draw({ character: unposed! });
+      const down = draw({ character: unposed!, dead: true });
       expect(down.valuesOf('globalAlpha')).toContain(0.42);
       expect(live.valuesOf('globalAlpha')).toHaveLength(0);
       expect(down.countOf('rotate')).toBe(live.countOf('rotate') + 1);
@@ -379,8 +382,8 @@ describe('drawCharacter', () => {
   });
 
   it('animates the wizard on the wall clock, so a standing body is never still', () => {
-    // The body itself is one fixed pose now (see buildWizardGrid); what
-    // still never holds still is the orb glow paintStaff draws live.
+    // A standing body holds one idle frame for 0.4 s; what never holds still
+    // is the orb glow the live staff painter breathes on the wall clock.
     const still = draw({ character: 'wizard' }, 0).valuesOf('fillStyle');
     const later = draw({ character: 'wizard' }, 1.3).valuesOf('fillStyle');
     expect(later).not.toEqual(still);
@@ -410,9 +413,19 @@ describe('drawCharacter', () => {
     expect(new Set([still, walking, drawing, reeling]).size).toBe(4);
   });
 
+  it('poses the wizard from what the frame says about him', () => {
+    // Walking, casting and reeling are three drawings, so three cached canvases.
+    const still = bodyCanvas(draw({ character: 'wizard' }));
+    const walking = bodyCanvas(draw({ character: 'wizard', motion: Motion.MOVING, walkPhase: 1 }));
+    const casting = bodyCanvas(draw({ character: 'wizard', attack: release(0) }));
+    const reeling = bodyCanvas(draw({ character: 'wizard', hurt: struck(0) }));
+    expect(new Set([still, walking, casting, reeling]).size).toBe(4);
+  });
+
   it('lifts what is drawn over the head by the posed body\'s extra rows', () => {
     expect(headroom('archer')).toBe(12);
-    expect(headroom('wizard')).toBe(0);
+    expect(headroom('wizard')).toBe(12);
+    expect(headroom('knight')).toBe(0);
   });
 
   it('draws every combination of kind, facing and state without throwing', () => {

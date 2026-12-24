@@ -13,7 +13,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  WIZARD_SPRITE, buildWizardGrid,
   KNIGHT_SPRITE, buildKnightGrid,
   type KnightKind,
 } from './character-grids';
@@ -68,7 +67,6 @@ interface HeroSpec {
  * catches a later change that flattens a hero back out.
  */
 const HEROES: readonly HeroCase[] = ([
-  { name: 'wizard', sprite: WIZARD_SPRITE, build: (f) => buildWizardGrid(f, TRIM), before: 320 },
   ...KNIGHT_KINDS.map((kind) => ({
     name: `knight|${kind}`,
     sprite: KNIGHT_SPRITE,
@@ -90,9 +88,6 @@ describe('hero pixel grids', () => {
     // catches a deletion and misses an addition, and a sixth hero arriving
     // with no rows here is precisely the gap that left the sapper unchecked.
     const expected = new Set<string>();
-    for (const hero of ['wizard']) {
-      for (const frame of ANIM_FRAMES) expected.add(`${hero}|${frame}`);
-    }
     for (const kind of KNIGHT_KINDS) {
       for (const frame of ANIM_FRAMES) expected.add(`knight|${kind}|${frame}`);
     }
