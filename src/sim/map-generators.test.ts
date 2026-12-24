@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAP_COLS, MAP_GEN, MAP_ROWS } from './arena-map';
+import { MAP_COLS, MAP_DECOR, MAP_GEN, MAP_ROWS } from './arena-map';
 import {
   CavernTerrain, MazeTerrain, NoiseTerrain, mazeLayoutFor, openTilesConnected,
 } from './map-generators';
@@ -173,7 +173,7 @@ describe('MazeTerrain', () => {
     it('is what MAP_GEN actually generates, at a grid size that can tell', () => {
       const rows = 37, cols = 71;
       const lay = mazeLayoutFor(rows, cols, 180);
-      const derived = new MazeTerrain({ braid: 0.15, corridor: lay.corridor, wall: lay.wall });
+      const derived = new MazeTerrain({ braid: 0.15, corridor: lay.corridor, wall: lay.wall, decor: MAP_DECOR.maze });
       expect(MAP_GEN.maze.generate(rows, cols, mulberry32(7), null))
         .toEqual(derived.generate(rows, cols, mulberry32(7), null));
     });

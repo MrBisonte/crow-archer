@@ -64,7 +64,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r23 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-23` | Assemble round 23, the map art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `20fcfce` (PR #62). Agent branches merge here, never to `origin`. Shared tile kit merged: tile-kit.ts, one art file per map; forest pixels unchanged. |
+| `Merger` | `integration/round-23` | Assemble round 23, the map art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `20fcfce` (PR #62). Agent branches merge here, never to `origin`. Shared tile kit merged: tile-kit.ts, one art file per map; forest pixels unchanged. Every generator places the ground kinds; protocol version 8, so a fly deploy follows the merge. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.

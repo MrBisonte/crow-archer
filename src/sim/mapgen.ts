@@ -1,7 +1,7 @@
 /** Procedural terrain generation. Pure: all randomness injected. */
 
 import type { Rng } from './rng';
-import { TILE, type TileGrid, type TileId } from './tilemap';
+import { TILE, tilePassable, type TileGrid, type TileId } from './tilemap';
 
 /** Coherent 2-D noise in [-1, 1]. Null when no noise source is available. */
 export type Noise2D = (x: number, y: number) => number;
@@ -41,11 +41,19 @@ export const isSpawnZone = (r: number, c: number, rows: number): boolean =>
   c >= 1 && c <= 4 && Math.abs(r - Math.floor(rows / 2)) <= 3;
 
 /**
- * The forest's ground detail: how much of the open ground each new tile takes,
- * and how many oaks and paths a map gets. Shares are of the open ground the
- * plain map leaves. Alex's "medium" (2026-12-24).
+ * What has to surround an oak. `apart` only keeps it off the next oak, which is
+ * what lets `oakCells` tell their quarters apart. `walkable` also wants every
+ * tile around it passable, so a big solid object can never close a way through.
  */
-export interface ForestDecor {
+export type OakRing = 'apart' | 'walkable';
+
+/**
+ * A map's ground detail: how much of the open ground each kind takes, and how
+ * many oaks and paths a map gets. Shares are of the open ground the plain map
+ * leaves. The names are the forest's, as in TILE; every theme draws its own art
+ * for them.
+ */
+export interface GroundDecor {
   /** Share of the open ground laid as light grass patches. */
   readonly meadow: number;
   /** Share laid as tall grass. */
@@ -54,26 +62,32 @@ export interface ForestDecor {
   readonly flowers: number;
   /** Fewest and most 2x2 oaks. */
   readonly oaks: readonly [number, number];
-  /** Fewest and most dirt paths, each from a hut toward the nearer wall. */
+  /** What has to surround each oak. */
+  readonly oakRing: OakRing;
+  /** Fewest and most paths, each from a hut toward the farther wall. */
   readonly paths: readonly [number, number];
+  /** How much a path winds. Zero takes the shortest way. */
+  readonly pathWander: number;
 }
 
-/** The forest's medium amounts. */
-export const FOREST_DECOR: ForestDecor = {
+/** The forest's medium amounts, chosen by Alex (2026-12-24). */
+export const FOREST_DECOR: GroundDecor = {
   meadow: 0.15,
   tallGrass: 0.05,
   flowers: 0.03,
   oaks: [3, 5],
+  oakRing: 'apart',
   paths: [1, 2],
+  pathWander: 3,
 };
 
 /**
  * Builds the terrain grid. Border walls with an open crow corridor on the
  * right, a clear player spawn zone, three independent noise layers for water,
- * rock, and forest, then 1-2 destructible 2x2 huts. With `decor`, the
- * forest's oaks, paths and ground detail go on the open ground after that,
- * consuming random numbers only after everything above, so a seed keeps every
- * rock, tree, pond and hut it had.
+ * rock, and forest, then 1-2 destructible 2x2 huts. With `decor`, the map's
+ * oaks, paths and ground detail go on the open ground after that, consuming
+ * random numbers only after everything above, so a seed keeps every rock, tree,
+ * pond and hut it had.
  *
  * With a null noise source, tiles scatter randomly instead of clustering
  * (same graceful fallback the CDN version had).
@@ -84,7 +98,7 @@ export function generateGrid(
   rng: Rng,
   noise: Noise2D | null,
   density = 1,
-  decor?: ForestDecor,
+  decor?: GroundDecor,
 ): TileGrid {
   // How much of the clutter to keep. One is the single-player map, which was
   // built for crows flying a corridor and is dense enough that a third of it
@@ -126,7 +140,7 @@ export function generateGrid(
   }
 
   placeHuts(grid, rows, cols, rng, midRow);
-  if (decor) decorate(grid, rows, cols, rng, noise, decor);
+  if (decor) decorate(grid, rng, noise, decor);
   return grid;
 }
 
@@ -137,10 +151,17 @@ const decorable = (grid: TileGrid, r: number, c: number, rows: number, cols: num
 /** A whole number in [lo, hi], from one draw. */
 const between = (rng: Rng, [lo, hi]: readonly [number, number]): number => lo + Math.floor(rng() * (hi - lo + 1));
 
-function decorate(grid: TileGrid, rows: number, cols: number, rng: Rng, noise: Noise2D | null, decor: ForestDecor): void {
+/**
+ * Lays a map's ground detail over the open ground of a finished grid. Every
+ * generator calls it last, so what it draws from `rng` moves nothing already
+ * standing. Changes only EMPTY tiles.
+ */
+export function decorate(grid: TileGrid, rng: Rng, noise: Noise2D | null, decor: GroundDecor): void {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
   const open = grid.flat().filter((t) => t === TILE.EMPTY).length;
-  placeOaks(grid, rows, cols, rng, between(rng, decor.oaks));
-  layPaths(grid, rows, cols, rng, between(rng, decor.paths));
+  placeOaks(grid, rows, cols, rng, between(rng, decor.oaks), decor.oakRing);
+  layPaths(grid, rows, cols, rng, between(rng, decor.paths), decor.pathWander);
   // Each layer is its own noise field at its own scale, so patches are broad,
   // tall grass comes in clumps and flowers in small beds. Without noise the
   // ranking is random, which keeps the amounts and loses only the clustering.
@@ -169,12 +190,17 @@ function layGround(
   }
 }
 
+/** Whether a tile may stand in an oak's ring; see OakRing. */
+const RING_ALLOWS: Record<OakRing, (t: TileId | undefined) => boolean> = {
+  apart: (t) => t !== TILE.OAK,
+  walkable: tilePassable,
+};
+
 /**
- * 2x2 oaks on open ground, each with a ring of non-oak tiles so `oakCells` can
- * tell one oak's quarters from the next oak's. Placed like huts: a bounded
- * number of tries, so a crowded map simply gets fewer.
+ * 2x2 oaks on open ground, each with the ring its map asks for. Placed like
+ * huts: a bounded number of tries, so a crowded map simply gets fewer.
  */
-function placeOaks(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number): void {
+function placeOaks(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number, ring: OakRing): void {
   let placed = 0;
   for (let tries = 0; placed < wanted && tries < 200; tries++) {
     const r0 = 1 + Math.floor(rng() * (rows - 3));
@@ -186,7 +212,7 @@ function placeOaks(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted:
         const c = c0 + dc;
         const inside = dr >= 0 && dr < 2 && dc >= 0 && dc < 2;
         if (inside) ok = decorable(grid, r, c, rows, cols);
-        else ok = grid[r]?.[c] !== TILE.OAK;
+        else ok = RING_ALLOWS[ring](grid[r]?.[c]);
       }
     if (!ok) continue;
     for (let dr = 0; dr < 2; dr++)
@@ -202,19 +228,23 @@ function placeOaks(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted:
  * Dirt paths from the huts to the farther of the top and bottom walls, so a
  * hut near a wall still gets a road across the map rather than a doorstep. Each path
  * is the cheapest route over open ground, where every tile costs one plus a
- * random amount drawn per map, so routes wind instead of running straight. A
+ * random amount up to `wander`, so routes wind instead of running straight. A
  * path leaves from any open tile around its hut. When a hut is walled in, or
  * there is no hut, the path starts from a random open tile instead, a few
  * tries over; a path that still cannot reach its wall is left out.
  */
-function layPaths(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number): void {
+function layPaths(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number, wander: number): void {
   const huts: Array<[number, number]> = [];
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++)
       if (grid[r]?.[c] === TILE.HUT && grid[r - 1]?.[c] !== TILE.HUT && grid[r]?.[c - 1] !== TILE.HUT) huts.push([r, c]);
-  const weight = Array.from({ length: rows * cols }, () => 1 + rng() * 3);
+  const weight = Array.from({ length: rows * cols }, () => 1 + rng() * wander);
   const open = (r: number, c: number): boolean =>
     decorable(grid, r, c, rows, cols) || grid[r]?.[c] === TILE.PATH;
+  // The rows just inside the top and bottom walls, however thick a map's walls are.
+  const openRows = Array.from({ length: rows }, (_, r) => r).filter((r) => grid[r]?.some((_, c) => open(r, c)));
+  const firstOpen = openRows[0] ?? 1;
+  const lastOpen = openRows[openRows.length - 1] ?? rows - 2;
   const around = ([r0, c0]: readonly [number, number]): Array<[number, number]> => {
     const ring: Array<[number, number]> = [];
     for (let dr = -1; dr <= 2; dr++)
@@ -230,7 +260,7 @@ function layPaths(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: 
         ? around(hut)
         : [[2 + Math.floor(rng() * (rows - 4)), 5 + Math.floor(rng() * (cols - 10))]];
       const row0 = from[0]?.[0] ?? 0;
-      route = cheapestRoute(rows, cols, from, row0 < rows / 2 ? rows - 2 : 1, open, weight);
+      route = cheapestRoute(rows, cols, from, row0 < rows / 2 ? lastOpen : firstOpen, open, weight);
     }
     for (const [r, c] of route) {
       const row = grid[r];

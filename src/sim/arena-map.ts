@@ -16,7 +16,7 @@ import {
   CavernTerrain, MazeTerrain, NoiseTerrain, type MapGenerator,
 } from './map-generators';
 import { BastionTerrain } from './bastion-terrain';
-import { FOREST_DECOR, type Noise2D } from './mapgen';
+import { FOREST_DECOR, type GroundDecor, type Noise2D } from './mapgen';
 import { mulberry32 } from './rng';
 import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots, type TileId } from './tilemap';
 
@@ -52,6 +52,25 @@ type Exhaustive<T extends never> = T;
 export type EveryMapKindIsListed = Exhaustive<Exclude<MapKind, (typeof MAP_KINDS)[number]>>;
 
 /**
+ * Each map's ground detail, one row per MapKind.
+ *
+ * Every map has the same walked-over kinds and its own art for them. The 2x2
+ * object is solid, so only the castle and the cavern get it beside the forest,
+ * and only where a body can walk all the way round it: a maze corridor is two
+ * tiles wide, and the siege has to reach every tower.
+ *
+ * The castle's paths run straight, because they are carpets. The bastion names
+ * none: its tracks follow the flank lanes, which BastionTerrain lays itself.
+ */
+export const MAP_DECOR: Record<MapKind, GroundDecor> = {
+  forest: FOREST_DECOR,
+  castle: { meadow: 0.12, tallGrass: 0.04, flowers: 0.04, oaks: [2, 4], oakRing: 'walkable', paths: [1, 2], pathWander: 0 },
+  maze: { meadow: 0.12, tallGrass: 0.04, flowers: 0.04, oaks: [0, 0], oakRing: 'walkable', paths: [1, 1], pathWander: 0 },
+  cavern: { meadow: 0.15, tallGrass: 0.05, flowers: 0.04, oaks: [2, 4], oakRing: 'walkable', paths: [1, 2], pathWander: 3 },
+  bastion: { meadow: 0.14, tallGrass: 0.05, flowers: 0.04, oaks: [0, 0], oakRing: 'walkable', paths: [0, 0], pathWander: 0 },
+};
+
+/**
  * How each map builds its grid, one row per MapKind so a fifth map fails to
  * compile until it has a generator.
  *
@@ -70,17 +89,17 @@ export type EveryMapKindIsListed = Exhaustive<Exclude<MapKind, (typeof MAP_KINDS
  * into rooms. All of them are free to adjust; nothing downstream reads them.
  */
 export const MAP_GEN: Record<MapKind, MapGenerator> = {
-  forest: new NoiseTerrain({ density: 0.45, decor: FOREST_DECOR }),
-  castle: new NoiseTerrain({ density: 0.5 }),
+  forest: new NoiseTerrain({ density: 0.45, decor: MAP_DECOR.forest }),
+  castle: new NoiseTerrain({ density: 0.5, decor: MAP_DECOR.castle }),
   // The cell count is named, not the tile geometry. A fixed pitch made the
   // count a side effect of the grid, and the 55x33 resize tripled the level
   // silently. 180 is the shape the map has today, so this changes no tile on
   // the shipped grid and holds that shape through the next resize.
-  maze: new MazeTerrain({ braid: 0.15, cells: 180 }),
-  cavern: new CavernTerrain({ fill: 0.44, smoothing: 4, pools: 0.1, fungus: 0.1 }),
+  maze: new MazeTerrain({ braid: 0.15, cells: 180, decor: MAP_DECOR.maze }),
+  cavern: new CavernTerrain({ fill: 0.44, smoothing: 4, pools: 0.1, fungus: 0.1, decor: MAP_DECOR.cavern }),
   // Sparse on purpose. The fortification is the map; scatter is only enough
   // cover that crossing the open ground is a choice rather than a walk.
-  bastion: new BastionTerrain({ scatter: 0.08 }),
+  bastion: new BastionTerrain({ scatter: 0.08, decor: MAP_DECOR.bastion }),
 };
 
 /**

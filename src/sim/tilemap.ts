@@ -13,11 +13,11 @@
  * SAPLING is that slot half grown: what burnt ground becomes on its way back to
  * TREE. See sim/regrowth.ts.
  *
- * PATH, MEADOW, FLOWERS and TALL_GRASS are forest ground that is walked over
- * like EMPTY. The three grass kinds burn to ash and grow back as what burned
+ * PATH, MEADOW, FLOWERS and TALL_GRASS are ground that is walked over like
+ * EMPTY. The three grass kinds burn to ash and grow back as what burned
  * ({@link isGrass}); a path is bare earth and does not. OAK is one quarter of a
- * 2x2 tree: cover like TREE, and it burns as a whole ({@link oakCells}). Only
- * the forest generator places them today (Alex's forest art round, 2026-12-24).
+ * 2x2 tree: cover like TREE, and it burns as a whole ({@link oakCells}). Every
+ * map places the ground kinds; MAP_DECOR says how many, and where oaks stand.
  */
 export const TILE = {
   EMPTY: 0,

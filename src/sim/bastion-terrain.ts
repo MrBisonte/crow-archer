@@ -38,7 +38,9 @@
  */
 
 import type { MapGenerator } from './map-generators';
-import { isArenaBorder, isCrowCorridor, isSpawnZone, type Noise2D } from './mapgen';
+import {
+  decorate, isArenaBorder, isCrowCorridor, isSpawnZone, type GroundDecor, type Noise2D,
+} from './mapgen';
 import type { Rng } from './rng';
 import { TILE, type TileGrid, type TileId } from './tilemap';
 import { TOWER_SPAN, towerTiles } from './towers';
@@ -53,6 +55,8 @@ import { TOWER_SPAN, towerTiles } from './towers';
 export interface BastionShape {
   /** Fraction of open middle ground that gets scatter cover. Keep it low. */
   readonly scatter: number;
+  /** The map's ground detail, laid last over its cart tracks; see MAP_DECOR. */
+  readonly decor?: GroundDecor;
 }
 
 /** Where one tower stands, in grid coordinates. */
@@ -422,7 +426,7 @@ const segmentGapRows = (segments: readonly BarrierSegment[]): readonly number[] 
  * always inside its gap — `barrierGap` is at least 2 and the lane is at most
  * half of it, so a lane can never land on a barrier row.
  */
-const laneRows = (rows: number): readonly [number, number] => {
+export const laneRows = (rows: number): readonly [number, number] => {
   const top = Math.max(1, Math.floor((barrierGap(rows) + 1) / 2));
   return [top, rows - 1 - top];
 };
@@ -450,6 +454,10 @@ export class BastionTerrain implements MapGenerator {
     raiseBarrier(grid, rows, cols);
     raiseTowers(grid, rows, cols);
     scatterCover(grid, rows, cols, rng, noise, this.#shape.scatter);
+    if (this.#shape.decor) {
+      layTracks(grid, rows, cols);
+      decorate(grid, rng, noise, this.#shape.decor);
+    }
     return grid;
   }
 }
@@ -513,6 +521,21 @@ function raiseTowers(grid: TileGrid, rows: number, cols: number): void {
       const row = grid[tile.row];
       if (row) row[tile.col] = TILE.HUT;
     }
+  }
+}
+
+/**
+ * Lays a cart track along both flank lanes, from the walkway to the corridor.
+ *
+ * The lanes are the ways round the barrier, so the siege's own supply line runs
+ * down them. Reserved ground, so nothing solid stands in the way of a track.
+ */
+function layTracks(grid: TileGrid, rows: number, cols: number): void {
+  for (const lane of laneRows(rows)) {
+    const row = grid[lane];
+    if (!row) continue;
+    for (let c = SPINE_COL; c < cols; c++)
+      if (row[c] === TILE.EMPTY && !isSpawnZone(lane, c, rows) && !isCrowCorridor(c, cols)) row[c] = TILE.PATH;
   }
 }
 
