@@ -117,6 +117,8 @@ export class LobbyController {
       } else if (msg.type === 'ERROR') {
         this.#dispatch({ type: 'RECV_ERROR', code: msg.code, message: msg.message });
       } else if (msg.type === 'MATCH_START') {
+        // From a room this player has just left. There is no seat to play it from.
+        if (this.#state.screen !== 'lobby') continue;
         this.#matchStart = {
           seed: msg.seed,
           mode: msg.mode,

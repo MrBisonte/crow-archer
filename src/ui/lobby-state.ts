@@ -33,6 +33,7 @@ export interface LobbyState {
   userCharacter: CharacterKind;     // current pick (archer|wizard|knight)
   userReadiness: UserReadiness;
   roomView: RoomView | null;        // current server state (null until join/create succeeds)
+  leftCode: RoomCode | null;        // the last room left, whose messages may still be on their way
   error: string | null;             // user-facing error message
 }
 
@@ -72,8 +73,23 @@ export function initialLobbyState(): LobbyState {
     userCharacter: 'archer',
     userReadiness: 'not_ready',
     roomView: null,
+    leftCode: null,
     error: null,
   };
+}
+
+/**
+ * Whether this client is in the room, or asked for it. A room it has left can
+ * still have an update on its way, and that must not walk the player back in.
+ */
+function expectsRoom(state: LobbyState, code: RoomCode): boolean {
+  switch (state.screen) {
+    case 'lobby': return state.roomCode === code;
+    // A new room has no code until the server names it.
+    case 'joining': return state.roomCode === null ? code !== state.leftCode : code === state.roomCode;
+    case 'multiplayer':
+    case 'host_join': return false;
+  }
 }
 
 /**
@@ -156,12 +172,13 @@ export function transitionLobby(
 
     case 'LEAVE_ROOM':
       return {
-        state: { ...initialLobbyState() },
+        state: { ...initialLobbyState(), leftCode: state.roomCode },
         send: state.screen === 'lobby' ? [{ type: 'LEAVE_ROOM' }] : [],
       };
 
     case 'RECV_ROOM_STATE': {
       const view = action.view;
+      if (!expectsRoom(state, view.code)) return { state, send: [] };
       // `you` from the server tells us which slot we are
       const userSlot = view.you;
       // By id: the server leaves empty seats out, so a seat's place in the list

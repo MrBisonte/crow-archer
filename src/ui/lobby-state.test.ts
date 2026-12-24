@@ -96,7 +96,7 @@ describe('Lobby state machine', () => {
     };
 
     it('transitions to lobby on RECV_ROOM_STATE', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ROOM_STATE',
         view: roomView,
@@ -108,7 +108,7 @@ describe('Lobby state machine', () => {
     });
 
     it('reflects server character picks', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const view = {
         ...roomView,
         slots: [{ ...roomView.slots[0]!, character: 'wizard' as const }],
@@ -121,7 +121,7 @@ describe('Lobby state machine', () => {
     });
 
     it('reflects server readiness', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const view = { ...roomView, slots: [{ ...roomView.slots[0]!, ready: true }] };
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ROOM_STATE',
@@ -133,7 +133,7 @@ describe('Lobby state machine', () => {
     it('reads its own seat by id once an earlier seat has emptied', () => {
       const mine = { ...roomView.slots[0]!, id: 2, character: 'knight' as const, ready: true };
       const view = { ...roomView, you: 2, slots: [roomView.slots[0]!, mine, { ...mine, id: 3, character: 'ranger' as const, ready: false }] };
-      const { state: next } = transitionLobby(initialLobbyState(), { type: 'RECV_ROOM_STATE', view });
+      const { state: next } = transitionLobby({ ...initialLobbyState(), screen: 'joining' }, { type: 'RECV_ROOM_STATE', view });
       expect(next.userCharacter).toBe('knight');
       expect(next.userReadiness).toBe('ready');
     });

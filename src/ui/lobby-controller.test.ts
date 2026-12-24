@@ -102,6 +102,7 @@ function open(notice = '') {
   const press = (...keys: string[]): void => { for (const key of keys) controller.handleKey(key); };
   /** Takes a seat, and forgets what was sent to get there. */
   const enter = (state: ServerMessage): void => {
+    if (controller.state.screen === 'multiplayer') press('h');
     transport.deliver(state);
     controller.frame();
     transport.sent.length = 0;
@@ -254,6 +255,26 @@ describe('the lobby', () => {
     expect(controller.state.screen).toBe('multiplayer');
   });
 
+  it('stays out of a room it left, whatever was still on its way', () => {
+    const { transport, controller, frame, press, enter } = open();
+    enter(roomState([seat(0), seat(1)]));
+    press('Escape');
+    transport.deliver(roomState([seat(0), seat(1, { ready: true })]));
+    transport.deliver({ type: 'MATCH_START', seed: 1, mode: 'deathmatch', mapKind: 'forest', starts: [], win: DEFAULT_WIN_CONDITION });
+    frame();
+    expect(controller.state.screen).toBe('multiplayer');
+    expect(controller.matchStart()).toBeNull();
+
+    press('h');
+    transport.deliver(roomState([seat(0), seat(1)]));
+    frame();
+    expect(controller.state.screen).toBe('joining');
+    transport.deliver(roomState([seat(0)], { code: 'BBBB' }));
+    frame();
+    expect(controller.state.roomCode).toBe('BBBB');
+    expect(controller.state.screen).toBe('lobby');
+  });
+
   it('shows every seat: who is in it, their hero, and the open ones', () => {
     const { enter, frame } = open();
     enter(roomState([seat(0, { ready: true }), seat(1, { name: 'SAM', character: 'knight' })]));
@@ -287,6 +308,7 @@ describe('inviting a friend', () => {
     enter(roomState([seat(0)]));
     press('ArrowUp', 'Enter');
     await Promise.resolve();
+    press('Escape');
     enter(roomState([seat(0)], { code: 'BBBB' }));
     expect(says('LINK COPIED')).toBe(false);
   });
