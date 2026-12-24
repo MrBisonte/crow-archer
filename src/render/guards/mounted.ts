@@ -20,8 +20,8 @@
 
 import { makePixelGrid, selectiveOutline, setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
-import { ball, rod } from './paint';
-import { layDown, limb, ramp, stamp, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
+import { ball } from './paint';
+import { layDown, limb, ramp, rod, stamp, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { EYE_SHUT, EYE_WINCE, IRON_CAP, JACK, paintHand, paintRank } from './parts';
 import type { Eye } from './figure';
 import { GUARD_INK } from './foot';
@@ -224,7 +224,7 @@ export function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): v
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
   const butt = { x: Math.round(hand.x - ux * 8), y: Math.round(hand.y - uy * 8) };
-  rod(g, butt, tip, tone(pal, 'R'), tone(pal, 'q'));
+  rod(g, butt, tip, [tone(pal, 'R'), tone(pal, 'q')], 1);
   // A steel point, and the vamplate guarding the hand.
   for (let k = 0; k < 3; k++) pixelRect(g, Math.round(tip.x - ux * k), Math.round(tip.y - uy * k), 2, 2, tone(pal, k === 0 ? 'Z' : 'z'));
   ball(g, hand.x + ux * 2, hand.y + uy * 2, 1.8, 1.8, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));
@@ -276,7 +276,7 @@ function paintFallen(g: PixelGrid, pal: Palette, settled: 'falling' | 'still', r
   const lift = settled === 'falling' ? 2 : 0;
   const floor = HOOF_ROW - lift;
   // The lance, dropped along the ground behind the horse.
-  rod(g, { x: 1, y: floor - 2 }, { x: 46, y: floor - 4 - lift }, tone(pal, 'R'), tone(pal, 'q'));
+  rod(g, { x: 1, y: floor - 2 }, { x: 46, y: floor - 4 - lift }, [tone(pal, 'R'), tone(pal, 'q')], 1);
   limb(g, { x: 8, y: floor - 7 }, { x: 4, y: floor - 3 }, { x: 2, y: floor }, 3, ramp(pal, '5', '6', '4'));
   // The far legs, half hidden behind the belly.
   for (const [hip, knee, hoof] of [[16, 12, 9], [30, 34, 37]] as const) {

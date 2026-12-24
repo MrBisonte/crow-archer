@@ -16,8 +16,8 @@
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
 import type { AttackStance, Body } from './figure';
-import { ball, rod } from './paint';
-import { limb, ramp, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
+import { ball } from './paint';
+import { limb, ramp, rod, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { CROSS_RED, CROSS_SHADE } from './palettes';
 import { HABIT, HOOD, IRON_CAP, JACK, paintHand, type Head } from './parts';
 
@@ -223,7 +223,7 @@ export function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
 
 /** A spear whose head is at `tip`, its shaft running back through `hand` to `butt`. */
 function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
-  rod(g, butt, tip, tone(pal, 'R'), tone(pal, 'q'));
+  rod(g, butt, tip, [tone(pal, 'R'), tone(pal, 'q')], 1);
   const dx = tip.x - butt.x, dy = tip.y - butt.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
@@ -379,13 +379,13 @@ const PRIEST: Kit = {
     // side of the body, so the body painter has drawn it behind the torso and
     // the chest cross stays whole.
     if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
-    rod(s.g, top, add(top, 0, STAFF_LENGTH), tone(s.pal, 'R'), tone(s.pal, 'q'));
+    rod(s.g, top, add(top, 0, STAFF_LENGTH), [tone(s.pal, 'R'), tone(s.pal, 'q')], 1);
     paintLantern(s.g, s.pal, top, cast?.glow === 'staff' ? 'bright' : 'dim');
     nearArm(s, arm);
   },
   dropped(g, pal, floor, falling) {
     const y = falling === 'falling' ? floor - 3 : floor;
-    rod(g, { x: 12, y }, { x: 30, y: y - 1 }, tone(pal, 'R'), tone(pal, 'q'));
+    rod(g, { x: 12, y }, { x: 30, y: y - 1 }, [tone(pal, 'R'), tone(pal, 'q')], 1);
     paintLantern(g, pal, { x: 26, y: y - 6 }, 'dim');
   },
 };
