@@ -30,7 +30,7 @@
  * that `KNIGHT_ARTS[kind].rig` gives for each pose.
  */
 
-import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, mixHex, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
 
@@ -78,16 +78,6 @@ const PALETTE: Palette = {
 /** The trim, a shade of it and a light of it, so a cross can turn. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': mixHex(trim, '#000000', 0.42), '+': mixHex(trim, '#FFFFFF', 0.45) };
-}
-
-/** A `#rrggbb` colour moved `t` of the way to another. */
-function mixHex(a: string, b: string, t: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
-    out += Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
-  }
-  return out;
 }
 
 /** What one build paints with: the palette with the trim, and the metal ramp for the kind. */

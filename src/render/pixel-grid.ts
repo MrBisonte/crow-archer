@@ -99,14 +99,28 @@ function luma(hex: string): number {
   return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
 }
 
-/** A `#rrggbb` colour moved `t` of the way to another. */
-function mixHex(a: string, b: string, t: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
-    out += Math.round(x + (y - x) * t).toString(16).padStart(2, '0').toUpperCase();
-  }
-  return out;
+/** The red, green and blue channels of a `#rrggbb` colour, 0 to 255 each. */
+function channels(hex: string): [number, number, number] {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+/** Three channel values, each rounded, as an upper-case `#RRGGBB` colour. */
+function toHex(rgb: readonly number[]): string {
+  return '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0').toUpperCase()).join('');
+}
+
+/**
+ * A `#rrggbb` colour moved `t` of the way to another, in upper case. Values of
+ * `t` outside 0..1 are the caller's to avoid.
+ */
+export function mixHex(a: string, b: string, t: number): string {
+  const to = channels(b);
+  return toHex(channels(a).map((x, i) => x + (to[i]! - x) * t));
+}
+
+/** A `#rrggbb` colour with each channel scaled by `k` toward black, in upper case. */
+export function shadeHex(hex: string, k: number): string {
+  return toHex(channels(hex).map((x) => x * k));
 }
 
 /** Fills an upward-pointing triangle, apex up, base centered at (cx, baseY). */

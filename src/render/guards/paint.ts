@@ -112,12 +112,3 @@ export function layDown(from: PixelGrid, into: PixelGrid, pivot: Cell, at: Cell)
       setPixel(into, at.x + (y - pivot.y), at.y - (x - pivot.x), c);
     }
 }
-
-/** A `#rrggbb` colour scaled toward black. */
-export function shadeHex(hex: string, k: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    out += Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0');
-  }
-  return out.toUpperCase();
-}

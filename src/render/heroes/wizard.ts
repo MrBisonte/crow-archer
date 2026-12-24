@@ -20,7 +20,7 @@
  * boots, so the outline never welds them.
  */
 
-import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
 
@@ -65,15 +65,6 @@ const PALETTE: Palette = {
 /** The trim and a shade of it, so the band and the hem can turn a fold. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** A `#rrggbb` colour scaled toward black. */
-function shadeHex(hex: string, k: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    out += Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0');
-  }
-  return out;
 }
 
 /** A letter's colour, failing loudly on a letter the palette lacks: a typo in a stamp. */
