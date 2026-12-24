@@ -115,6 +115,9 @@ import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/fo
 import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
+import {
+  chestCanvas, daylightCanvas, discCanvas, doorCanvas, flameCanvas, flameFrame, keyCanvas, lockState, plateCanvas, shadowCanvas, torchCanvas,
+} from '../render/maze-objects';
 import { bossCanvas } from '../render/foes/boss-kit';
 import {
   advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing, Volley,
@@ -13607,27 +13610,11 @@ function drawHostileBolts() {
  * The chest, closed with its lock plate lit or spent with its lid tipped back.
  */
 function drawChest(at) {
-  const open = at.opened;
+  const chest = chestCanvas(lockState(at.opened)), shade = shadowCanvas(11, 3);
   ctx.save(); ctx.translate(at.x, at.y + CONFIG.hudHeight);
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(0, 9, 11, 2.5, 0, 0, Math.PI*2); ctx.fill();
-  ctx.shadowColor = '#FFB400'; ctx.shadowBlur = open ? 0 : 6 + 4*Math.sin(loopT*3);
-  ctx.fillStyle = '#6B4423'; ctx.fillRect(-11, -2, 22, 11);
-  ctx.fillStyle = '#4A2E17'; ctx.fillRect(-11, 6, 22, 3);
-  if (open) {
-    ctx.fillStyle = '#0A0A08'; ctx.fillRect(-10, -3, 20, 4);
-    ctx.fillStyle = '#5A381D'; ctx.fillRect(-11, -11, 22, 5);
-  } else {
-    ctx.fillStyle = '#7C5129'; ctx.fillRect(-11, -8, 22, 7);
-    ctx.fillStyle = '#8A5B2E'; ctx.fillRect(-11, -8, 22, 2);
-  }
-  ctx.fillStyle = '#C8A040';
-  ctx.fillRect(-7, open ? -11 : -8, 2, open ? 5 : 11);
-  ctx.fillRect( 5, open ? -11 : -8, 2, open ? 5 : 11);
-  if (!open) {
-    ctx.fillStyle = '#E0C060'; ctx.fillRect(-3, -3, 6, 6);
-    ctx.fillStyle = '#2A1A08'; ctx.fillRect(-1, -1, 2, 3);
-  }
+  ctx.drawImage(shade.canvas, shade.dx, 9 + shade.dy);
+  ctx.shadowColor = '#FFB400'; ctx.shadowBlur = at.opened ? 0 : 6 + 4*Math.sin(loopT*3);
+  ctx.drawImage(chest.canvas, chest.dx, chest.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -13636,27 +13623,22 @@ function drawChest(at) {
  * The exit, timber in a stone arch until the golden key turns it into daylight.
  */
 function drawDoor(at) {
+  const door = doorCanvas(lockState(at.opened)), shade = shadowCanvas(13, 3);
   ctx.save(); ctx.translate(at.x, at.y + CONFIG.hudHeight);
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(0, 14, 13, 3, 0, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#4A4740'; ctx.fillRect(-13, -18, 26, 32);
-  ctx.fillStyle = '#5C584F'; ctx.fillRect(-13, -18, 26, 3);
+  ctx.drawImage(shade.canvas, shade.dx, 14 + shade.dy);
+  ctx.drawImage(door.canvas, door.dx, door.dy);
   if (at.opened) {
-    const pulse = 0.6 + 0.4*Math.sin(loopT*2.5);
+    const pulse = 0.6 + 0.4*Math.sin(loopT*2.5), light = daylightCanvas();
     ctx.shadowColor = '#FFE8B0'; ctx.shadowBlur = 10 + 6*pulse;
-    ctx.fillStyle = `rgba(255,232,176,${(0.55 + 0.35*pulse).toFixed(2)})`;
-    ctx.fillRect(-8, -14, 16, 28);
-    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 0.2 + 0.35*pulse;
+    ctx.drawImage(light.canvas, light.dx, light.dy);
   } else {
-    ctx.fillStyle = '#3A2412'; ctx.fillRect(-8, -14, 16, 28);
-    ctx.fillStyle = '#4E3018'; ctx.fillRect(-8, -14, 16, 2);
-    ctx.fillStyle = '#2C1B0D';
-    for (let y = -8; y < 14; y += 7) ctx.fillRect(-8, y, 16, 1);
+    // The plate alone glows: it is the part a key opens.
+    const plate = plateCanvas();
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 5 + 3*Math.sin(loopT*3);
-    ctx.fillStyle = '#C8A040'; ctx.fillRect(-3, -2, 6, 7);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#1A1006'; ctx.fillRect(-1, 0, 2, 4);
+    ctx.drawImage(plate.canvas, plate.dx, plate.dy);
   }
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   ctx.restore();
 }
 
@@ -13667,22 +13649,18 @@ const MAZE_LOCK_PAINTERS = { chest: drawChest, door: drawDoor };
 /** A key on the floor: bow, shaft, two teeth, over a pickup's pedestal halo. */
 function drawMazeKey(k) {
   const look = MAZE_KEYS[k.kind];
-  ctx.save(); ctx.translate(k.x, k.y + CONFIG.hudHeight);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 8, 7, 1.8, 0, 0, Math.PI*2); ctx.fill();
+  const key = keyCanvas(k.kind, look.color), halo = discCanvas(10, look.color), shade = shadowCanvas(8, 2);
+  ctx.save();
+  // Whole pixels, here and in the bob: a key drops where a rat died, which is
+  // rarely on one, and between two of them every cell of the art smears.
+  ctx.translate(Math.round(k.x), Math.round(k.y) + CONFIG.hudHeight);
+  ctx.drawImage(shade.canvas, shade.dx, 8 + shade.dy);
   ctx.shadowColor = look.color; ctx.shadowBlur = 12;
   ctx.globalAlpha = 0.22 + 0.12*Math.sin(k.bobPhase);
-  ctx.fillStyle = look.color;
-  ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.fill();
+  ctx.drawImage(halo.canvas, halo.dx, halo.dy);
   ctx.globalAlpha = 1;
-  ctx.translate(0, -2 + Math.sin(k.bobPhase)*2);
   ctx.shadowBlur = 8;
-  ctx.strokeStyle = look.color; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(-4, 0, 3.2, 0, Math.PI*2); ctx.stroke();
-  ctx.fillStyle = look.color;
-  ctx.fillRect(-1, -1, 9, 2);
-  ctx.fillRect(5, -4, 2, 4);
-  ctx.fillRect(8, -3, 2, 3);
+  ctx.drawImage(key.canvas, key.dx, key.dy - 2 + Math.round(Math.sin(k.bobPhase)*2));
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -13695,27 +13673,20 @@ function drawMazeKey(k) {
  * one. lightTorch holds the fog open around it to match.
  */
 function drawTorch(t) {
+  const torch = torchCanvas(t.lit ? 'lit' : 'cold'), shade = shadowCanvas(6, 2);
   ctx.save(); ctx.translate(t.x, t.y + CONFIG.hudHeight);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 8, 6, 1.6, 0, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#4A3A22'; ctx.fillRect(-1.5, -4, 3, 12);   // the stick
-  ctx.fillStyle = '#6B5A38'; ctx.fillRect(-4, 6, 8, 3);       // the bracket
-  if (!t.lit) {
-    ctx.fillStyle = '#2A2218'; ctx.fillRect(-3, -8, 6, 5);    // cold pitch
-    ctx.restore();
-    return;
+  ctx.drawImage(shade.canvas, shade.dx, 9 + shade.dy);
+  ctx.drawImage(torch.canvas, torch.dx, torch.dy);
+  if (t.lit) {
+    const f = Math.sin(t.flamePhase), flame = flameCanvas(flameFrame(t.flamePhase));
+    const glow = discCanvas(18 + Math.round(3*f), '#FF9020');
+    ctx.shadowColor = '#FF9020'; ctx.shadowBlur = 16 + 6*f;
+    ctx.globalAlpha = 0.16 + 0.06*f;
+    ctx.drawImage(glow.canvas, glow.dx, glow.dy - 6);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(flame.canvas, flame.dx, flame.dy);
+    ctx.shadowBlur = 0;
   }
-  const f = Math.sin(t.flamePhase), g = Math.sin(t.flamePhase * 1.7);
-  ctx.shadowColor = '#FF9020'; ctx.shadowBlur = 16 + 6*f;
-  ctx.fillStyle = `rgba(255,144,32,${(0.16 + 0.06*f).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, -6, 18 + 3*f, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#FF7A1F';
-  ctx.beginPath(); ctx.ellipse(0, -8, 3.4 + 0.6*g, 6 + 1.2*f, 0, 0, Math.PI*2); ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = '#FFB400';
-  ctx.beginPath(); ctx.ellipse(0, -8, 2 + 0.4*g, 4, 0, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#FFF3C0';
-  ctx.beginPath(); ctx.arc(0, -8, 1 + 0.4*Math.abs(f), 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
 
