@@ -356,6 +356,18 @@ describe('drawCharacter', () => {
       expect(bodyCanvas(falling)).not.toBe(bodyCanvas(live));
       expect(bodyCanvas(lying)).not.toBe(bodyCanvas(falling));
     });
+
+    it('keeps the weapon in its own colours while the body falls in its own', () => {
+      // The weapon is painted live through the same wash, so its colours on
+      // the outer context say whether it was greyed.
+      const colours = (r: Recording): unknown[] => [...r.valuesOf('fillStyle'), ...r.valuesOf('strokeStyle')];
+      for (const character of CHARACTERS) {
+        const live = colours(draw({ character }));
+        const falling = colours(draw({ character, dead: true, downSecs: 0.05 }));
+        // A death frame may hold the weapon so less of it shows, never in other colours.
+        expect(falling.filter((c) => !live.includes(c)), character).toEqual([]);
+      }
+    });
   });
 
   describe('the hit flash', () => {

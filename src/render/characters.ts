@@ -244,17 +244,19 @@ function poseOf(v: CharacterVisual, loopT: number): Pose {
   // Blink at 10 Hz rather than holding the flash: a solid white body for a
   // fifth of a second reads as a graphical fault, a blinking one reads as pain.
   const flashing = v.hitFlash > 0 && Math.floor(v.hitFlash * 20) % 2 === 0;
+  // The weapon greys with the body: both only once the fall has ended.
+  const corpse = v.dead && fallen(v);
   return {
     aim: v.facing === 1 ? v.aimAngle : Math.PI - v.aimAngle,
     walk: v.walkPhase,
     t: loopT,
     trim: TEAM_TRIM[v.team],
     white: flashing ? FLASH_WASH : 0,
-    grey: v.dead ? DOWN_WASH : 0,
+    grey: corpse ? DOWN_WASH : 0,
     swing: Math.max(0, Math.min(v.swingProgress, 1)),
     body: bodyPoseOf(v, loopT),
     tint: flashing ? { kind: 'flat', colour: WHITE }
-      : v.dead && fallen(v) ? { kind: 'flat', colour: CORPSE_GREY }
+      : corpse ? { kind: 'flat', colour: CORPSE_GREY }
       : TRUE_COLOURS,
     draw: v.attack.stage === 'windup' ? Math.max(0, Math.min(v.attack.frac, 1)) : 0,
   };
