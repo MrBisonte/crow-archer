@@ -194,14 +194,22 @@ function shadeMask(g: PixelGrid, mask: PixelGrid, pal: Palette): void {
   }
 }
 
+/** The row the body's ovals are centred on, at rest. */
+const BODY_ROW = 9;
+
+/** The head's top-left cell in a figure: the head oval, the snout and the eye hang off it. */
+function headCell(f: Figure): Cell {
+  return { x: 18 + f.x + OX + f.stretch, y: Math.round(BODY_ROW - f.rise - 1 - f.head) };
+}
+
 /** The body's mask: haunch, chest and head as three overlapping ovals, and the snout. */
 function bodyMask(f: Figure): { mask: PixelGrid; head: Cell } {
   const m = makePixelGrid(RAT_SPRITE.w, RAT_SPRITE.h);
-  const y0 = 9 - f.rise;
+  const y0 = BODY_ROW - f.rise;
   const x0 = f.x + OX;
   pixelEllipse(m, 9.5 + x0, y0, 5.6, 3.9, '#000000');
   pixelEllipse(m, 14 + x0 + f.stretch / 2, y0 + 0.6, 3.6, 3.1, '#000000');
-  const head: Cell = { x: 18 + x0 + f.stretch, y: Math.round(y0 - 1 - f.head) };
+  const head = headCell(f);
   pixelEllipse(m, head.x + 0.5, head.y + 1.2, 3.2, 2.7, '#000000');
   // The snout: three rows narrowing to the nose.
   pixelRect(m, head.x + 2, head.y, 3, 3, '#000000');
@@ -379,7 +387,7 @@ function buildRat(pose: Pose, _kind: RatKind, look: Look): PixelGrid {
 function eyeCells(pose: Pose): Cell[] {
   const d = drawingOf(pose);
   if (d.kind === 'flipped' || d.figure.eye !== 'open') return [];
-  const { head } = bodyMask(d.figure);
+  const head = headCell(d.figure);
   return [{ x: head.x + 2, y: head.y + 1 }];
 }
 

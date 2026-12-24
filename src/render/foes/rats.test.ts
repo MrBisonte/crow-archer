@@ -4,14 +4,28 @@
  * by name.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RAT_ART, RAT_ORIGIN_ROW, RAT_SPRITE } from './rats';
 import { MISSING } from './skeleton-kit';
 import { LOOKS, type Look } from '../heroes/looks';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
-import type { PixelGrid } from '../pixel-grid';
+import { makePixelGrid, type PixelGrid } from '../pixel-grid';
+
+// Counts grid allocations, so a test can tell whether a call builds a grid.
+vi.mock('../pixel-grid', async (original) => {
+  const real = await original<typeof import('../pixel-grid')>();
+  return { ...real, makePixelGrid: vi.fn(real.makePixelGrid) };
+});
+
+/** The eye in every pose with an open eye, in pixels from the origin, as the art placed it at 2db591e. Both looks. */
+const EYES_AT: Readonly<Record<string, { x: number; y: number }>> = {
+  walk0: { x: 8, y: -4 }, walk1: { x: 7, y: -5 }, walk2: { x: 6, y: -4 },
+  walk3: { x: 8, y: -4 }, walk4: { x: 7, y: -5 }, walk5: { x: 6, y: -4 },
+  idle0: { x: 7, y: -4 }, idle1: { x: 8, y: -6 }, idle2: { x: 8, y: -5 }, idle3: { x: 7, y: -4 },
+  attack0: { x: 5, y: -3 }, attack1: { x: 6, y: -7 }, attack2: { x: 9, y: -6 }, attack3: { x: 9, y: -4 },
+};
 
 /** The row the paws stand on. */
 const PAW_ROW = 15;
@@ -96,6 +110,19 @@ describe('the rat, posed', () => {
       it('is built once per pose, then reused', () => {
         const pose = ALL_POSES[0]!;
         expect(RAT_ART.grid(pose, 'rat', look)).toBe(RAT_ART.grid(pose, 'rat', look));
+      });
+
+      it('places the eye where it always was, in every pose', () => {
+        // Compare the exact key set: every pose with an open eye, and only those.
+        const seen = Object.fromEntries(ALL_POSES.flatMap((p) => RAT_ART.eyes(p, 'rat', look).map((e) => [poseKey(p), e])));
+        expect(seen).toEqual(EYES_AT);
+        for (const p of ALL_POSES) expect(RAT_ART.eyes(p, 'rat', look).length, poseKey(p)).toBeLessThanOrEqual(1);
+      });
+
+      it('finds the eye without building a grid: it is asked every frame for every rat', () => {
+        vi.mocked(makePixelGrid).mockClear();
+        for (const p of ALL_POSES) RAT_ART.eyes(p, 'rat', look);
+        expect(makePixelGrid).not.toHaveBeenCalled();
       });
     });
   }
