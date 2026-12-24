@@ -28,13 +28,14 @@ import { paintRangerCrossbow } from './ranger-crossbow';
 import { SAPPER_ART } from './heroes/sapper';
 import { paintSapperCharge } from './sapper-charge';
 import { WIZARD_ART } from './heroes/wizard';
+import { KNIGHT_ARTS } from './heroes/knight';
+import { paintKnightWeapon } from './knight-weapon';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
 import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
   SPRITE_ORIGIN_ROW,
-  KNIGHT_SPRITE, buildKnightGrid,
 } from './character-grids';
 
 /** Everything needed to draw one character. All positions are world pixels. */
@@ -141,8 +142,6 @@ const CORPSE_GREY = '#5A5A64';
 const SPEAR_REACH = SIM_SPEAR_REACH;
 const SPEAR_THRUST = SIM_SPEAR_THRUST;
 
-/** Shaft length. The leaf tip covers the rest of the reach. */
-const SPEAR_SHAFT = SPEAR_REACH * 0.92;
 
 /**
  * Per-character geometry the shared parts need. Bodies differ in size, so a
@@ -162,7 +161,7 @@ const SILHOUETTES: Record<CharacterKind, Silhouette> = {
   // the taller body and grows with it, the shadow does not move.
   archer: { shadowY: 9, shadowRX: 10, shadowRY: 2.5, haloY: -12, haloR: 24 },
   wizard: { shadowY: 9, shadowRX: 11, shadowRY: 2.5, haloY: -12, haloR: 24 },
-  knight: { shadowY: 14, shadowRX: 13, shadowRY: 4, haloY: -6, haloR: 23 },
+  knight: { shadowY: 14, shadowRX: 13, shadowRY: 4, haloY: -12, haloR: 30 },
   // Posed at the archer's height on the same feet, so the halo matches his;
   // the shadow stays a column narrower under the lighter build.
   ranger: { shadowY: 9, shadowRX: 9, shadowRY: 2.5, haloY: -12, haloR: 24 },
@@ -208,7 +207,7 @@ interface Pose {
  * keep their three-frame stride until their art is rebuilt on it; a rebuilt
  * hero adds its row here.
  */
-const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART, sapper: SAPPER_ART, wizard: WIZARD_ART };
+const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART, sapper: SAPPER_ART, wizard: WIZARD_ART, knight: KNIGHT_ARTS.normal };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
@@ -341,8 +340,7 @@ function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Sil
  *
  * `key` must already be unique per distinct grid shape (character, and
  * frame or kind where those vary) — this function only adds the wash/trim
- * suffix on top. `extraDy` is the knight's live walk bob; every other
- * character passes 0.
+ * suffix on top. `extraDy` is the body's walk bob (`walkBob`).
  */
 function paintBakedBody(
   ctx: CanvasRenderingContext2D,
@@ -368,10 +366,7 @@ function paintBakedBody(
  * The body's rise and fall over a stride, in whole pixels.
  *
  * Twice the stride frequency, because a body rises once per step and there are
- * two steps to a cycle: highest as the legs pass, lowest on each contact. The
- * knight's `Math.sin(p.walk)` is a sway rather than a bob — it lifts on one
- * extreme and drops on the other — and is left alone here only because
- * changing it would change a shipped character.
+ * two steps to a cycle: highest as the legs pass, lowest on each contact.
  *
  * Whole pixels, because a sprite drawn on a half pixel is a sprite with a
  * blurred edge, and the whole art style is that the edge is hard.
@@ -450,65 +445,22 @@ function paintWizard(ctx: CanvasRenderingContext2D, p: Pose): void {
 // ---------------------------------------------------------------------------
 
 function paintKnight(ctx: CanvasRenderingContext2D, p: Pose): void {
-  // Everything above the greaves bobs with the stride; the spear does not,
-  // because a braced weapon that bounced would read as a stumble. Multiplayer
-  // has no fire-sword state in Pose, so 'normal' is the only kind reachable
-  // here; the plume, elsewhere the fire-sword's own recolor, carries the
-  // team trim instead — multiplayer's one clearest team read stays put.
-  const bob = Math.sin(p.walk) * 1.2;
-  const frame = animFrame3(p.walk);
-  paintBakedBody(ctx, p, `knight|${frame}`, KNIGHT_SPRITE, buildKnightGrid('normal', frame, p.trim), bob);
-  paintSpear(ctx, p);
-}
-
-/**
- * Spear, thrust along the aim. The reach the tip appears to gain is the same
- * curve the simulation uses to decide the hit, so what looks like a near miss
- * was one.
- */
-function paintSpear(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const push = Math.sin(p.swing * Math.PI) * SPEAR_THRUST;
-  ctx.save();
-  ctx.translate(Math.cos(p.aim) * push, Math.sin(p.aim) * push);
-  ctx.rotate(p.aim);
-  ctx.strokeStyle = shade(p, '#5A3A10');
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(-10, 0);
-  ctx.lineTo(SPEAR_SHAFT, 0);
-  ctx.stroke();
-  ctx.strokeStyle = shade(p, '#3A2008');
-  ctx.lineWidth = 1.5;
-  for (const x of [-4, 4, 12]) {
-    ctx.beginPath();
-    ctx.moveTo(x, -3);
-    ctx.lineTo(x, 3);
-    ctx.stroke();
-  }
-  paintSpearTip(ctx, p);
-  ctx.fillStyle = shade(p, '#B0B0B8');
-  ctx.beginPath();
-  ctx.moveTo(-10, -3);
-  ctx.lineTo(-16, 0);
-  ctx.lineTo(-10, 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/** Leaf spearhead. It flares white over the window where the strike lands. */
-function paintSpearTip(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const striking = p.swing >= 0.2 && p.swing < 0.72;
-  ctx.fillStyle = striking ? WHITE : shade(p, '#D0D0D8');
-  if (striking) {
-    ctx.shadowColor = WHITE;
-    ctx.shadowBlur = 8;
-  }
-  ctx.beginPath();
-  ctx.moveTo(SPEAR_SHAFT - 2, -5);
-  ctx.lineTo(SPEAR_SHAFT + 16, 0);
-  ctx.lineTo(SPEAR_SHAFT - 2, 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.shadowBlur = 0;
+  // Posed: the body is one of the knight's drawn poses (see heroes/knight.ts).
+  // The spear is held in the far hand, out from behind the shield, so it goes
+  // down before the body. A match has no fire-sword state, so the body is
+  // always the normal kind; the team trim is the plume, the shield's device
+  // and, in look B, the tabard's cross and hem.
+  const look = lookFor('knight');
+  const art = KNIGHT_ARTS.normal;
+  paintKnightWeapon(ctx, {
+    aim: p.aim,
+    // The reach the tip appears to gain is the same curve the simulation uses
+    // to decide the hit, so what looks like a near miss was one.
+    push: Math.sin(p.swing * Math.PI) * SPEAR_THRUST,
+    weapon: { kind: 'spear', reach: SPEAR_REACH, tip: p.swing >= 0.2 && p.swing < 0.72 ? 'flash' : 'steel' },
+    rig: art.rig(p.body, look),
+    wash: (x) => shade(p, x),
+  });
+  const { canvas, dx, dy } = heroCanvas(art, p.body, p.trim, look, p.tint);
+  ctx.drawImage(canvas, dx, dy);
 }

@@ -295,11 +295,13 @@ describe('drawCharacter', () => {
 
   describe('the knight thrust', () => {
     it('reaches further at the peak of the swing', () => {
-      const rest = dist(reach(draw({ character: 'knight', swingProgress: 0 })));
-      const peak = dist(reach(draw({ character: 'knight', swingProgress: 0.5 })));
-      expect(peak).toBeGreaterThan(rest);
-      // The legacy thrust: sin(prog * PI) * 22, so the peak is a full 22 px.
-      expect(peak - rest).toBeCloseTo(22, 6);
+      const rest = reach(draw({ character: 'knight', swingProgress: 0 }));
+      const peak = reach(draw({ character: 'knight', swingProgress: 0.5 }));
+      expect(dist(peak)).toBeGreaterThan(dist(rest));
+      // The legacy thrust: sin(prog * PI) * 22, so the peak is a full 22 px
+      // along the aim. The tip is not on the aim's own axis (the spear is held
+      // below the shoulder), so the distance is measured along the aim.
+      expect(peak.x - rest.x).toBeCloseTo(22, 6);
     });
 
     it('is back to resting reach once the swing ends', () => {
@@ -390,9 +392,28 @@ describe('drawCharacter', () => {
   });
 
   it('animates the knight on the walk phase', () => {
-    const standing = draw({ character: 'knight', walkPhase: 0 });
-    const striding = draw({ character: 'knight', walkPhase: 1.5 });
-    expect(striding.points).not.toEqual(standing.points);
+    // Posed: a walk frame is its own drawing, so its own cached canvas.
+    const standing = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 0 }));
+    const striding = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 1.5 }));
+    expect(striding).not.toBe(standing);
+  });
+
+  it('poses the knight from what the frame says about him', () => {
+    // Walking, bracing a charge, lunging and recoiling are four drawings.
+    const still = bodyCanvas(draw({ character: 'knight' }));
+    const walking = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 1 }));
+    const bracing = bodyCanvas(draw({ character: 'knight', attack: windup(1) }));
+    const lunging = bodyCanvas(draw({ character: 'knight', attack: release(0) }));
+    const reeling = bodyCanvas(draw({ character: 'knight', hurt: struck(0) }));
+    expect(new Set([still, walking, bracing, lunging, reeling]).size).toBe(5);
+  });
+
+  it('paints the knight\'s spear under his body, out from behind the shield', () => {
+    const calls = draw({ character: 'knight' }).calls.map((c) => c.name);
+    const firstCell = calls.indexOf('fillRect');
+    const body = calls.indexOf('drawImage');
+    expect(firstCell).toBeGreaterThan(-1);
+    expect(firstCell).toBeLessThan(body);
   });
 
   it('swings the archer bow onto the aim', () => {
@@ -425,7 +446,7 @@ describe('drawCharacter', () => {
   it('lifts what is drawn over the head by the posed body\'s extra rows', () => {
     expect(headroom('archer')).toBe(12);
     expect(headroom('wizard')).toBe(12);
-    expect(headroom('knight')).toBe(0);
+    expect(headroom('knight')).toBe(14);
   });
 
   it('draws every combination of kind, facing and state without throwing', () => {
