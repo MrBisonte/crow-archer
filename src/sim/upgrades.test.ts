@@ -6,7 +6,7 @@ import {
   UPGRADES,
   UPGRADE_ORDER,
   featherYield,
-  feathersFrom,
+  countFrom,
   isMaxed,
   levelOf,
   levelsFrom,
@@ -247,11 +247,11 @@ describe('reading a save file', () => {
   });
 
   it('reads the wallet the same way', () => {
-    expect(feathersFrom(12)).toBe(12);
-    expect(feathersFrom(12.7)).toBe(12);
-    expect(feathersFrom(-3)).toBe(0);
-    expect(feathersFrom(undefined)).toBe(0);
-    expect(feathersFrom('12')).toBe(0);
-    expect(feathersFrom(NaN)).toBe(0);
+    expect(countFrom(12)).toBe(12);
+    expect(countFrom(12.7)).toBe(12);
+    expect(countFrom(-3)).toBe(0);
+    expect(countFrom(undefined)).toBe(0);
+    expect(countFrom('12')).toBe(0);
+    expect(countFrom(NaN)).toBe(0);
   });
 });

@@ -304,14 +304,12 @@ export function levelsFrom(raw: unknown): UpgradeLevels {
   const source = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const levels = { ...NO_UPGRADES } as Record<UpgradeId, number>;
   for (const id of UPGRADE_ORDER) {
-    const value = source[id];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    levels[id] = Math.min(Math.max(Math.trunc(value), 0), maxLevel(id));
+    levels[id] = Math.min(countFrom(source[id]), maxLevel(id));
   }
   return levels;
 }
 
-/** The same reading, for the wallet itself. */
-export function feathersFrom(raw: unknown): number {
+/** One saved count: a whole number from zero up, or zero for anything else. */
+export function countFrom(raw: unknown): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(Math.trunc(raw), 0) : 0;
 }

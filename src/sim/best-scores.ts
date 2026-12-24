@@ -6,6 +6,7 @@
  * `game.js` so the save file's reader can be checked without a browser.
  */
 import { SINGLE_PLAYER_MODES, type SinglePlayerMode } from './game-mode';
+import { countFrom } from './upgrades';
 
 export type BestScores = Readonly<Record<SinglePlayerMode, number>>;
 
@@ -19,12 +20,5 @@ export const NO_BESTS: BestScores = perMode(() => 0);
 /** Reads a save. Anything that is not a whole positive score reads as none. */
 export function bestScoresFrom(raw: unknown): BestScores {
   const saved = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  return perMode((mode) => {
-    const v = saved[mode];
-    return typeof v === 'number' && Number.isFinite(v) ? Math.max(Math.trunc(v), 0) : 0;
-  });
+  return perMode((mode) => countFrom(saved[mode]));
 }
-
-/** The record after a run of `mode` ended on `score`. */
-export const withScore = (bests: BestScores, mode: SinglePlayerMode, score: number): BestScores =>
-  ({ ...bests, [mode]: Math.max(bests[mode], score) });

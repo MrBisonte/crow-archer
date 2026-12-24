@@ -8,7 +8,7 @@ import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots } from '
 import { mulberry32 } from '../sim/rng';
 import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves } from '../sim/arena-map';
 import { modeRule, picksItsMap } from '../sim/game-mode';
-import { NO_BESTS, bestScoresFrom, withScore } from '../sim/best-scores';
+import { NO_BESTS, bestScoresFrom } from '../sim/best-scores';
 import { BESTIARY } from '../sim/bestiary';
 import { SIEGE_WAVE_COUNT } from '../sim/siege-waves';
 import {
@@ -52,7 +52,7 @@ import { DEFAULT_POP, panelAt, panelSlots } from '../render/panel-row';
 import { listRows, rowAt } from '../render/list-rows';
 import {
   UPGRADES, UPGRADE_ORDER, NO_UPGRADES,
-  axisReaches, featherYield, feathersFrom, isMaxed, levelOf, levelsFrom, maxLevel,
+  axisReaches, countFrom, featherYield, isMaxed, levelOf, levelsFrom, maxLevel,
   nextCost, perkHeld, purchase, statValue,
 } from '../sim/upgrades';
 import {
@@ -11324,7 +11324,7 @@ const FEATHERS = (() => {
       const raw = localStorage.getItem(FEATHERS_LS_KEY);
       const d   = raw ? JSON.parse(raw) : null;
       if (d) {
-        _feathers = feathersFrom(d.feathers);
+        _feathers = countFrom(d.feathers);
         _levels   = levelsFrom(d.levels);
       }
     } catch (_) { /* ignore */ }
@@ -11523,7 +11523,7 @@ const BESTS = (() => {
   function bank(mode, runScore) {
     _isNew = runScore > _bests[mode];
     if (!_isNew) return;
-    _bests = withScore(_bests, mode, runScore);
+    _bests = { ..._bests, [mode]: runScore };
     try { localStorage.setItem(LS_KEY, JSON.stringify(_bests)); } catch (_) {}
   }
 
@@ -16535,7 +16535,7 @@ function drawPause() {
 /** What a boss is called on an end screen. */
 const BOSS_NAME = {
   crowking: 'CROW KING', dark_archer: 'DARK ARCHER', dark_knight: 'DARK KNIGHT',
-  minotaur: 'MINOTAUR', commander: 'COMMANDER',
+  commander: 'COMMANDER',
 };
 
 /** The score both end screens print, with the record it is read against. */
