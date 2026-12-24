@@ -65,15 +65,6 @@ export function flagAt(wx: number, wy: number, lay: Laying): Flag {
   return { id: course * 131 + k, x: wx - left, y, w: joint(k + 1) - left, h };
 }
 
-/** A smooth value in 0..1 that changes over about `size` cells: where damp, moss or wear gathers. */
-export function driftAt(wx: number, wy: number, size: number, salt: number): number {
-  const gx = Math.floor(wx / size), gy = Math.floor(wy / size);
-  const fx = wx / size - gx, fy = wy / size - gy;
-  const at = (i: number, j: number): number => hash01((gx + i) * 613 + (gy + j) * 7919, salt);
-  const top = at(0, 0) * (1 - fx) + at(1, 0) * fx, low = at(0, 1) * (1 - fx) + at(1, 1) * fx;
-  return top * (1 - fy) + low * fy;
-}
-
 /** A stable number in [0, 1) for one cell of the map. */
 export const cellHash = (wx: number, wy: number, salt: number): number => hash01(wx * 1031 + wy * 7177, salt);
 

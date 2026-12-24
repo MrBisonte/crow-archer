@@ -10,13 +10,13 @@
 
 import { TILE, type TileId } from '../sim/tilemap';
 import {
-  coursesOf, cellHash, depthInside, dimmed, driftAt, flagAt, N, onTopRim, paintPlane, runnerMember, wallShadow, type Flag, type Laying,
+  coursesOf, cellHash, depthInside, dimmed, flagAt, N, onTopRim, paintPlane, runnerMember, wallShadow, type Flag, type Laying,
 } from './castle-parts';
 import { stamp, type Palette } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
   blockSeed, breakBorder, CAP_ROWS, eachCell, FRONT_ROWS, hash01, openSides, paintBigQuarter, pick, roundBanks, showsFront, sideRect, SIDES,
-  standsAlone, wholeBig, type AnimatedPalette, type Border, type Side, type TilePainter, type TilePainters, type TileSite,
+  smoothNoise, standsAlone, thrifty, wholeBig, type AnimatedPalette, type Border, type Side, type TilePainter, type TilePainters, type TileSite,
   type TileTheme,
 } from './tile-kit';
 
@@ -103,11 +103,11 @@ const rimOf = (f: Flag): number => Math.min(f.x, f.y, f.w - 2 - f.x, f.h - 2 - f
 /** One cell of the ruined floor, by its place on the map, so stones cross tile borders. */
 function floorCell(wx: number, wy: number): string {
   const f = flagAt(wx, wy, FLAGS);
-  const damp = driftAt(wx, wy, 52, 940);
-  if (inJoint(f)) return damp > 0.62 && cellHash(wx >> 2, wy >> 2, 942) < damp ? MOSS.deep : FLOOR.joint;
+  const damp = smoothNoise(wx, wy, 52, 940);
+  if (inJoint(f)) return damp > 0.68 && cellHash(wx >> 2, wy >> 2, 942) < damp ? MOSS.deep : FLOOR.joint;
   const rim = rimOf(f);
-  if (hash01(f.id, 935) < 0.03 && rim > driftAt(wx, wy, 5, 936) * 5 - 1) return earthCell(wx, wy);
-  if (damp > 0.66 && rim < 2 && cellHash(wx >> 1, wy >> 1, 941) < (damp - 0.55) * 2.2) return rim === 0 ? MOSS.body : MOSS.deep;
+  if (hash01(f.id, 935) < 0.03 && rim > smoothNoise(wx, wy, 5, 936) * 5 - 1) return earthCell(wx, wy);
+  if (damp > 0.73 && rim < 2 && cellHash(wx >> 1, wy >> 1, 941) < (damp - 0.61) * 2.2) return rim === 0 ? MOSS.body : MOSS.deep;
   return stoneCell(f, wx, wy);
 }
 
@@ -159,7 +159,7 @@ const overgrown = (t: TileId): boolean => t === TILE.MEADOW || t === TILE.TALL_G
 function mossCell(wx: number, wy: number): string {
   const f = flagAt(wx, wy, FLAGS);
   const rim = rimOf(f);
-  const eaten = 1 + Math.floor(driftAt(wx, wy, 7, 951) * 5);
+  const eaten = 1 + Math.floor(smoothNoise(wx, wy, 7, 951) * 5);
   if (rim >= eaten && hash01(f.id, 952) > 0.3) return rim === eaten && f.y < f.h / 2 ? FLOOR.lit : stoneCell(f, wx, wy);
   const v = cellHash(wx >> 1, wy, 953);
   return v < 0.08 ? MOSS.lit : v < 0.16 ? MOSS.deep : MOSS.body;
@@ -259,11 +259,11 @@ const paintWeedsFront: TilePainter = (grid, { seed }) => {
 /** What a cell of carpet is by its depth from the floor beside it: a cell of floor, hem, gold, a dark line, field. */
 function carpetCell(depth: number, wx: number, wy: number): string | null {
   if (depth <= 1) return null;
-  const wear = driftAt(wx, wy, 9, 985);
-  if (wear > 0.86 || (depth === 2 && cellHash(wx >> 1, wy >> 1, 986) < 0.3)) return null;
+  const wear = smoothNoise(wx, wy, 9, 985);
+  if (wear > 0.89 || (depth === 2 && cellHash(wx >> 1, wy >> 1, 986) < 0.3)) return null;
   if (depth === 2) return CLOTH.edge;
   if (depth === 3 || depth === 5) return depth === 5 ? CLOTH.edge : wear > 0.55 ? CLOTH.goldDim : CLOTH.gold;
-  if (wear > 0.8) return CLOTH.edge;
+  if (wear > 0.83) return CLOTH.edge;
   const v = cellHash(wx, wy >> 1, 987);
   return v < 0.08 ? CLOTH.thread : wear > 0.5 || v > 0.9 ? CLOTH.worn : CLOTH.field;
 }
@@ -324,7 +324,7 @@ function capCell(wx: number, wy: number): string {
   if (f.x === f.w - 1 || f.y === f.h - 1) return WALL.capJoint;
   if (f.y === 0 && hash01(f.id, 1003) < 0.6) return WALL.capLit;
   if (cellHash(wx >> 1, wy, 1004) < 0.025) return WALL.capPit;
-  if (driftAt(wx, wy, 18, 1005) > 0.72 && cellHash(wx >> 2, wy >> 1, 1006) < 0.6) return MOSS.lit;
+  if (smoothNoise(wx, wy, 18, 1005) > 0.75 && cellHash(wx >> 2, wy >> 1, 1006) < 0.6) return MOSS.lit;
   return WALL.caps[Math.floor(hash01(f.id, 1007) * WALL.caps.length)]!;
 }
 
@@ -920,10 +920,9 @@ const TILES: TilePainters = {
   [TILE.SAPLING]: paintRebuilt,
   [TILE.HUT]: paintChapel,
   [TILE.PATH]: paintRunner,
-  [TILE.MEADOW]: paintMeadow,
   [TILE.FLOWERS]: paintScatter,
-  [TILE.TALL_GRASS]: paintTallWeeds,
   [TILE.OAK]: paintWreck,
+  ...thrifty({ [TILE.MEADOW]: paintMeadow, [TILE.TALL_GRASS]: paintTallWeeds }),
 };
 
 const LIVE: AnimatedPalette = {
