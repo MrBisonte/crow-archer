@@ -22,6 +22,7 @@
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
+import { stamp, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const WIZARD_SPRITE = { w: 32, h: 44 } as const;
@@ -40,8 +41,6 @@ const INK = '#0A0A14';
 // One letter per tone, three or four tones a material, lit from the upper
 // left. `*` and `#` are the team trim and its shade, filled in per call from
 // the trim the caller hands over.
-
-type Palette = Readonly<Record<string, string>>;
 
 const SKIN = { S: '#F0C89A', s: '#D69E6E', k: '#A8704A', K: '#6E4430', e: '#1A1010' };
 const BOOTS = { B: '#6A4A30', b: '#4A321E', n: '#2E1E10', N: '#1A1008' };
@@ -65,32 +64,6 @@ const PALETTE: Palette = {
 /** The trim and a shade of it, so the band and the hem can turn a fold. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** A letter's colour, failing loudly on a letter the palette lacks: a typo in a stamp. */
-function ink(pal: Palette, ch: string): string {
-  const c = pal[ch];
-  if (!c) throw new Error(`wizard palette has no colour for '${ch}'`);
-  return c;
-}
-
-/**
- * Stamps letter rows into the grid. `.` is transparent.
- *
- * `shear` slides each row sideways by `shear(dy)` columns, so the beard can
- * swing from a fixed top without being drawn twice.
- */
-function stamp(
-  g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette,
-  shear: (dy: number) => number = () => 0,
-): void {
-  rows.forEach((row, dy) => {
-    const sx = Math.round(shear(dy));
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx + sx, y + dy, ink(pal, ch));
-    }
-  });
 }
 
 // ── Geometry ─────────────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@
 
 import type { GuardKind } from '../../sim/guards';
 import { shadeHex } from '../pixel-grid';
-import type { Palette } from './paint';
+import type { Palette } from '../paint-kit';
 
 /** The rank gold. Nothing else on a guard is painted in it. */
 export const RANK_GOLD = '#FFD23C';

@@ -1,45 +1,15 @@
 /**
- * The brushes the garrison's posed art is painted with: letter stamps, shaded
- * limbs and straight shafts, all in whole cells.
- *
- * The archer's module has its own private copies of the first two. These are
- * their equivalents for the soldiers and the commander, kept apart because
- * `src/render/heroes/archer.ts` is a shared file in this round; when the
- * merger folds them, this is the module both can import.
+ * The brushes the garrison's posed art is painted with: shaded limbs and
+ * straight shafts, all in whole cells. Letter stamps are `./paint-kit.ts`'s.
  */
 
 import { setPixel, type PixelGrid } from './pixel-grid';
-
-/** One letter per tone. `.` in a stamp is transparent. */
-export type Palette = Readonly<Record<string, string>>;
 
 /** A point in grid cells. */
 export interface Cell { readonly x: number; readonly y: number }
 
 /** A three-tone ramp for a limb or a shaft: the lit edge, the body, the shaded edge. */
 export interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/** The letters a stamp uses that its palette has no colour for. Empty is the pass. */
-export function unknownLetters(rows: readonly string[], pal: Palette): string[] {
-  const out = new Set<string>();
-  for (const row of rows) for (const ch of row) if (ch !== '.' && !pal[ch]) out.add(ch);
-  return [...out];
-}
-
-/**
- * Stamps letter rows into the grid with the top-left at (x, y).
- *
- * A letter the palette lacks paints nothing; `unknownLetters` is how a test
- * catches one, so a typo fails the suite rather than throwing in a frame.
- */
-export function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const c = pal[row[dx]!];
-      if (c) setPixel(g, x + dx, y + dy, c);
-    }
-  });
-}
 
 /** Cells along a straight line from `a` to `b`, inclusive, one per step of the long axis. */
 export function lineCells(a: Cell, b: Cell): Cell[] {

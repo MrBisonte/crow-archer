@@ -21,10 +21,10 @@ import {
 import { MIN_GAP } from './guards/figure';
 import { GUARD_INK } from './guards/foot';
 import { HOOF_ROW } from './guards/mounted';
-import { MISSING } from './guards/paint';
 import { HORSE, baseColours, paletteFor } from './guards/palettes';
 import { SOLDIER_PALETTES } from './soldier-grids';
 import { COMMANDER_COLOURS } from './commander-grids';
+import { MISSING } from './paint-kit';
 
 const KINDS: readonly GuardKind[] = GUARD_KINDS;
 const RANKS: readonly number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);

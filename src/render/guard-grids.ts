@@ -38,7 +38,7 @@ import { FOOT_ORIGIN_ROW, FOOT_SPRITE } from './guards/figure';
 import { buildFootGuard } from './guards/foot';
 import { MOUNTED_ORIGIN_ROW, MOUNTED_SPRITE, buildMountedGuard } from './guards/mounted';
 import { paletteFor } from './guards/palettes';
-import type { Palette } from './guards/paint';
+import type { Palette } from './paint-kit';
 
 export { GUARD_RHYTHM, QUIET, guardAttack, struckBeat, struckSecs, telegraphBeat } from './guards/rhythm';
 export { RANK_GOLD, CROSS_RED } from './guards/palettes';

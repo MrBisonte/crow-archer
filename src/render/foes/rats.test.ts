@@ -6,10 +6,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { RAT_ART, RAT_ORIGIN_ROW, RAT_SPRITE } from './rats';
-import { MISSING } from './skeleton-kit';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 import { makePixelGrid, type PixelGrid } from '../pixel-grid';
+import { MISSING } from '../paint-kit';
 
 // Counts grid allocations, so a test can tell whether a call builds a grid.
 vi.mock('../pixel-grid', async (original) => {

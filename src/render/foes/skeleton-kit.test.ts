@@ -6,8 +6,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  MISSING, REMAINS_FADE_SECS, REMAINS_SECS, SWING_SECS, blank, remainsAlpha, stamp, swingAttack, turnLeft,
+  REMAINS_FADE_SECS, REMAINS_SECS, SWING_SECS, blank, remainsAlpha, swingAttack, turnLeft,
 } from './skeleton-kit';
+import { MISSING, stamp } from '../paint-kit';
 import { ALIVE, Motion, RELEASE_POSE_SECS, UNHURT, poseKey, selectPose } from '../pose';
 
 /** The pose a foe that has been in reach for `secs` is drawn in. */

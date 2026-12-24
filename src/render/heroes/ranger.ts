@@ -26,6 +26,7 @@
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
+import { stamp, tone, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const RANGER_SPRITE = { w: 32, h: 44 } as const;
@@ -40,8 +41,6 @@ const GROUND = 42;
 //
 // One letter per tone, three or four tones a material, lit from the upper
 // left. `*` and `#` are the team trim and its shade, filled in per call.
-
-type Palette = Readonly<Record<string, string>>;
 
 const SKIN = { S: '#F2C8A0', s: '#D89C70', k: '#AA6C48', K: '#6A3A26', e: '#1C120C', w: '#F0E8D8' };
 const LEATHER = { L: '#A07040', l: '#7A5030', m: '#58361C', M: '#36200E' };
@@ -69,21 +68,6 @@ const PALETTE: Palette = {
 /** The trim and a shade of it, so the bandolier can turn a fold. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** A colour by letter. A letter missing from the palette is a drawing bug, caught by the tests. */
-function ink(pal: Palette, ch: string): string {
-  return pal[ch] ?? '#FF00FF';
-}
-
-/** Stamps letter rows into the grid. `.` is transparent. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx, y + dy, ink(pal, ch));
-    }
-  });
 }
 
 // ── Heads ────────────────────────────────────────────────────────────────────
@@ -327,14 +311,14 @@ const upper = (f: Figure): Cell => ({ x: f.lean, y: f.drop - f.breath });
 
 /** The coat sleeve's tones, which the live arm also wears. */
 function sleeveOf(pal: Palette): Ramp {
-  return { lit: ink(pal, 'C'), body: ink(pal, 'c'), dark: ink(pal, 'v') };
+  return { lit: tone(pal, 'C'), body: tone(pal, 'c'), dark: tone(pal, 'v') };
 }
 
 function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
   const u = upper(f);
-  const nearLeg: Ramp = { lit: ink(pal, 'P'), body: ink(pal, 'p'), dark: ink(pal, 'o') };
-  const farLeg: Ramp = { lit: ink(pal, 'p'), body: ink(pal, 'o'), dark: ink(pal, 'O') };
-  const farSleeve: Ramp = { lit: ink(pal, 'c'), body: ink(pal, 'v'), dark: ink(pal, 'V') };
+  const nearLeg: Ramp = { lit: tone(pal, 'P'), body: tone(pal, 'p'), dark: tone(pal, 'o') };
+  const farLeg: Ramp = { lit: tone(pal, 'p'), body: tone(pal, 'o'), dark: tone(pal, 'O') };
+  const farSleeve: Ramp = { lit: tone(pal, 'c'), body: tone(pal, 'v'), dark: tone(pal, 'V') };
 
   // ---- behind the body ----------------------------------------------------
   // The free arm, in the far value, so it never merges with the coat.
@@ -342,8 +326,8 @@ function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
   const el = { x: sh.x + f.elbow.x, y: sh.y + f.elbow.y };
   const hd = { x: sh.x + f.hand.x, y: sh.y + f.hand.y };
   limb(g, sh, el, hd, 3, farSleeve);
-  pixelRect(g, hd.x - 1, hd.y, 3, 2, ink(pal, 'k'));
-  setPixel(g, hd.x - 1, hd.y, ink(pal, 's'));
+  pixelRect(g, hd.x - 1, hd.y, 3, 2, tone(pal, 'k'));
+  setPixel(g, hd.x - 1, hd.y, tone(pal, 's'));
 
   paintLeg(g, f.back, farLeg, pal);
 
@@ -383,18 +367,18 @@ function paintLeg(g: PixelGrid, leg: Leg, ramp: Ramp, pal: Palette): void {
 function ridingBoot(g: PixelGrid, x: number, sole: number, pal: Palette): void {
   const shaft = 6;
   for (let y = sole - shaft; y < sole - 1; y++) {
-    pixelRect(g, x, y, 3, 1, ink(pal, 'b'));
-    setPixel(g, x, y, ink(pal, 'B'));
-    setPixel(g, x + 2, y, ink(pal, 'n'));
+    pixelRect(g, x, y, 3, 1, tone(pal, 'b'));
+    setPixel(g, x, y, tone(pal, 'B'));
+    setPixel(g, x + 2, y, tone(pal, 'n'));
   }
   // The cuff, a fold of lit tan leather.
-  pixelRect(g, x, sole - shaft, 3, 1, ink(pal, 'L'));
-  setPixel(g, x + 2, sole - shaft, ink(pal, 'l'));
-  pixelRect(g, x, sole - 1, 5, 1, ink(pal, 'b'));
-  setPixel(g, x, sole - 1, ink(pal, 'B'));
-  setPixel(g, x + 4, sole - 1, ink(pal, 'n'));
-  pixelRect(g, x, sole, 5, 1, ink(pal, 'N'));
-  setPixel(g, x, sole, ink(pal, 'm'));
+  pixelRect(g, x, sole - shaft, 3, 1, tone(pal, 'L'));
+  setPixel(g, x + 2, sole - shaft, tone(pal, 'l'));
+  pixelRect(g, x, sole - 1, 5, 1, tone(pal, 'b'));
+  setPixel(g, x, sole - 1, tone(pal, 'B'));
+  setPixel(g, x + 4, sole - 1, tone(pal, 'n'));
+  pixelRect(g, x, sole, 5, 1, tone(pal, 'N'));
+  setPixel(g, x, sole, tone(pal, 'm'));
 }
 
 /**
@@ -419,27 +403,27 @@ function paintCoat(g: PixelGrid, f: Figure, pal: Palette): void {
       back = Math.round(13 - 4 * t - f.sway * t) + Math.round(u.x * (1 - t));
       front = 18 + Math.round(u.x * (1 - t)) + Math.round(t);
     }
-    pixelRect(g, back, y, front - back + 1, 1, ink(pal, 'c'));
-    setPixel(g, back, y, ink(pal, 'C'));
-    if (y > top + 1 && y < waist) setPixel(g, back + 1, y, ink(pal, 'C'));
-    setPixel(g, front, y, ink(pal, 'v'));
+    pixelRect(g, back, y, front - back + 1, 1, tone(pal, 'c'));
+    setPixel(g, back, y, tone(pal, 'C'));
+    if (y > top + 1 && y < waist) setPixel(g, back + 1, y, tone(pal, 'C'));
+    setPixel(g, front, y, tone(pal, 'v'));
     if (y > waist) {
       // The vent between the two tails, carried by the sway so it travels with the cloth.
       const t = (y - waist) / (hem - waist);
-      if (t > 0.3) setPixel(g, Math.round(back + (front - back) * 0.45), y, ink(pal, 'V'));
-      setPixel(g, front - 1, y, ink(pal, 'v'));
+      if (t > 0.3) setPixel(g, Math.round(back + (front - back) * 0.45), y, tone(pal, 'V'));
+      setPixel(g, front - 1, y, tone(pal, 'v'));
     }
   }
   // The hem, its underside in shadow.
   const hemBack = Math.round(13 - 4 - f.sway);
-  pixelRect(g, hemBack, hem, 19 - hemBack + 1, 1, ink(pal, 'v'));
-  setPixel(g, hemBack, hem, ink(pal, 'c'));
+  pixelRect(g, hemBack, hem, 19 - hemBack + 1, 1, tone(pal, 'v'));
+  setPixel(g, hemBack, hem, tone(pal, 'c'));
   // The collar, standing at the back of the neck.
-  pixelRect(g, 13 + u.x, top - 1, 3, 2, ink(pal, 'v'));
-  setPixel(g, 13 + u.x, top - 1, ink(pal, 'c'));
+  pixelRect(g, 13 + u.x, top - 1, 3, 2, tone(pal, 'v'));
+  setPixel(g, 13 + u.x, top - 1, tone(pal, 'c'));
   // The pocket flap on the skirt.
-  pixelRect(g, 14 + u.x, waist + 3, 4, 1, ink(pal, 'v'));
-  setPixel(g, 17 + u.x, waist + 3, ink(pal, 'G'));
+  pixelRect(g, 14 + u.x, waist + 3, 4, 1, tone(pal, 'v'));
+  setPixel(g, 17 + u.x, waist + 3, tone(pal, 'G'));
 }
 
 /**
@@ -451,30 +435,30 @@ function paintCoatFront(g: PixelGrid, f: Figure, pal: Palette): void {
   const top = 15 + u.y, waist = 25 + u.y;
   // Waistcoat, a strip down the chest to just below the belt.
   for (let y = top + 1; y <= waist + 2; y++) {
-    pixelRect(g, 17 + u.x, y, 3, 1, ink(pal, 't'));
-    setPixel(g, 17 + u.x, y, ink(pal, 'T'));
-    setPixel(g, 19 + u.x, y, ink(pal, 'u'));
+    pixelRect(g, 17 + u.x, y, 3, 1, tone(pal, 't'));
+    setPixel(g, 17 + u.x, y, tone(pal, 'T'));
+    setPixel(g, 19 + u.x, y, tone(pal, 'u'));
   }
   // Brass buttons down the waistcoat.
-  for (const y of [top + 4, top + 7, waist]) setPixel(g, 19 + u.x, y, ink(pal, 'g'));
+  for (const y of [top + 4, top + 7, waist]) setPixel(g, 19 + u.x, y, tone(pal, 'g'));
   // The coat's front edge, darker, framing the waistcoat.
-  for (let y = top + 1; y <= waist + 2; y++) setPixel(g, 16 + u.x, y, ink(pal, 'v'));
+  for (let y = top + 1; y <= waist + 2; y++) setPixel(g, 16 + u.x, y, tone(pal, 'v'));
   // The cravat at the throat.
-  pixelRect(g, 18 + u.x, top - 1, 3, 3, ink(pal, 'i'));
-  setPixel(g, 20 + u.x, top + 1, ink(pal, 'I'));
-  setPixel(g, 18 + u.x, top + 1, ink(pal, 'x'));
+  pixelRect(g, 18 + u.x, top - 1, 3, 3, tone(pal, 'i'));
+  setPixel(g, 20 + u.x, top + 1, tone(pal, 'I'));
+  setPixel(g, 18 + u.x, top + 1, tone(pal, 'x'));
   // The belt over the waistcoat, with its buckle.
-  pixelRect(g, 16 + u.x, waist + 1, 4, 1, ink(pal, 'm'));
-  setPixel(g, 18 + u.x, waist + 1, ink(pal, 'g'));
+  pixelRect(g, 16 + u.x, waist + 1, 4, 1, tone(pal, 'm'));
+  setPixel(g, 18 + u.x, waist + 1, tone(pal, 'g'));
 }
 
 /** The queue: the hair tied at the nape, a black ribbon, a tail that bounces with the step. */
 function paintQueue(g: PixelGrid, at: Cell, lag: number, pal: Palette): void {
-  pixelRect(g, at.x - 1, at.y, 2, 2, ink(pal, 'J'));
+  pixelRect(g, at.x - 1, at.y, 2, 2, tone(pal, 'J'));
   const tail = 3 + Math.max(0, lag);
   for (let i = 0; i < tail; i++) {
-    setPixel(g, at.x - 1 - Math.floor(i / 2), at.y + 2 + i, ink(pal, 'r'));
-    setPixel(g, at.x - Math.floor(i / 2), at.y + 2 + i, ink(pal, 'd'));
+    setPixel(g, at.x - 1 - Math.floor(i / 2), at.y + 2 + i, tone(pal, 'r'));
+    setPixel(g, at.x - Math.floor(i / 2), at.y + 2 + i, tone(pal, 'd'));
   }
 }
 
@@ -486,12 +470,12 @@ function paintTrim(g: PixelGrid, f: Figure, pal: Palette): void {
   const u = upper(f);
   for (let i = 0; i <= 9; i++) {
     const x = 19 - Math.round(i * 0.7) + u.x, y = 16 + i + u.y;
-    setPixel(g, x, y, ink(pal, '*'));
-    setPixel(g, x + 1, y, ink(pal, '#'));
+    setPixel(g, x, y, tone(pal, '*'));
+    setPixel(g, x + 1, y, tone(pal, '#'));
     // A bolt in every third loop: a steel head standing proud of the strap.
     if (i % 3 === 1) {
-      setPixel(g, x - 1, y - 1, ink(pal, 'z'));
-      setPixel(g, x - 1, y, ink(pal, 'Z'));
+      setPixel(g, x - 1, y - 1, tone(pal, 'z'));
+      setPixel(g, x - 1, y, tone(pal, 'Z'));
     }
   }
 }
@@ -506,18 +490,18 @@ function paintTrim(g: PixelGrid, f: Figure, pal: Palette): void {
 function paintLying(g: PixelGrid, pal: Palette, settled: 'falling' | 'settled'): void {
   const lift = settled === 'settled' ? 0 : 1;
   const floor = GROUND - lift;
-  const nearLeg: Ramp = { lit: ink(pal, 'P'), body: ink(pal, 'p'), dark: ink(pal, 'o') };
-  const farLeg: Ramp = { lit: ink(pal, 'p'), body: ink(pal, 'o'), dark: ink(pal, 'O') };
+  const nearLeg: Ramp = { lit: tone(pal, 'P'), body: tone(pal, 'p'), dark: tone(pal, 'o') };
+  const farLeg: Ramp = { lit: tone(pal, 'p'), body: tone(pal, 'o'), dark: tone(pal, 'O') };
 
   // The coat tails, spread on the ground under him.
-  pixelRect(g, 14, floor - 1, 12, 2, ink(pal, 'c'));
-  pixelRect(g, 14, floor, 12, 1, ink(pal, 'v'));
+  pixelRect(g, 14, floor - 1, 12, 2, tone(pal, 'c'));
+  pixelRect(g, 14, floor, 12, 1, tone(pal, 'v'));
 
   // The far leg out straight along the ground, the near one bent at the knee.
   limb(g, { x: 22, y: floor - 3 }, { x: 25, y: floor - 3 }, { x: 27, y: floor - 3 }, SHIN_W, farLeg);
-  pixelRect(g, 27, floor - 5, 3, 5, ink(pal, 'b'));
-  pixelRect(g, 29, floor - 5, 1, 5, ink(pal, 'N'));
-  setPixel(g, 27, floor - 5, ink(pal, 'B'));
+  pixelRect(g, 27, floor - 5, 3, 5, tone(pal, 'b'));
+  pixelRect(g, 29, floor - 5, 1, 5, tone(pal, 'N'));
+  setPixel(g, 27, floor - 5, tone(pal, 'B'));
   const knee = settled === 'settled' ? { x: 25, y: floor - 8 } : { x: 26, y: floor - 10 };
   limb(g, { x: 21, y: floor - 4 }, knee, { x: 26, y: floor - 3 }, SHIN_W, nearLeg);
   ridingBoot(g, 25, floor, pal);
@@ -546,7 +530,7 @@ function paintLying(g: PixelGrid, pal: Palette, settled: 'falling' | 'settled'):
   const hand = settled === 'settled' ? { x: 19, y: floor - 4 } : { x: 16, y: floor - 16 };
   const elbow = settled === 'settled' ? { x: 17, y: floor - 8 } : { x: 15, y: floor - 12 };
   limb(g, shoulder, elbow, hand, 3, sleeve);
-  pixelRect(g, hand.x - 1, hand.y - 1, 3, 3, ink(pal, 's'));
+  pixelRect(g, hand.x - 1, hand.y - 1, 3, 3, tone(pal, 's'));
   if (settled === 'settled') paintDroppedCrossbow(g, floor, pal);
 
   // The hat: tumbling clear of him as he lands, then come to rest over his face.
@@ -558,12 +542,12 @@ function paintLying(g: PixelGrid, pal: Palette, settled: 'falling' | 'settled'):
 /** The crossbow, dropped on the ground beside him once he has stopped moving. */
 function paintDroppedCrossbow(g: PixelGrid, floor: number, pal: Palette): void {
   // The stock along the ground, the prod standing up off it at the front.
-  pixelRect(g, 18, floor - 1, 12, 2, ink(pal, 'l'));
-  pixelRect(g, 18, floor - 1, 12, 1, ink(pal, 'L'));
-  setPixel(g, 18, floor, ink(pal, 'm'));
-  pixelRect(g, 27, floor - 6, 2, 6, ink(pal, 'M'));
-  setPixel(g, 27, floor - 6, ink(pal, 'Z'));
-  pixelRect(g, 22, floor - 2, 6, 1, ink(pal, 'a'));
+  pixelRect(g, 18, floor - 1, 12, 2, tone(pal, 'l'));
+  pixelRect(g, 18, floor - 1, 12, 1, tone(pal, 'L'));
+  setPixel(g, 18, floor, tone(pal, 'm'));
+  pixelRect(g, 27, floor - 6, 2, 6, tone(pal, 'M'));
+  setPixel(g, 27, floor - 6, tone(pal, 'Z'));
+  pixelRect(g, 22, floor - 2, 6, 1, tone(pal, 'a'));
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
@@ -657,9 +641,9 @@ function rangerRig(pose: Pose): RangerRig {
   const pal = PALETTE;
   const base = {
     sleeve: sleeveOf(pal),
-    cuff: ink(pal, 'i'),
-    skin: ink(pal, 's'),
-    skinDark: ink(pal, 'k'),
+    cuff: tone(pal, 'i'),
+    skin: tone(pal, 's'),
+    skinDark: tone(pal, 'k'),
     hold: holdOf(pose),
   };
   const body = bodyOf(pose);

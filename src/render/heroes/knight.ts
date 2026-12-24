@@ -32,6 +32,7 @@
 
 import { makePixelGrid, mixHex, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
+import { stamp, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
@@ -51,8 +52,6 @@ export type KnightKind = (typeof KNIGHT_KINDS)[number];
 // Metal is five letters, darkest first: `B b a A W` for the near side. The
 // shading below picks among them by surface normal. `*`, `#` and `+` are the
 // team trim, its shade and its light, filled in per call.
-
-type Palette = Readonly<Record<string, string>>;
 
 /** Metal ramps, darkest to the spec. */
 const STEEL: Record<KnightKind, readonly string[]> = {
@@ -188,19 +187,6 @@ function ellipseSpans(cx: number, cy: number, rx: number, ry: number): Span[] {
     out.push({ y, l: Math.round(cx - half), r: Math.round(cx + half) - 1 });
   }
   return out;
-}
-
-/** Stamps letter rows into the grid. `.` is transparent; any other letter must be in the palette. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch === '.') continue;
-      const c = pal[ch];
-      if (!c) throw new Error(`knight palette has no colour for '${ch}'`);
-      setPixel(g, x + dx, y + dy, c);
-    }
-  });
 }
 
 /** A rectangle of one colour. */

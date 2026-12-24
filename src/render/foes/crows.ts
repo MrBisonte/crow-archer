@@ -20,6 +20,7 @@
  */
 
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
+import { stamp } from '../paint-kit';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
   WALK_FRAMES,
@@ -672,26 +673,17 @@ function crowWingOf(p: Pose): readonly [WingPosition, Stamped] {
  * shoulder.
  */
 function paintCrowWing(g: PixelGrid, b: Build, f: Frame, [at, way]: readonly [WingPosition, Stamped], side: 'near' | 'far', ink: Ink): void {
-  const stamp = CROW_WINGS[at];
+  const wing = CROW_WINGS[at];
   const flip = way === 'inverted';
-  const rows = flip ? [...stamp.rows].reverse() : stamp.rows;
-  const sy = flip ? stamp.rows.length - 1 - stamp.shoulder.y : stamp.shoulder.y;
+  const rows = flip ? [...wing.rows].reverse() : wing.rows;
+  const sy = flip ? wing.rows.length - 1 - wing.shoulder.y : wing.shoulder.y;
   const root = place(f, side === 'near' ? b.shoulder : { x: b.shoulder.x + b.farOffset.x, y: b.shoulder.y + b.farOffset.y });
   const r = side === 'near' ? ink.wing.coverts : darker(ink.wing.coverts);
   const lit = side === 'near' ? ink.wing.primary.lit : r.lit;
   const colour: Record<string, string> = {
     L: r.hi, l: r.lit, c: r.mid, C: r.shade, f: lit, F: r.shade, D: r.deep,
   };
-  const x0 = Math.round(root.x) - stamp.shoulder.x, y0 = Math.round(root.y) - sy;
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch === '.') continue;
-      const c = colour[ch];
-      if (c === undefined) throw new Error(`crow wing has no colour for '${ch}'`);
-      setPixel(g, x0 + dx, y0 + dy, c);
-    }
-  });
+  stamp(g, rows, Math.round(root.x) - wing.shoulder.x, Math.round(root.y) - sy, colour);
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────

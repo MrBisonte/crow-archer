@@ -22,6 +22,7 @@
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
+import { stamp, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const ARCHER_SPRITE = { w: 32, h: 44 } as const;
@@ -37,8 +38,6 @@ const GROUND = 42;
 // One letter per tone, four tones a material, lit from the upper left the way
 // the forest tiles are. `*` and `#` are the team trim and its shade; they are
 // filled in per call from the trim the caller hands over.
-
-type Palette = Readonly<Record<string, string>>;
 
 const SKIN = { S: '#F0C89A', s: '#D69E6E', k: '#A8704A', K: '#6E4430', e: '#20140E', w: '#EEE6D4' };
 const ARROWS = { a: '#D8BC88', A: '#9A7A4A', F: '#D23A2A', f: '#8E1E16', E: '#EDE2C2', z: '#B8C2CE' };
@@ -61,19 +60,6 @@ const PALETTE: Palette = {
 /** The trim and a shade of it, so a strap or a feather can turn a fold. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** Stamps letter rows into the grid. `.` is transparent; any other letter must be in the palette. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch === '.') continue;
-      const c = pal[ch];
-      if (!c) throw new Error(`archer palette has no colour for '${ch}'`);
-      setPixel(g, x + dx, y + dy, c);
-    }
-  });
 }
 
 // ── Head ─────────────────────────────────────────────────────────────────────

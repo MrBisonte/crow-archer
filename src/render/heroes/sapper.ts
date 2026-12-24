@@ -24,6 +24,7 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
+import { stamp, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
@@ -34,16 +35,11 @@ export const SAPPER_ORIGIN_ROW = 34;
 /** The row the soles stand on. */
 const GROUND = 42;
 
-/** The colour a palette letter with no entry paints, so a test can find it by name. */
-export const MISSING_LETTER = '#FF00FF';
-
 // ── The palette ─────────────────────────────────────────────────────────────
 //
 // One letter per tone, four tones a material, lit from the upper left the way
 // the forest tiles are. `*` and `#` are the team trim and its shade, filled in
 // per call from the trim the caller hands over.
-
-type Palette = Readonly<Record<string, string>>;
 
 const IRON = { I: '#9A9EA6', i: '#5C6068', n: '#2E3036' };
 const BRASS = { G: '#F2D27A', g: '#C29A3E', q: '#7A5A1E' };
@@ -71,19 +67,6 @@ const PALETTE: Palette = {
 /** The trim and a shade of it, so a strap or a tail can turn a fold. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** A palette's colour for a letter, or the loud `MISSING_LETTER` the tests look for. */
-const tone = (pal: Palette, ch: string): string => pal[ch] ?? MISSING_LETTER;
-
-/** Stamps letter rows into the grid. `.` is transparent. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx, y + dy, tone(pal, ch));
-    }
-  });
 }
 
 // ── The head ─────────────────────────────────────────────────────────────────

@@ -13,11 +13,11 @@ import { ALL_POSES, poseKey } from './pose';
 import { CROSS_RED, guardGrid } from './guard-grids';
 import { paintArrow, paintChestCross, paintQuiver, paintRoundShield } from './guards/kits';
 import { paintLance, paintSaddleCloth } from './guards/mounted';
-import { stamp } from './guards/paint';
 import { CROSS_SHADE, paletteFor } from './guards/palettes';
 import { HABIT, HOOD, IRON_CAP, JACK } from './guards/parts';
 import { SOLDIER_ART, soldierPalette } from './soldier-grids';
 import { COMMANDER_ART, COMMANDER_COLOURS } from './commander-grids';
+import { stamp } from './paint-kit';
 
 /** The guards' bowstring colour, painted on nothing else. */
 const GUARD_STRING = '#E2D8BC';

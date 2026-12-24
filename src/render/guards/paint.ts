@@ -1,20 +1,15 @@
 /**
- * The drawing primitives the guards are built from: letter stamps, shaded
- * limbs and rods, and a quarter turn for a body that has fallen.
+ * The drawing primitives the guards are built from: shaded limbs and rods,
+ * and a quarter turn for a body that has fallen. Letter stamps are
+ * `../paint-kit.ts`'s.
  *
  * Everything is in grid cells, lit from the upper left. A palette is a map
  * from one letter to one `#rrggbb` colour; a part is drawn once in letters and
  * coloured per kind.
- *
- * The archer's module has its own private `stamp` and `limb`. These are a
- * second copy, kept local because `heroes/archer.ts` is not this module's to
- * change; a shared home for both is the obvious extraction.
  */
 
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
-
-/** One letter per tone. `.` is transparent in a stamp. */
-export type Palette = Readonly<Record<string, string>>;
+import { tone, type Palette } from '../paint-kit';
 
 /** A point in grid cells. */
 export interface Cell { readonly x: number; readonly y: number }
@@ -22,30 +17,10 @@ export interface Cell { readonly x: number; readonly y: number }
 /** A three-tone ramp for a limb or a rod: the lit edge, the body, the shaded edge. */
 export interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
 
-/**
- * What a stamp paints for a letter its palette lacks. Loud on purpose, and
- * never a colour any palette uses: the test suite fails any grid holding it.
- */
-export const MISSING = '#FF00FF';
-
-/** Stamps letter rows into the grid with its top-left at (x, y). */
-export function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx];
-      if (ch === undefined || ch === '.') continue;
-      setPixel(g, x + dx, y + dy, pal[ch] ?? MISSING);
-    }
-  });
-}
-
 /** The ramp of three palette letters. */
 export function ramp(pal: Palette, lit: string, body: string, dark: string): Ramp {
-  return { lit: pal[lit] ?? MISSING, body: pal[body] ?? MISSING, dark: pal[dark] ?? MISSING };
+  return { lit: tone(pal, lit), body: tone(pal, body), dark: tone(pal, dark) };
 }
-
-/** A palette letter's colour. */
-export const tone = (pal: Palette, ch: string): string => pal[ch] ?? MISSING;
 
 /**
  * A segment `w` cells thick, lit down its left edge and shaded down its right.

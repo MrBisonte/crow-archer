@@ -1,6 +1,6 @@
 /**
- * What the skeleton and the rat share: the palette letters, the two painting
- * primitives, the grid cache, the canvas blit, and the pose a contact
+ * What the skeleton and the rat share: the painting primitives the other
+ * characters lack (`../paint-kit.ts` has the rest), the grid cache, the canvas blit, and the pose a contact
  * attacker is in.
  *
  * The rat is a skeleton in the simulation (`spawnSkeleton('rat')`): it walks
@@ -14,30 +14,8 @@ import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
 import type { Tint } from '../heroes/hero-art';
 
-/** One letter per tone. `.` in a stamp is transparent. */
-export type Palette = Readonly<Record<string, string>>;
-
-/**
- * The colour a stamp letter with no palette entry is painted in.
- *
- * Loud on purpose: a typo in a stamp shows as a magenta cell on the sheet,
- * and the tests fail on any grid that contains it, so nothing throws at draw
- * time and nothing goes missing silently.
- */
-export const MISSING = '#FF00FF';
-
 /** A point in grid cells. */
 export interface Cell { readonly x: number; readonly y: number }
-
-/** Stamps letter rows into the grid with the top-left at (x, y). */
-export function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx, y + dy, pal[ch] ?? MISSING);
-    }
-  });
-}
 
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
 export function turnLeft(rows: readonly string[]): string[] {
