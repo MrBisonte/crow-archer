@@ -8,18 +8,17 @@
  * Nothing throws.
  */
 
-import { Team } from '../sim/team';
 import {
   CHARACTERS,
   DEFAULT_WIN_CONDITION,
   MAX_PLAYERS,
+  teamFor,
   type CharacterKind,
   type ErrorCode,
   type GameMode,
   type MapKind,
   type PlayerId,
   type PlayerSlot,
-  type PlayerTeam,
   type RoomCode,
   type RoomView,
   type WinCondition,
@@ -97,16 +96,6 @@ interface Room {
 const err = <T>(error: ErrorCode): RoomResult<T> => ({ ok: false, error });
 
 const okay = <T>(value: T): RoomResult<T> => ({ ok: true, value });
-
-/**
- * Co-op puts everyone on one team, which turns off damage between players
- * through the existing canDamage rule. Deathmatch alternates slots, so the
- * fixed four seats fall out as 2v2.
- */
-function teamFor(slot: PlayerId, mode: GameMode): PlayerTeam {
-  if (mode === 'coop') return Team.A;
-  return slot % 2 === 0 ? Team.A : Team.B;
-}
 
 /** The heroes a seat's teammates hold. The seat's own pick is not counted. */
 function teammatePicks(room: Room, slot: PlayerId): Set<CharacterKind> {

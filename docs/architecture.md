@@ -229,7 +229,7 @@ sequenceDiagram
     participant Server
     participant Match as MatchView (client)
 
-    Host->>Lobby: press map key (table-driven, mirrors CHARACTER_KEYS)
+    Host->>Lobby: change the MAP row (arrows or a click)
     Lobby->>Server: SET_MAP
     Server->>Server: host-only Room.setMap(mapKind)
     Server-->>Lobby: ROOM_STATE (mapKind)
@@ -324,8 +324,9 @@ class BastionTerrain // fixed layout, seeded scatter, reserved skeleton
 // src/render/tiles.ts
 const TILE_THEMES: Record<MapKind, TileTheme>   // tiles, tops, live
 
-// src/ui/lobby-controller.ts
-const MAP_KEYS: Record<MapKind, string>
+// src/ui/lobby-menu.ts
+lobbyRows(state): MenuRow[]               // what is on offer, and to whom
+changeRow(state, id, step): LobbyAction   // steps through MAP_KINDS
 
 // src/sim/pickups.ts
 type PickupKind = 'shield' | 'fire'

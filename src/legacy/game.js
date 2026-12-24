@@ -159,6 +159,7 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
+import { HERO_HOOK } from '../ui/hero-hooks';
 import { invitedRoom, joinsUnasked } from '../net/invite-link';
 
 // Standalone synth reading ZzFX-style parameter arrays.
@@ -1739,7 +1740,7 @@ const CHAR_PANELS = [
       aim: v.aim, draw: v.act ? v.act.draw : 0, recoil: v.act ? v.act.recoil : 0,
       trim: SP_TRIM.archer, wash: (colour) => colour, rig: ARCHER_ART.rig(v.pose),
     }),
-    hook: 'Longbow and quiver', range: 5, damage: 3,
+    hook: HERO_HOOK.archer, range: 5, damage: 3,
     skills: { main: 'Longbow, three arrows in flight',
               secondary: 'Dynamite, thrown further the longer held',
               shift: 'Draw a power shot that pierces',
@@ -1755,7 +1756,7 @@ const CHAR_PANELS = [
     paintWeapon: (c, v) => paintWizardStaff(c, {
       aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour, rig: WIZARD_ART.rig(v.pose),
     }),
-    hook: 'Homing glass cannon', range: 4, damage: 5,
+    hook: HERO_HOOK.wizard, range: 4, damage: 5,
     skills: { main: 'Homing bolts that seek the nearest target',
               secondary: 'Lightning storm across a wide area',
               shift: 'Blink, tap again to chain a second hop',
@@ -1774,7 +1775,7 @@ const CHAR_PANELS = [
       weapon: { kind: 'spear', reach: KNIGHT_PREVIEW_REACH, tip: 'steel' },
       rig: KNIGHT_ARTS.normal.rig(v.pose), wash: (colour) => colour,
     }),
-    hook: 'Armoured brawler', range: 1, damage: 3,
+    hook: HERO_HOOK.knight, range: 1, damage: 3,
     skills: { main: 'Long spear at melee reach, hits twice',
               secondary: 'Whirlwind that breaks the tiles around you',
               shift: 'Charge a dash, tap again to chain it',
@@ -1791,7 +1792,7 @@ const CHAR_PANELS = [
       aim: v.aim, load: v.act && v.act.recoil > 0 ? 'spent' : 'loaded',
       trim: SP_TRIM.ranger, wash: (colour) => colour, rig: RANGER_ART.rig(v.pose),
     }),
-    hook: 'Fast skirmisher', range: 3, damage: 2,
+    hook: HERO_HOOK.ranger, range: 3, damage: 2,
     skills: { main: 'Crossbow burst of three weaker bolts',
               secondary: 'Satchel charge: throw, then click to arm',
               shift: 'Throw a net that holds what it catches',
@@ -1807,7 +1808,7 @@ const CHAR_PANELS = [
     paintWeapon: (c, v) => paintSapperCharge(c, {
       aim: v.aim, fuse: 'lit', t: v.t, wash: (colour) => colour, rig: SAPPER_ART.rig(v.pose),
     }),
-    hook: 'Bombs and pitchfork', range: 2, damage: 3,
+    hook: HERO_HOOK.sapper, range: 2, damage: 3,
     skills: { main: 'Ten bombs, pitchfork when the pouch empties',
               secondary: 'Five-bomb barrage in a wide fan',
               shift: 'Piercing triple shot, sets off your bombs',
@@ -2797,6 +2798,7 @@ const inGame = () => appState === 'playing' || appState === 'boss_fight';
 let cursorStyle = 'crosshair';
 /** Whether the pointer is over something a click would act on. */
 function _overClickable() {
+  if (appState === 'multiplayer') return multiplayerSession?.clickable(mouse.x, mouse.y) ?? false;
   // The talent tree is a list rather than a panel row, so it answers through
   // its own hit test. Same rule either way: the rects the draw used.
   if (appState === 'talents') {
@@ -4380,7 +4382,7 @@ function installInput() {
     if (!keys[e.key] && e.key === CONFIG.keys.snipe) pressShift();
     if (!keys[e.key] && isKeyFor(e.key, CONFIG.keys.net)) startRangerNet();
     if (!keys[e.key] && e.key === CONFIG.keys.unstick) forceUnstick();
-    if (!keys[e.key] && isKeyFor(e.key, 'l')) multiplayerSession?.shareRoom();
+    if (!e.repeat && multiplayerSession?.press(e.key) === 'leave') transitionTo('menu');
     // The name bookkeeping — including the held key that starts repeating
     // under a new name once shift comes down mid-hold — lives in
     // src/sim/input.ts, where its awkward cases are unit-tested without a
@@ -4402,6 +4404,7 @@ function installInput() {
   canvas.addEventListener('click', e => {
     initAudio();
     if (appState === 'charselect') { _clickCharSelect(e); return; }
+    if (appState === 'multiplayer') { _clickMultiplayer(e); return; }
     if (appState === 'chooser') { _clickChooser(e); return; }
     if (appState === 'talents') { _clickTalentTree(e); return; }
     if (appState !== 'controls') return;
@@ -16889,16 +16892,13 @@ function closeMultiplayer() {
   multiplayerSession = null;
 }
 
-/**
- * Escape leaves the screen. Every other key belongs to the lobby, which reads
- * them in its own frame call so a held key is not read as a repeated press.
- */
+function _clickMultiplayer(e) {
+  const at = _canvasPoint(e);
+  if (at) multiplayerSession?.click(at.x, at.y);
+}
+
+/** Keys and clicks reach the lobby from their own events; see installInput. */
 function handleMultiplayerInput() {
-  if (keys['Escape']) {
-    keys['Escape'] = false;
-    transitionTo('menu');
-    return;
-  }
   // A started match is the server's decision, not a keystroke, so it is checked
   // here rather than waiting for input
   const started = multiplayerSession?.matchStart();

@@ -1,16 +1,13 @@
 /**
  * Drives the lobby UI. Thin glue between Transport, state machine, input, and
- * rendering. No business logic lives here — all of that is in lobby-state.ts
- * (pure) and the Transport.
+ * drawing. What a row does lives in lobby-menu.ts, what a message does in
+ * lobby-state.ts, and how it looks in lobby-screen.ts.
  */
 
-import { Team } from '../sim/team';
 import type {
-  CharacterKind,
   GameMode,
   MapKind,
   MatchResult,
-  PlayerSlot,
   PlayerStart,
   RoomCode,
   ServerMessage,
@@ -19,74 +16,39 @@ import type {
 } from '../net/protocol';
 import type { Transport } from '../net/transport';
 import {
-  initialLobbyState,
-  transitionLobby,
-  type LobbyState,
-} from './lobby-state';
+  START_ROWS,
+  changeRow,
+  describeResult,
+  focusedRow,
+  lobbyRows,
+  moveFocus,
+  statusLine,
+  type MenuRow,
+  type RowId,
+  type Step,
+} from './lobby-menu';
+import {
+  paintCode,
+  paintCodeBoxes,
+  paintFrame,
+  paintNotice,
+  paintRows,
+  paintSeats,
+  placeRows,
+  rowAt,
+  stepAt,
+  type Screen,
+} from './lobby-screen';
+import { initialLobbyState, transitionLobby, type LobbyAction, type LobbyState } from './lobby-state';
+
+/** Letters in a room code. The last one typed sends it. */
+const CODE_LENGTH = 4;
 
 /**
- * One key per character. `Record<CharacterKind, string>` rather than the
- * reverse, so widening `CharacterKind` fails to compile until the new hero
- * has a letter: the old shape, keyed by letter, let a forgotten binding
- * compile clean and leave a character nobody could ever pick.
- *
- * `r` is not free: the lobby screen already reads it as ready-toggle, and
- * that check runs before this table is ever consulted, so a ranger bound to
- * `r` would silently never be reachable. `x`, for x-bow, is not claimed by
- * ready, leave, a mode letter, or a win-condition letter below.
+ * How long the lobby is deaf after a match, in milliseconds. A match ends with
+ * fingers still on fire, and that release would land on a row and change it.
  */
-const CHARACTER_KEYS: Record<CharacterKind, string> = {
-  archer: 'a',
-  wizard: 'w',
-  knight: 'k',
-  ranger: 'x',
-  // 's' rather than an initial for the same reason as the others: it was free.
-  sapper: 's',
-};
-
-/** The reverse lookup the picker actually reads a keypress against. */
-const KEY_TO_CHARACTER = new Map<string, CharacterKind>(
-  (Object.entries(CHARACTER_KEYS) as [CharacterKind, string][]).map(([kind, key]) => [key, kind]),
-);
-
-/**
- * The on-screen legend, built from `CHARACTER_KEYS` rather than written out a
- * second time. A hand-written copy here is exactly how a ranger who compiles
- * fine and answers to `x` still never gets seen: the key worked, nothing on
- * screen said so.
- */
-const CHARACTER_LEGEND = (Object.entries(CHARACTER_KEYS) as [CharacterKind, string][])
-  .map(([kind, key]) => `[${key.toUpperCase()}] ${kind.toUpperCase()}`)
-  .join('  ');
-
-/**
- * One key per map, host only.
- *
- * No map gets its own first letter: C is coop, F is frags, M is the
- * multiplayer screen itself, and the cavern wants that same taken C. So these
- * are mnemonic rather than initial — B is the cavern for being below — and
- * they live in a table for the same reason the character keys do. A fourth map
- * added as a fourth `if` is a fourth place to forget.
- */
-const MAP_KEYS: Record<MapKind, string> = {
-  forest: 'g',
-  castle: 'v',
-  maze: 'z',
-  cavern: 'b',
-  // 'b' is the cavern's and 's' is a movement key, so the bastion answers to
-  // the last consonant nothing else wanted.
-  bastion: 'n',
-};
-
-/** The reverse lookup the picker actually reads a keypress against. */
-const KEY_TO_MAP = new Map<string, MapKind>(
-  (Object.entries(MAP_KEYS) as [MapKind, string][]).map(([kind, key]) => [key, kind]),
-);
-
-/** Host-only hint next to the MAP line, built from the table, never typed twice. */
-const MAP_LEGEND = Object.values(MAP_KEYS)
-  .map((key) => key.toUpperCase())
-  .join('/');
+const SETTLE_MS = 700;
 
 /** What MATCH_START hands off to the harness. One home, so a new field is one edit, not two. */
 export interface MatchStartInfo {
@@ -98,30 +60,39 @@ export interface MatchStartInfo {
 }
 
 export class LobbyController {
-  #transport: Transport;
-  #state: LobbyState;
-  #ctx: CanvasRenderingContext2D;
-  #canvasW: number;
-  #canvasH: number;
-  #codeBuffer: string = '';  // for host_join screen text input
+  readonly #transport: Transport;
+  readonly #screen: Screen;
+  readonly #now: () => number;
   readonly #copyInvite: (code: RoomCode) => Promise<string>;
+  #state: LobbyState = initialLobbyState();
+  /** Letters typed so far on the join screen. */
+  #typed = '';
+  /** The row the arrows are on. Resolved against the rows on screen when read. */
+  #focus: RowId = 'hero';
+  /** Where the pointer last was, so a still one does not fight the arrows. */
+  #pointer = { x: -1, y: -1 };
   /** The last copy, with its room: another room's lobby has copied nothing yet. */
   #invite: { code: RoomCode; notice: string } | null = null;
+  #matchStart: MatchStartInfo | null = null;
+  #lastResult: MatchResult | null = null;
+  /** When the lobby listens again after a match. */
+  #deafUntil = 0;
+  readonly #snapshots: Snapshot[] = [];
 
   constructor(options: {
     transport: Transport;
     canvas: HTMLCanvasElement;
     /** Puts a link to the room on the clipboard, and answers what to tell the player. */
     copyInvite: (code: RoomCode) => Promise<string>;
+    /** Milliseconds, for the heroes to breathe by. */
+    now: () => number;
   }) {
-    this.#transport = options.transport;
-    this.#copyInvite = options.copyInvite;
-    this.#state = initialLobbyState();
     const ctx = options.canvas.getContext('2d');
     if (!ctx) throw new Error('Failed to get 2D context');
-    this.#ctx = ctx;
-    this.#canvasW = options.canvas.width;
-    this.#canvasH = options.canvas.height;
+    this.#screen = { ctx, w: options.canvas.width, h: options.canvas.height };
+    this.#transport = options.transport;
+    this.#copyInvite = options.copyInvite;
+    this.#now = options.now;
   }
 
   /** Polls the socket and draws. The lobby's own frame, when it owns the screen. */
@@ -140,22 +111,9 @@ export class LobbyController {
     let msg: ServerMessage | undefined;
     while ((msg = this.#transport.recv())) {
       if (msg.type === 'ROOM_STATE') {
-        const { state: next } = transitionLobby(this.#state, {
-          type: 'RECV_ROOM_STATE',
-          view: msg,
-        });
-        this.#state = next;
+        this.#dispatch({ type: 'RECV_ROOM_STATE', view: msg });
       } else if (msg.type === 'ERROR') {
-        const { state: next } = transitionLobby(this.#state, {
-          type: 'RECV_ERROR',
-          code: msg.code,
-          message: msg.message,
-        });
-        this.#state = next;
-        // Clear code on error so the user can try again
-        if (this.#state.screen === 'host_join') {
-          this.#codeBuffer = '';
-        }
+        this.#dispatch({ type: 'RECV_ERROR', code: msg.code, message: msg.message });
       } else if (msg.type === 'MATCH_START') {
         this.#matchStart = {
           seed: msg.seed,
@@ -170,6 +128,7 @@ export class LobbyController {
         // just finished and the session would open it again immediately.
         this.#matchStart = null;
         this.#lastResult = msg.result;
+        this.#deafUntil = this.#now() + SETTLE_MS;
       } else if (msg.type === 'SNAPSHOT') {
         // Held for the session to drain: the match view owns drawing them, and
         // the first snapshots can arrive before it has been built.
@@ -180,131 +139,55 @@ export class LobbyController {
 
   /** Asks the server for a seat in this room, from a typed code or from a link. */
   joinRoom(code: RoomCode): void {
-    const { state: next, send } = transitionLobby(this.#state, { type: 'ENTER_CODE', code });
-    this.#setState(next, send);
+    this.#dispatch({ type: 'ENTER_CODE', code });
   }
 
   /**
-   * Copies a link to the room, and does nothing outside a lobby. Not a key in
-   * handleKey, which runs a frame after the press: Safari only allows a copy
-   * that starts inside the key event itself.
-   */
-  shareRoom(): void {
-    const code = this.#state.roomCode;
-    if (this.#state.screen !== 'lobby' || !code) return;
-    void this.#copyInvite(code).then((notice) => { this.#invite = { code, notice }; });
-  }
-
-  /**
-   * Handle a key press. Returns true if handled by the lobby, false if it
-   * should propagate to the game.
+   * One key, straight from its event. False when the lobby has no use for it,
+   * which on Escape means there is no screen left to go back to.
    */
   handleKey(key: string): boolean {
-    if (this.#state.screen === 'multiplayer') {
-      if (key.toUpperCase() === 'H') {
-        const { state: next, send } = transitionLobby(this.#state, { type: 'CLICK_HOST' });
-        this.#setState(next, send);
-        return true;
-      }
-      if (key.toUpperCase() === 'J') {
-        const { state: next, send } = transitionLobby(this.#state, { type: 'CLICK_JOIN' });
-        this.#setState(next, send);
-        return true;
-      }
+    if (key === 'Escape') return this.#back();
+    if (this.#now() < this.#deafUntil) return false;
+    if (this.#state.screen === 'host_join') return this.#type(key);
+    const rows = this.#rows();
+    const focus = focusedRow(rows, this.#focus);
+    switch (key) {
+      case 'ArrowUp': this.#focus = moveFocus(rows, focus, -1); return true;
+      case 'ArrowDown': this.#focus = moveFocus(rows, focus, 1); return true;
+      case 'ArrowLeft': this.#change(focus, -1); return true;
+      case 'ArrowRight': this.#change(focus, 1); return true;
+      case 'Enter': this.#press(focus); return true;
     }
+    if (this.#state.screen !== 'multiplayer') return false;
+    const letter = key.toLowerCase();
+    if (letter === 'h') this.#press('host');
+    else if (letter === 'j') this.#press('join');
+    else return false;
+    return true;
+  }
 
-    if (this.#state.screen === 'host_join') {
-      if (key === 'Escape') {
-        this.#state = initialLobbyState();
-        this.#codeBuffer = '';
-        return true;
-      }
-      if (key === 'Enter') {
-        if (this.#codeBuffer.length === 4) {
-          this.joinRoom(this.#codeBuffer);
-          this.#codeBuffer = '';
-          return true;
-        }
-      }
-      if (key === 'Backspace') {
-        this.#codeBuffer = this.#codeBuffer.slice(0, -1);
-        return true;
-      }
-      if (/^[a-zA-Z]$/.test(key) && this.#codeBuffer.length < 4) {
-        this.#codeBuffer += key.toUpperCase();
-        return true;
-      }
-    }
+  /** One click, in canvas pixels. */
+  click(x: number, y: number): void {
+    if (this.#now() < this.#deafUntil) return;
+    const hit = rowAt(this.#placed(), x, y);
+    if (!hit || hit.row.use === 'locked') return;
+    this.#focus = hit.row.id;
+    if (hit.row.use === 'press') this.#press(hit.row.id);
+    else this.#change(hit.row.id, stepAt(hit.rect, x));
+  }
 
-    if (this.#state.screen === 'lobby') {
-      if (key.toUpperCase() === 'R') {
-        const { state: next, send } = transitionLobby(this.#state, { type: 'TOGGLE_READY' });
-        this.#setState(next, send);
-        return true;
-      }
-      if (key === 'Escape') {
-        const { state: next, send } = transitionLobby(this.#state, { type: 'LEAVE_ROOM' });
-        this.#setState(next, send);
-        return true;
-      }
-      // Character picker: one key per character, from CHARACTER_KEYS.
-      const char = KEY_TO_CHARACTER.get(key.toLowerCase());
-      if (char) {
-        const { state: next, send } = transitionLobby(this.#state, {
-          type: 'PICK_CHARACTER',
-          char,
-        });
-        this.#setState(next, send);
-        return true;
-      }
-      // Win condition: F cycles the frag target, T cycles the time limit. Each
-      // also selects that kind, so picking one turns the other off.
-      if (this.#state.userSlot === this.#state.roomView?.host) {
-        const cycle = { f: 'frags', t: 'time' } as const;
-        const kind = cycle[key.toLowerCase() as 'f' | 't'];
-        if (kind) {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'CYCLE_WIN_CONDITION',
-            kind,
-          });
-          this.#setState(next, send);
-          return true;
-        }
-      }
-      // Mode toggle: C for coop, D for deathmatch (host only)
-      if (this.#state.userSlot === this.#state.roomView?.host) {
-        if (key.toLowerCase() === 'c') {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'SET_MODE',
-            mode: 'coop',
-          });
-          this.#setState(next, send);
-          return true;
-        }
-        if (key.toLowerCase() === 'd') {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'SET_MODE',
-            mode: 'deathmatch',
-          });
-          this.#setState(next, send);
-          return true;
-        }
-      }
-      // Map picker: one key per map, from MAP_KEYS. Host only.
-      if (this.#state.userSlot === this.#state.roomView?.host) {
-        const mapKind = KEY_TO_MAP.get(key.toLowerCase());
-        if (mapKind) {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'SET_MAP',
-            mapKind,
-          });
-          this.#setState(next, send);
-          return true;
-        }
-      }
-    }
+  /** Where the pointer is. Only one that moved takes the focus from the arrows. */
+  hover(x: number, y: number): void {
+    if (x === this.#pointer.x && y === this.#pointer.y) return;
+    this.#pointer = { x, y };
+    if (this.clickable(x, y)) this.#focus = rowAt(this.#placed(), x, y)!.row.id;
+  }
 
-    return false;
+  /** Whether a click here would do something, for the cursor to say so. */
+  clickable(x: number, y: number): boolean {
+    const hit = rowAt(this.#placed(), x, y);
+    return hit !== null && hit.row.use !== 'locked';
   }
 
   /** Read-only view of the lobby, for the dev hook and for tests. */
@@ -314,7 +197,7 @@ export class LobbyController {
 
   /** Room code typed so far on the join screen, before it is submitted. */
   get typedCode(): string {
-    return this.#codeBuffer;
+    return this.#typed;
   }
 
   /**
@@ -330,32 +213,77 @@ export class LobbyController {
     return this.#lastResult;
   }
 
-  #matchStart: MatchStartInfo | null = null;
-  #lastResult: MatchResult | null = null;
-  readonly #snapshots: Snapshot[] = [];
-
   /** Snapshots received since the last call, oldest first. Drains the buffer. */
   takeSnapshots(): Snapshot[] {
     return this.#snapshots.splice(0, this.#snapshots.length);
   }
 
-  /**
-   * Is the lobby still active? Returns false once all activity ceases or if
-   * the Transport errors.
-   */
-  isActive(): boolean {
-    return (
-      this.#transport.state === 'connected' &&
-      (this.#state.screen === 'host_join' || this.#state.screen === 'lobby') &&
-      !this.#matchStart
-    );
+  /** One screen back, or false on the first one. */
+  #back(): boolean {
+    switch (this.#state.screen) {
+      case 'host_join':
+        this.#typed = '';
+        this.#state = initialLobbyState();
+        return true;
+      case 'lobby':
+        this.#dispatch({ type: 'LEAVE_ROOM' });
+        return true;
+      case 'multiplayer':
+      case 'joining':
+        return false;
+    }
   }
 
-  #setState(
-    next: LobbyState,
-    send: Array<any>,
-  ): void {
-    this.#state = next;
+  /** One key on the code boxes. The last letter sends the code. */
+  #type(key: string): boolean {
+    if (key === 'Backspace') {
+      this.#typed = this.#typed.slice(0, -1);
+      return true;
+    }
+    if (!/^[a-zA-Z]$/.test(key)) return false;
+    this.#typed += key.toUpperCase();
+    if (this.#typed.length === CODE_LENGTH) {
+      const code = this.#typed;
+      this.#typed = '';
+      this.joinRoom(code);
+    }
+    return true;
+  }
+
+  #press(id: RowId): void {
+    switch (id) {
+      case 'host': this.#dispatch({ type: 'CLICK_HOST' }); return;
+      case 'join': this.#dispatch({ type: 'CLICK_JOIN' }); return;
+      case 'ready': this.#dispatch({ type: 'TOGGLE_READY' }); return;
+      case 'invite': this.#shareRoom(); return;
+      // Enter on a value steps it on, so nothing on screen ignores Enter.
+      case 'hero':
+      case 'mode':
+      case 'map':
+      case 'win': this.#change(id, 1); return;
+    }
+  }
+
+  #change(id: RowId, step: Step): void {
+    const action = changeRow(this.#state, id, step);
+    if (action) this.#dispatch(action);
+  }
+
+  /**
+   * Copies a link to the room. Runs inside the key or mouse event, never from
+   * a frame: Safari only allows a copy that starts there.
+   */
+  #shareRoom(): void {
+    const code = this.#state.roomCode;
+    if (!code) return;
+    void this.#copyInvite(code).then((notice) => { this.#invite = { code, notice }; });
+  }
+
+  #dispatch(action: LobbyAction): void {
+    const { state, send } = transitionLobby(this.#state, action);
+    // Each screen opens on the row a player wants first.
+    if (state.screen !== this.#state.screen) this.#focus = state.screen === 'lobby' ? 'hero' : 'host';
+    this.#state = state;
     for (const msg of send) {
       try {
         this.#transport.send(msg);
@@ -365,155 +293,76 @@ export class LobbyController {
     }
   }
 
-  #render(): void {
-    // Clear
-    this.#ctx.fillStyle = '#0a0f0a';
-    this.#ctx.fillRect(0, 0, this.#canvasW, this.#canvasH);
-
-    if (this.#state.screen === 'multiplayer') {
-      this.#renderMultiplayerScreen();
-    } else if (this.#state.screen === 'host_join') {
-      this.#renderHostJoinScreen();
-    } else if (this.#state.screen === 'joining') {
-      this.#renderJoiningScreen();
-    } else if (this.#state.screen === 'lobby') {
-      this.#renderLobbyScreen();
+  #rows(): readonly MenuRow[] {
+    switch (this.#state.screen) {
+      case 'multiplayer': return START_ROWS;
+      case 'lobby': return this.#withNotice(lobbyRows(this.#state));
+      case 'host_join':
+      case 'joining': return [];
     }
+  }
+
+  /** The invite row says how the last copy for this room went. */
+  #withNotice(rows: readonly MenuRow[]): readonly MenuRow[] {
+    const { notice, code } = this.#invite ?? {};
+    if (!notice || code !== this.#state.roomCode) return rows;
+    return rows.map((row) => (row.id === 'invite' ? { ...row, label: notice } : row));
+  }
+
+  #placed() {
+    return placeRows(this.#rows(), this.#screen.w);
+  }
+
+  #render(): void {
+    switch (this.#state.screen) {
+      case 'multiplayer': this.#renderStart(); return;
+      case 'host_join': this.#renderCode(); return;
+      case 'joining': this.#renderJoining(); return;
+      case 'lobby': this.#renderLobby(); return;
+    }
+  }
+
+  #renderStart(): void {
+    paintFrame(this.#screen, 'MULTIPLAYER', 'UP / DOWN  CHOOSE     ENTER OR CLICK  CONFIRM     ESC  BACK TO TITLE');
+    this.#paintRows();
+    this.#paintError(720);
+  }
+
+  #renderCode(): void {
+    paintFrame(this.#screen, 'JOIN A GAME', 'BACKSPACE  ERASE     ESC  BACK');
+    paintNotice(this.#screen, 'TYPE THE FOUR LETTERS YOUR FRIEND GAVE YOU', 320, 'waiting');
+    paintCodeBoxes(this.#screen, this.#typed);
+    this.#paintError(620);
   }
 
   /** Waiting on the server to hand out a seat. */
-  #renderJoiningScreen(): void {
-    const x = this.#canvasW / 2;
-    const y = this.#canvasH / 2;
-    this.#ctx.fillStyle = '#39ff14';
-    this.#ctx.font = '20px monospace';
-    this.#ctx.textAlign = 'center';
-    this.#ctx.fillText(
-      this.#state.roomCode ? `JOINING ${this.#state.roomCode}` : 'CREATING ROOM',
-      x,
-      y,
+  #renderJoining(): void {
+    const code = this.#state.roomCode;
+    paintFrame(this.#screen, 'MULTIPLAYER', 'ESC  BACK TO TITLE');
+    paintNotice(this.#screen, code ? `JOINING ROOM ${code}` : 'OPENING A ROOM', this.#screen.h / 2, 'waiting');
+  }
+
+  #renderLobby(): void {
+    const room = this.#state.roomView;
+    if (!room) return;
+    paintFrame(
+      this.#screen, 'LOBBY',
+      'UP / DOWN  CHOOSE     LEFT / RIGHT  CHANGE     ENTER OR CLICK  CONFIRM     ESC  LEAVE',
     );
+    paintCode(this.#screen, room.code);
+    paintSeats(this.#screen, room, this.#state.userSlot, this.#now() / 1000);
+    this.#paintRows();
+    const waiting = statusLine(this.#state);
+    const last = this.#lastResult ? `${describeResult(this.#lastResult)}     ${waiting}` : waiting;
+    if (this.#state.error) this.#paintError(1012);
+    else paintNotice(this.#screen, last, 1012, 'waiting');
   }
 
-  #renderMultiplayerScreen(): void {
-    const x = this.#canvasW / 2;
-    const y = this.#canvasH / 2;
-    this.#ctx.fillStyle = '#39ff14';
-    this.#ctx.font = '24px monospace';
-    this.#ctx.textAlign = 'center';
-    this.#ctx.fillText('MULTIPLAYER', x, y - 60);
-    this.#ctx.font = '16px monospace';
-    this.#ctx.fillText('[H] HOST', x, y);
-    this.#ctx.fillText('[J] JOIN', x, y + 40);
-
-    // A failed create or join lands back here, so this is where it is reported
-    if (this.#state.error) {
-      this.#ctx.fillStyle = '#ff1f1f';
-      this.#ctx.font = '12px monospace';
-      this.#ctx.fillText(this.#state.error.toUpperCase(), x, y + 90);
-    }
+  #paintRows(): void {
+    paintRows(this.#screen, this.#placed(), focusedRow(this.#rows(), this.#focus));
   }
 
-  #renderHostJoinScreen(): void {
-    const x = this.#canvasW / 2;
-    const y = this.#canvasH / 2;
-    this.#ctx.fillStyle = '#39ff14';
-    this.#ctx.font = '24px monospace';
-    this.#ctx.textAlign = 'center';
-    this.#ctx.fillText('JOIN ROOM', x, y - 60);
-    this.#ctx.font = '16px monospace';
-    const codeDisplay = this.#codeBuffer.padEnd(4, '_');
-    this.#ctx.fillText(`CODE  ${codeDisplay}`, x, y);
-    this.#ctx.fillText('[ESC] BACK   [ENTER] JOIN', x, y + 60);
+  #paintError(y: number): void {
+    if (this.#state.error) paintNotice(this.#screen, this.#state.error.toUpperCase(), y, 'wrong');
   }
-
-  #renderLobbyScreen(): void {
-    if (!this.#state.roomView) return;
-    const x = this.#canvasW / 2;
-    let y = 40;
-
-    this.#ctx.fillStyle = '#39ff14';
-    this.#ctx.font = '24px monospace';
-    this.#ctx.textAlign = 'center';
-    this.#ctx.fillText('LOBBY', x, y);
-
-    this.#ctx.font = '16px monospace';
-    y += 40;
-    const { code } = this.#state.roomView;
-    const invite = this.#invite?.code === code ? this.#invite.notice : '[L] COPY LINK';
-    this.#ctx.fillText(`CODE: ${code}  ${invite}`, x, y);
-    y += 30;
-
-    // Mode (clickable for host)
-    const isHost = this.#state.userSlot === this.#state.roomView.host;
-    const modeText = `MODE: ${this.#state.roomView.mode.toUpperCase()}${isHost ? ' [C/D]' : ''}`;
-    this.#ctx.fillText(modeText, x, y);
-    y += 30;
-
-    // The arena. Same host-only pattern as mode, one line below it.
-    const mapText = `MAP: ${this.#state.roomView.mapKind.toUpperCase()}${isHost ? ` [${MAP_LEGEND}]` : ''}`;
-    this.#ctx.fillText(mapText, x, y);
-    y += 30;
-
-    // What ends the match. One or the other, so only the chosen one is shown as
-    // set, and the host is told which key changes each.
-    this.#ctx.fillText(`${describeWin(this.#state.roomView.win)}${isHost ? '  [F/T]' : ''}`, x, y);
-    y += 30;
-
-    // How the last one went, so a finished match is reported rather than the
-    // screen simply reappearing as though nothing had happened.
-    if (this.#lastResult) {
-      this.#ctx.fillText(describeResult(this.#lastResult), x, y);
-    }
-    y += 40;
-
-    // Character picker
-    this.#ctx.fillText(CHARACTER_LEGEND, x, y);
-    y += 40;
-
-    // Render slots
-    for (const line of describeSlots(this.#state.roomView.slots, this.#state.userSlot)) {
-      this.#ctx.fillText(line, x, y);
-      y += 25;
-    }
-
-    y += 20;
-    this.#ctx.fillText('[R] READY  [ESC] LEAVE', x, y);
-  }
-}
-
-/**
- * One line per seat, own seat marked.
- *
- * A hero more than one seat holds is named as SHARED on every seat holding it.
- * The server allows the duplicate, and without a word for it the screen cannot
- * be told apart from one where everybody picked separately: a seat opens on the
- * archer, so a room where nobody has chosen yet is already full of them, and
- * the rows say only what each player is playing.
- */
-export function describeSlots(slots: readonly PlayerSlot[], userSlot: number | null): string[] {
-  const held = new Map<CharacterKind, number>();
-  for (const slot of slots) held.set(slot.character, (held.get(slot.character) ?? 0) + 1);
-  return slots.map((slot) => {
-    const marker = slot.id === userSlot ? '▶ ' : '  ';
-    const readyMark = slot.ready ? '[✓]' : '[ ]';
-    const shared = (held.get(slot.character) ?? 0) > 1 ? ' SHARED' : '';
-    return `${marker}${slot.name.padEnd(8)} ${slot.character.padEnd(8)} ${readyMark}${shared}`;
-  });
-}
-
-/**
- * How the win condition reads on screen. One line, because only one of the two
- * is ever in force.
- */
-export function describeWin(win: WinCondition): string {
-  return win.kind === 'frags' ? `FIRST TO: ${win.target} FRAGS` : `TIME LIMIT: ${win.minutes} MIN`;
-}
-
-/** How a finished match reads on the lobby screen. */
-export function describeResult(result: MatchResult): string {
-  if (result.outcome !== 'DEATHMATCH') return `LAST: WAVE ${result.wave}`;
-  const line = `${result.scoreA} - ${result.scoreB}`;
-  if (result.winner === null) return `LAST: DRAW  ${line}`;
-  return `LAST: TEAM ${result.winner === Team.A ? 'A' : 'B'} WON  ${line}`;
 }

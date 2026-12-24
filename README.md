@@ -76,8 +76,8 @@ npm run dev
 Up to four players in a room, co-op or 2v2, on a fresh generated map every match.
 
 1. Open the server's URL and press **M**.
-2. One player presses **H** to host, which shows a four-letter code. Everyone else presses **J**, types the code, and hits **Enter**.
-3. The host picks a map, a mode, and a win condition, everyone readies up with **R**, and the match starts.
+2. One player presses **H** to host, which shows a four-letter code and a row that copies an invite link. Everyone else opens the link, or presses **J** and types the code.
+3. Arrows and **Enter**, or the mouse, work every row. The host picks a map, a mode, and a win condition, everyone picks a hero and readies up, and the match starts.
 
 To run it locally:
 

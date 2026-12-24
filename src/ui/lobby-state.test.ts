@@ -43,7 +43,7 @@ describe('Lobby state machine', () => {
       expect(state.roomCode).toBe('QRTZ');
     });
 
-    it('returns to the menu when a join fails, whatever the code', () => {
+    it('returns to the code boxes when a join fails, whatever the reason', () => {
       for (const code of ['ROOM_NOT_FOUND', 'ROOM_FULL', 'ROOM_IN_MATCH', 'ALREADY_IN_ROOM']) {
         let { state } = transitionLobby(initialLobbyState(), {
           type: 'ENTER_CODE',
@@ -51,7 +51,7 @@ describe('Lobby state machine', () => {
         });
         expect(state.screen).toBe('joining');
         ({ state } = transitionLobby(state, { type: 'RECV_ERROR', code, message: `nope: ${code}` }));
-        expect(state.screen).toBe('multiplayer');
+        expect(state.screen).toBe('host_join');
         expect(state.error).toBe(`nope: ${code}`);
       }
     });
@@ -212,15 +212,23 @@ describe('Lobby state machine', () => {
       expect(guestSend).toEqual([]);
     });
 
-    it('returns to main menu with error on room not found', () => {
+    it('only host can change what the match plays to', () => {
+      const win = { kind: 'time', minutes: 5 } as const;
+      const host = { ...initialLobbyState(), screen: 'lobby' as const, roomView, userSlot: 0 };
+      expect(transitionLobby(host, { type: 'SET_WIN_CONDITION', win }).send)
+        .toEqual([{ type: 'SET_WIN_CONDITION', win }]);
+      expect(transitionLobby({ ...host, userSlot: 1 }, { type: 'SET_WIN_CONDITION', win }).send).toEqual([]);
+    });
+
+    it('returns to main menu with error when a room could not be created', () => {
       const state = initialLobbyState();
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ERROR',
-        code: 'ROOM_NOT_FOUND',
-        message: 'No room has that code.',
+        code: 'SERVER_FULL',
+        message: 'The server has no room to spare.',
       });
       expect(next.screen).toBe('multiplayer');
-      expect(next.error).toBe('No room has that code.');
+      expect(next.error).toBe('The server has no room to spare.');
     });
 
     it('returns to main menu and clears state on leave', () => {
