@@ -14033,24 +14033,33 @@ function trackPosedBoss() {
   }
 }
 
-/** The posed boss's attack this frame. A stunned minotaur is not attacking, whatever state the stun left him in. */
+/**
+ * The posed boss's attack this frame. A stunned boss is not attacking, whatever
+ * state the stun left him in, so a stun never freezes a draw or a raise on screen.
+ */
 function posedBossAttack() {
+  if (bossDazePhase() === 'stun') return NO_ATTACK;
   switch (boss.kind) {
     case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval);
     case 'dark_knight':
       return darkKnightAttack(boss.bstate, boss.stateTimer, CONFIG.darkKnightOrbitDuration, loopT - bossChargeEndedAt);
-    case 'minotaur':
-      return bossDazePhase() === 'stun' ? NO_ATTACK : minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
+    case 'minotaur': return minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
     default: return NO_ATTACK;
   }
 }
 
-/** The pose the posed boss is drawn in this frame, by the rule the heroes use. */
+/**
+ * The pose the posed boss is drawn in this frame, by the rule the heroes use,
+ * with one exception: the tell wins over a hit, as the crow king's screech
+ * does. A hit flash lasts long enough, and a beam lands often enough, that a
+ * recoil would otherwise hide the draw and the raise most of the time.
+ */
 function posedBossPose() {
+  const attack = posedBossAttack();
   return selectPose({
     life: boss.bstate === 'dead' && bossDeathSeq ? down(bossDeathSeq.timer) : ALIVE,
-    hurt: boss.hitFlash > 0 ? struck(0) : UNHURT,
-    attack: posedBossAttack(),
+    hurt: boss.hitFlash > 0 && attack.stage === 'none' ? struck(0) : UNHURT,
+    attack,
     motion: bossGait ? bossGait.motion : Motion.STILL,
     walkPhase: bossGait ? bossGait.phase : 0,
     clock: loopT,
@@ -17777,6 +17786,8 @@ export const devHooks = {
   skeletonRemains: () => skeletonRemains,
   /** The pose key a skeleton or rat is drawn in this frame. */
   skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
+  /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
+  bossPoseKey: () => poseKey(posedBossPose()),
   mouse: () => mouse,
   /** Where the reticle is drawn, in canvas pixels. */
   reticleAt: () => reticleAt(),
