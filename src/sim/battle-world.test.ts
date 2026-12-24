@@ -11,7 +11,14 @@ import { SHOCK_DAMAGE } from './abilities';
 import { ticks } from './tick';
 import * as FIGURES from './weapon-figures';
 import { MAP_COLS, MAP_ROWS, TILE_SIZE, Terrain } from './arena-map';
-import { CHARACTER_STATS } from './arena';
+import { CHARACTER_STATS, PLAYER_BODY_RISE, PLAYER_RADIUS } from './arena';
+import { ARCHER_ART } from '../render/heroes/archer';
+import { KNIGHT_ARTS } from '../render/heroes/knight';
+import { RANGER_ART } from '../render/heroes/ranger';
+import { SAPPER_ART } from '../render/heroes/sapper';
+import { WIZARD_ART } from '../render/heroes/wizard';
+
+const HEROES = { archer: ARCHER_ART, wizard: WIZARD_ART, knight: KNIGHT_ARTS.normal, ranger: RANGER_ART, sapper: SAPPER_ART };
 
 /**
  * Full health for the character every duel below is fought with.
@@ -31,6 +38,7 @@ import { Team } from './team';
 import { TILE, TileMap } from './tilemap';
 import {
   ARROW_DAMAGE,
+  ARROW_RADIUS,
   BOLT_DAMAGE,
   CROSSBOW_BOLT_COUNT,
   DYNAMITE_CHARGE_TICKS,
@@ -104,6 +112,14 @@ const cmd = (buttons: number, aimAngle = 0, seq = 1): InputCommand => ({ seq, bu
 function hold(w: BattleWorld, n: number, id: number, c: InputCommand | null): void {
   const inputs = new Map(c ? [[id, c]] : []);
   for (let i = 0; i < n; i++) w.step(DT, inputs);
+}
+
+/** Whether an arrow flown flat `above` px over a body's origin lands: the first hit takes the shield. */
+function flatArrowHits(above: number): boolean {
+  const w = battle({ at: [{ x: 200, y: 240 }, { x: 420, y: 240 + above }] });
+  hold(w, 1, 0, cmd(Button.FIRE));
+  hold(w, 40, 0, null);
+  return !unpackPlayerState(player(w, 1).state).shielded;
 }
 
 const players = (w: BattleWorld) => w.snapshot().filter((e) => e.kind === EntityKind.PLAYER);
@@ -1226,5 +1242,72 @@ describe('the third ability', () => {
       expect(unpackPlayerState(player(w, 1).state).dead).toBe(false);
       expect(isMarked(w, 1)).toBe(false);
     });
+  });
+});
+
+describe('where a shot can hit a body', () => {
+  it('hits from the feet to the head, and nothing past either', () => {
+    expect(flatArrowHits(0), 'feet').toBe(true);
+    expect(flatArrowHits(8), 'legs').toBe(true);
+    expect(flatArrowHits(25), 'face').toBe(true);
+    expect(flatArrowHits(60), 'over the head').toBe(false);
+    expect(flatArrowHits(-25), 'under the feet').toBe(false);
+  });
+
+  it('still hits what it hit below the origin', () => {
+    expect(flatArrowHits(-(PLAYER_RADIUS + ARROW_RADIUS - 1))).toBe(true);
+    expect(flatArrowHits(-(PLAYER_RADIUS + ARROW_RADIUS + 1))).toBe(false);
+  });
+
+  describe('under a wall one tile thick', () => {
+    const ROW = 6;
+    const WALL = { top: ROW * TILE_SIZE, bottom: (ROW + 1) * TILE_SIZE };
+    /** Rock across the whole map, or from column 0 up to `cols`. */
+    const wall = (cols = MAP_COLS): Terrain => {
+      const map = new TileMap(MAP_ROWS, MAP_COLS);
+      for (let c = 0; c < cols; c++) map.set(ROW, c, TILE.ROCK);
+      return new Terrain(map);
+    };
+    /** The button of each hero's straight shot. The sapper's bomb breaks the wall, so his is the shock round. */
+    const SHOT = { archer: Button.FIRE, wizard: Button.FIRE, ranger: Button.FIRE, sapper: Button.SNIPE } as const;
+    /** Whether `hero`, firing from `from` at `angle`, takes the shield of a body at `at`. */
+    const lands = (
+      hero: keyof typeof SHOT, terrain: Terrain, from: { x: number; y: number }, at: { x: number; y: number }, angle: number,
+    ): boolean => {
+      const w = battle({ characters: [hero, 'archer'], terrain, at: [from, at] });
+      hold(w, 1, 0, cmd(SHOT[hero], angle));
+      hold(w, 60, 0, null);
+      return !unpackPlayerState(player(w, 1).state).shielded;
+    };
+
+    for (const hero of ['archer', 'wizard', 'ranger', 'sapper'] as const) {
+      it(`a shot from above does not reach through it (${hero})`, () => {
+        for (const deep of [1, 9]) for (const back of [30, 60, 90, 120, 150]) {
+          const from = { x: 400, y: WALL.top - back }, at = { x: 400, y: WALL.bottom + deep };
+          expect(lands(hero, wall(0), from, at, Math.PI / 2), `no wall, ${back} px above`).toBe(true);
+          expect(lands(hero, wall(), from, at, Math.PI / 2), `${deep} px under it, from ${back} px above`).toBe(false);
+        }
+      });
+    }
+
+    it('a shot along the near side still lands', () => {
+      expect(lands('archer', wall(), { x: 200, y: WALL.bottom + 2 }, { x: 400, y: WALL.bottom + 9 }, 0)).toBe(true);
+    });
+
+    it('a head beside the end of the wall can still be hit', () => {
+      const cols = 12, x = cols * TILE_SIZE + TILE_SIZE / 2;
+      // 24 px over the origin: out of reach of the feet, and level with the wall.
+      const beside = { x, y: WALL.bottom + 9 };
+      expect(lands('archer', wall(cols), { x: x + 200, y: beside.y - 24 }, beside, Math.PI)).toBe(true);
+    });
+  });
+
+  it('reaches as high as the hero who is drawn there', () => {
+    const top = PLAYER_BODY_RISE + PLAYER_RADIUS;
+    for (const [hero, art] of Object.entries(HEROES)) {
+      const grid = art.grid({ kind: 'idle', frame: 0 }, '#ffffff');
+      const painted = art.originRow - grid.findIndex((row) => row.some((c) => c !== null));
+      expect(Math.abs(painted - top), `${hero}: painted ${painted}, hit ${top}`).toBeLessThanOrEqual(5);
+    }
   });
 });

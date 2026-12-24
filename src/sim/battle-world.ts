@@ -37,8 +37,8 @@ import {
   type MarkSpec,
   type TravelSpec,
 } from './abilities';
-import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_RADIUS, direction } from './arena';
-import { Terrain, type MapKind, type NoiseFactory } from './arena-map';
+import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_BODY_RISE, PLAYER_RADIUS, direction } from './arena';
+import { TILE_SIZE, Terrain, type MapKind, type NoiseFactory } from './arena-map';
 import { bodyFits, slide } from './collide';
 import { advanceCrow, spawnCrow, CROW_HIT_RADIUS, CROW_INTERVAL_TICKS, MAX_CROWS, type Crow } from './crows';
 import { Button, type InputCommand } from './input';
@@ -115,6 +115,18 @@ const withinRadius = (ax: number, ay: number, bx: number, by: number, r: number)
   const dy = ay - by;
   return dx * dx + dy * dy <= r * r;
 };
+
+/**
+ * How far a body standing at (`x`, `y`) rises for a shot: to the head, or to the
+ * underside of a wall the head is drawn over, so the wall covers what is behind
+ * it. The rise is under one tile, so only the tile at the head can cut it.
+ */
+const bodyRise = (terrain: Terrain, x: number, y: number): number =>
+  terrain.blocksShot(x, y - PLAYER_BODY_RISE) ? y % TILE_SIZE : PLAYER_BODY_RISE;
+
+/** Whether a shot at (`x`, `y`) touches a body standing at (`bx`, `by`), anywhere from its feet to `rise` above them. */
+const touchesBody = (x: number, y: number, bx: number, by: number, rise: number, radius: number): boolean =>
+  withinRadius(x, y, bx, Math.min(by, Math.max(by - rise, y)), radius + PLAYER_RADIUS);
 
 /**
  * A fighter's second weapon, exhaustively, each carrying the runtime tracking
@@ -1135,9 +1147,8 @@ export class BattleWorld implements World {
     for (const target of this.#fighters) {
       if (target.respawnIn !== null || !canDamage(shot.team, target.team)) continue;
       if (shot.struck.has(target.id)) continue;
-      if (!withinRadius(shot.x, shot.y, target.x, target.y, shot.spec.radius + PLAYER_RADIUS)) {
-        continue;
-      }
+      const rise = bodyRise(this.terrain, target.x, target.y);
+      if (!touchesBody(shot.x, shot.y, target.x, target.y, rise, shot.spec.radius)) continue;
       if (shot.spec.flavour === 'dynamite') {
         this.#explode(shot, kills);
         return true;

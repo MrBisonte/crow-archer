@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
 import type { CharacterKind } from '../net/protocol';
-import { drawCharacter, type CharacterVisual } from './characters';
+import { drawCharacter, headroom, type CharacterVisual } from './characters';
+import { Motion, NO_ATTACK, UNHURT, release, struck, windup } from './pose';
 
 // ---------------------------------------------------------------------------
 // A recording stand-in for CanvasRenderingContext2D
@@ -196,6 +197,7 @@ const KINDS: readonly CharacterKind[] = ['archer', 'wizard', 'knight'];
 const visual = (over: Partial<CharacterVisual> = {}): CharacterVisual => ({
   x: 0, y: 0, character: 'archer', facing: 1, aimAngle: 0, walkPhase: 0,
   team: 0, shielded: false, dead: false, swingProgress: 0, hitFlash: 0,
+  motion: Motion.STILL, hurt: UNHURT, attack: NO_ATTACK, downSecs: Infinity,
   ...over,
 });
 
@@ -228,7 +230,7 @@ describe('drawCharacter', () => {
   for (const character of KINDS) {
     it(`draws the ${character} without throwing`, () => {
       expect(() => draw({ character })).not.toThrow();
-      // The body itself is one drawImage call now (see paintBakedBody), not
+      // The body itself is one drawImage call now (see heroCanvas), not
       // a few dozen individual shape draws — this floor is a "did the
       // shadow, body and weapon all actually run" sanity check, not a count
       // calibrated to the old per-shape implementation.
@@ -293,11 +295,13 @@ describe('drawCharacter', () => {
 
   describe('the knight thrust', () => {
     it('reaches further at the peak of the swing', () => {
-      const rest = dist(reach(draw({ character: 'knight', swingProgress: 0 })));
-      const peak = dist(reach(draw({ character: 'knight', swingProgress: 0.5 })));
-      expect(peak).toBeGreaterThan(rest);
-      // The legacy thrust: sin(prog * PI) * 22, so the peak is a full 22 px.
-      expect(peak - rest).toBeCloseTo(22, 6);
+      const rest = reach(draw({ character: 'knight', swingProgress: 0 }));
+      const peak = reach(draw({ character: 'knight', swingProgress: 0.5 }));
+      expect(dist(peak)).toBeGreaterThan(dist(rest));
+      // The legacy thrust: sin(prog * PI) * 22, so the peak is a full 22 px
+      // along the aim. The tip is not on the aim's own axis (the spear is held
+      // below the shoulder), so the distance is measured along the aim.
+      expect(peak.x - rest.x).toBeCloseTo(22, 6);
     });
 
     it('is back to resting reach once the swing ends', () => {
@@ -319,27 +323,46 @@ describe('drawCharacter', () => {
       expect(bodyCanvas(draw({ dead: true }))).toBeDefined();
     });
 
-    it('is faded and tipped over, unlike a live one', () => {
-      const live = draw({ character: 'archer' });
-      const down = draw({ character: 'archer', dead: true });
-      expect(down.valuesOf('globalAlpha')).toContain(0.42);
-      expect(live.valuesOf('globalAlpha')).toHaveLength(0);
-      expect(down.countOf('rotate')).toBe(live.countOf('rotate') + 1);
+    it('is greyed rather than painted in its own colours', () => {
+      // Down bakes a corpse-grey silhouette (see heroCanvas), a
+      // different cached canvas from the body's own colours.
+      for (const character of KINDS) {
+        const live = draw({ character });
+        const down = draw({ character, dead: true });
+        expect(bodyCanvas(down), character).not.toBe(bodyCanvas(live));
+      }
     });
 
-    it('is greyed rather than painted in its own colours', () => {
-      // Down bakes a corpse-grey silhouette (see paintBakedBody), a
-      // different cached canvas from the body's own colours.
+    it('falls in its own colours when posed, then lies faded and grey', () => {
+      // The archer's fall is drawn, not rotated: no tip-over, and no fade until
+      // the last frame lands, so the fall itself is seen.
+      const falling = draw({ character: 'archer', dead: true, downSecs: 0.05 });
+      const lying = draw({ character: 'archer', dead: true, downSecs: 3 });
       const live = draw({ character: 'archer' });
-      const down = draw({ character: 'archer', dead: true });
-      expect(bodyCanvas(down)).not.toBe(bodyCanvas(live));
+      expect(falling.countOf('rotate')).toBe(live.countOf('rotate'));
+      expect(falling.valuesOf('globalAlpha')).toHaveLength(0);
+      expect(lying.valuesOf('globalAlpha')).toContain(0.42);
+      expect(bodyCanvas(falling)).not.toBe(bodyCanvas(live));
+      expect(bodyCanvas(lying)).not.toBe(bodyCanvas(falling));
+    });
+
+    it('keeps the weapon in its own colours while the body falls in its own', () => {
+      // The weapon is painted live through the same wash, so its colours on
+      // the outer context say whether it was greyed.
+      const colours = (r: Recording): unknown[] => [...r.valuesOf('fillStyle'), ...r.valuesOf('strokeStyle')];
+      for (const character of CHARACTERS) {
+        const live = colours(draw({ character }));
+        const falling = colours(draw({ character, dead: true, downSecs: 0.05 }));
+        // A death frame may hold the weapon so less of it shows, never in other colours.
+        expect(falling.filter((c) => !live.includes(c)), character).toEqual([]);
+      }
     });
   });
 
   describe('the hit flash', () => {
     it('washes the body white', () => {
       // A lit blink frame bakes an all-white silhouette (see
-      // paintBakedBody), a different cached canvas from the body's own
+      // heroCanvas), a different cached canvas from the body's own
       // colours.
       const bare = draw({ character: 'archer' });
       const hit = draw({ character: 'archer', hitFlash: 0.3 });
@@ -362,30 +385,69 @@ describe('drawCharacter', () => {
   });
 
   it('animates the wizard on the wall clock, so a standing body is never still', () => {
-    // The body itself is one fixed pose now (see buildWizardGrid); what
-    // still never holds still is the orb glow paintStaff draws live.
+    // A standing body holds one idle frame for 0.4 s; what never holds still
+    // is the orb glow the live staff painter breathes on the wall clock.
     const still = draw({ character: 'wizard' }, 0).valuesOf('fillStyle');
     const later = draw({ character: 'wizard' }, 1.3).valuesOf('fillStyle');
     expect(later).not.toEqual(still);
   });
 
   it('animates the knight on the walk phase', () => {
-    const standing = draw({ character: 'knight', walkPhase: 0 });
-    const striding = draw({ character: 'knight', walkPhase: 1.5 });
-    expect(striding.points).not.toEqual(standing.points);
+    // Posed: a walk frame is its own drawing, so its own cached canvas.
+    const standing = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 0 }));
+    const striding = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 1.5 }));
+    expect(striding).not.toBe(standing);
+  });
+
+  it('poses the knight from what the frame says about him', () => {
+    // Walking, bracing a charge, lunging and recoiling are four drawings.
+    const still = bodyCanvas(draw({ character: 'knight' }));
+    const walking = bodyCanvas(draw({ character: 'knight', motion: Motion.MOVING, walkPhase: 1 }));
+    const bracing = bodyCanvas(draw({ character: 'knight', attack: windup(1) }));
+    const lunging = bodyCanvas(draw({ character: 'knight', attack: release(0) }));
+    const reeling = bodyCanvas(draw({ character: 'knight', hurt: struck(0) }));
+    expect(new Set([still, walking, bracing, lunging, reeling]).size).toBe(5);
+  });
+
+  it('paints the knight\'s spear under his body, out from behind the shield', () => {
+    const calls = draw({ character: 'knight' }).calls.map((c) => c.name);
+    const firstCell = calls.indexOf('fillRect');
+    const body = calls.indexOf('drawImage');
+    expect(firstCell).toBeGreaterThan(-1);
+    expect(firstCell).toBeLessThan(body);
   });
 
   it('swings the archer bow onto the aim', () => {
-    // Aiming straight down, so the grip is directly below the body and the
-    // stave lies across it: one limb tip to the left, the other to the right.
+    // Aiming straight down, the bow hangs below the shoulder and its stave
+    // lies across the body: cells far out to both sides at one depth.
     const rec = draw({ character: 'archer', aimAngle: Math.PI / 2 });
-    const stave = rec.calls.find((c) => c.name === 'quadraticCurveTo');
-    expect(stave).toBeDefined();
-    const [cpx, cpy, tipX, tipY] = (stave?.args ?? []).map((n) => Math.round(Number(n)));
-    // Control point sits beyond the grip along the aim: the belly of the bow.
-    expect([cpx, cpy]).toEqual([0, 9]);
-    // Far tip is out to the side at grip depth, not along the aim.
-    expect([tipX, tipY]).toEqual([10, 4]);
+    const xs = rec.calls.filter((c) => c.name === 'fillRect').map((c) => Number(c.args[0]));
+    expect(Math.min(...xs)).toBeLessThan(-8);
+    expect(Math.max(...xs)).toBeGreaterThan(14);
+  });
+
+  it('poses the archer from what the frame says about him', () => {
+    // Walking, drawing and reeling are three drawings, so three cached canvases.
+    const still = bodyCanvas(draw({ character: 'archer' }));
+    const walking = bodyCanvas(draw({ character: 'archer', motion: Motion.MOVING, walkPhase: 1 }));
+    const drawing = bodyCanvas(draw({ character: 'archer', attack: windup(1) }));
+    const reeling = bodyCanvas(draw({ character: 'archer', hurt: struck(0) }));
+    expect(new Set([still, walking, drawing, reeling]).size).toBe(4);
+  });
+
+  it('poses the wizard from what the frame says about him', () => {
+    // Walking, casting and reeling are three drawings, so three cached canvases.
+    const still = bodyCanvas(draw({ character: 'wizard' }));
+    const walking = bodyCanvas(draw({ character: 'wizard', motion: Motion.MOVING, walkPhase: 1 }));
+    const casting = bodyCanvas(draw({ character: 'wizard', attack: release(0) }));
+    const reeling = bodyCanvas(draw({ character: 'wizard', hurt: struck(0) }));
+    expect(new Set([still, walking, casting, reeling]).size).toBe(4);
+  });
+
+  it('lifts what is drawn over the head by the posed body\'s extra rows', () => {
+    expect(headroom('archer')).toBe(12);
+    expect(headroom('wizard')).toBe(12);
+    expect(headroom('knight')).toBe(14);
   });
 
   it('draws every combination of kind, facing and state without throwing', () => {
@@ -430,10 +492,25 @@ describe('the sapper', () => {
     expect(rec.points.some((p) => p.x > 6)).toBe(true);
   });
 
-  it('keeps the ember lit through a hit flash and through being down', () => {
-    for (const over of [{ hitFlash: 1 }, { dead: true }]) {
-      const rec = draw({ character: 'sapper', ...over });
-      expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A')).toBe(true);
+  it('keeps the ember lit through a hit flash', () => {
+    const rec = draw({ character: 'sapper', hitFlash: 1 });
+    expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A')).toBe(true);
+  });
+
+  it('drops the charge when he falls, so no fuse burns on a body that is down', () => {
+    // Posed since the rebuild: the death frames bake a spent charge on the
+    // ground (see heroes/sapper.ts), and nothing is left in the hand.
+    for (const downSecs of [0.05, 3]) {
+      const rec = draw({ character: 'sapper', dead: true, downSecs });
+      expect(rec.props.some((p) => p.name === 'fillStyle' && p.value === '#FF7A1A'), `${downSecs}s down`).toBe(false);
     }
+  });
+
+  it('poses the sapper from what the frame says about him', () => {
+    const still = bodyCanvas(draw({ character: 'sapper' }));
+    const walking = bodyCanvas(draw({ character: 'sapper', motion: Motion.MOVING, walkPhase: 1 }));
+    const reeling = bodyCanvas(draw({ character: 'sapper', hurt: struck(0) }));
+    expect(new Set([still, walking, reeling]).size).toBe(3);
+    expect(headroom('sapper')).toBe(12);
   });
 });

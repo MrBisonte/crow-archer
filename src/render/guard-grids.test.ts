@@ -1,4 +1,11 @@
-import { readFileSync } from 'node:fs';
+/**
+ * The retinue on the pose contract, checked as data (see ./grid-testkit.ts for
+ * why a picture is not the assertion). Every pose of every kind is built
+ * here, so a pose a runtime can ask for and the art cannot draw fails
+ * by name.
+ */
+
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -6,517 +13,352 @@ import { describe, expect, it } from 'vitest';
 
 import { GUARD_KINDS, MAX_RANK, type GuardKind } from '../sim/guards';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
-import { ANIM_FRAMES, type PixelGrid } from './pixel-grid';
+import { BASTION_TILE_GRID, paintBastionGround } from './bastion-tiles';
+import { luma, makePixelGrid, type PixelGrid } from './pixel-grid';
+import { ALL_POSES, poseKey, type Pose } from './pose';
 import {
-  GUARD_GRID_BUILDERS,
-  GUARD_PALETTES,
-  GUARD_SPRITE,
-  GUARD_SPRITES,
-  KNIGHT_VARIANTS,
-  KNIGHT_VARIANT_NAMES,
-  buildGuardGrid,
-  type StrideFrame,
+  CROSS_RED, GUARD_ORIGIN_ROWS, GUARD_SPRITES, RANK_GOLD, clampRank, guardGrid, guardKey,
 } from './guard-grids';
+import { MIN_GAP } from './guards/figure';
+import { GUARD_INK } from './guards/foot';
+import { HOOF_ROW } from './guards/mounted';
+import { HORSE, baseColours, paletteFor } from './guards/palettes';
 import { SOLDIER_PALETTES } from './soldier-grids';
+import { COMMANDER_COLOURS } from './commander-grids';
+import { MISSING } from './paint-kit';
 
 const KINDS: readonly GuardKind[] = GUARD_KINDS;
+const RANKS: readonly number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);
+const TRIM = '#39FF14';
+const OTHER_TRIM = '#E0301E';
+const FOOT_KINDS = ['archer', 'foot_soldier', 'priest'] as const;
+
+const poses = (kind: Pose['kind']): Pose[] => ALL_POSES.filter((p) => p.kind === kind);
+const shape = (g: PixelGrid): string => g.map((r) => r.map((c) => c ?? '.').join(',')).join('/');
+const mask = (g: PixelGrid): string => g.map((r) => r.map((c) => (c ? 1 : 0)).join('')).join('/');
+const count = (g: PixelGrid, colour: string): number => g.flat().filter((c) => c === colour).length;
+const topRow = (g: PixelGrid): number => g.findIndex((r) => r.some((c) => c !== null));
 
 /**
- * The frames a baked cycle is called with, read from pixel-grid.ts rather than
- * written out again: a fourth frame added there and not here would leave the
- * new one untested while every test still passed.
+ * The runs of leg-coloured cells along a row, and the narrowest gap between
+ * two of them. Anything held near the legs (a bow tip, a sword, a staff) is
+ * not in the leg colours, so it neither adds a run nor closes a gap.
  */
-const FRAMES: StrideFrame[] = [...ANIM_FRAMES];
-
-/** Every rank the ladder can reach, the rank-0 recruit included. */
-const RANKS: number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);
-
-/** The row a guard's boots land on, where two legs have to read as two. */
-const BOOT_ROW = 22;
-/** Where the mount's hooves land. Mirrors HOOF_ROW in guard-grids.ts. */
-const HOOF_ROW = 25;
-
-/** Which row each kind's feet are on, and how many runs should be there. */
-const LEG_ROW: Record<GuardKind, number> = {
-  archer: BOOT_ROW, foot_soldier: BOOT_ROW, knight: HOOF_ROW, priest: BOOT_ROW,
-};
-const LEG_RUNS: Record<GuardKind, number> = {
-  archer: 2, foot_soldier: 2, knight: 4, priest: 2,
-};
-
-/**
- * What a rank badge is allowed to cost, as a share of the sprite it is worn on.
- *
- * The failure this catches is an insignia that stopped being an insignia:
- * a rank drawn as a second cloak, a full-torso sash or a different helm reads
- * as a different *kind*, and the player who has to re-identify a guard every
- * time it is promoted has lost the thing ranks were added for.
- *
- * Eight per cent — one twelfth of the filled sprite — because the three-pip
- * ladder as drawn costs between 2.8% and 4.3% depending on kind (the archer is
- * the dearest: its torso is narrow, so the badge hangs a column off the side
- * and drags a column of fresh outline with it). Doubling the measured worst
- * case leaves room for a fourth pip or a wider one without a test edit, and
- * still fails long before anything that could be mistaken for a costume.
- */
-const RANK_BADGE_BUDGET = 0.08;
-
-/** A grid as one comparable string, for telling two of them apart. */
-const shapeOf = (g: PixelGrid): string => g.map((row) => row.join(',')).join('|');
-
-/** How many cells two same-sized grids disagree on, colour changes included. */
-function differingCells(a: PixelGrid, b: PixelGrid): number {
-  let n = 0;
-  for (const [y, row] of a.entries())
-    for (const [x, cell] of row.entries()) if (cell !== b[y]?.[x]) n++;
-  return n;
-}
-
-/** How many cells a grid paints in one exact colour. */
-function countColour(g: PixelGrid, colour: string): number {
-  let n = 0;
-  for (const row of g) for (const cell of row) if (cell === colour) n++;
-  return n;
-}
-
-/**
- * How many separate runs of *body* a row has, ignoring the outline colour.
- *
- * Lifted from soldier-grids.test.ts, whose comment is the long version of why
- * it is written this way. The short version: counting any filled cell is the
- * obvious predicate and it is wrong on an outlined sprite, because pixelOutline
- * paints the gap between two close limbs, and a sprite with plainly separate
- * legs then reads as one fused run. Masking the seam colour asks the question
- * that was meant — body, gap, body — rather than whether any raw emptiness
- * happened to survive.
- *
- * Copied rather than imported, and rather than hoisted into grid-testkit.ts.
- * Importing it would make one sprite family's test file a dependency of
- * another's, which is a worse coupling than the duplication. Hoisting is the
- * move the rule of three would want and the seam parameter is what argues
- * against it *today*: `outline` has to be the colour pixelOutline was actually
- * called with, and the two call sites disagree about how that colour is found
- * (a palette slot here, a palette slot of a different family there, neither
- * trustworthy by name — the legacy rat carries an `edge` slot it paints its
- * legs in). A third caller is the point at which that is worth solving once.
- *
- * The precondition it needs is the last test in this file: structure is never
- * painted in the seam colour. Anything that is vanishes from this count, which
- * is how a row of boots once came back as zero legs.
- */
-function bodyRuns(g: PixelGrid, y: number, outline: string): number {
-  const row = g[y] ?? [];
-  let runs = 0;
-  let inRun = false;
-  for (const cell of row) {
-    const isBody = cell !== null && cell !== undefined && cell !== outline;
-    if (isBody && !inRun) runs++;
-    inRun = isBody;
-  }
-  return runs;
+function legRuns(row: readonly (string | null)[], legColours: ReadonlySet<string>): { runs: number; gap: number } {
+  const s = row.map((c) => (c && legColours.has(c) ? '#' : '.')).join('');
+  const runs = s.match(/#+/g) ?? [];
+  const gaps = [...s.matchAll(/#(\.+)(?=#)/g)].map((m) => m[1]!.length);
+  return { runs: runs.length, gap: gaps.length ? Math.min(...gaps) : -1 };
 }
 
 describe('guard grids', () => {
-  // Driven off GUARD_KINDS with a length check, because the Record type only
-  // guarantees that every *declared* kind has a row. It says nothing about
-  // GUARD_KINDS listing every kind, and nothing about a stale extra row left
-  // behind by a rename — an array cannot state completeness in the type system,
-  // so the count has to be asserted.
-  it('has a palette and a builder for every kind, and nothing else', () => {
-    expect(Object.keys(GUARD_PALETTES).sort()).toEqual([...KINDS].sort());
-    expect(Object.keys(GUARD_GRID_BUILDERS).sort()).toEqual([...KINDS].sort());
-    expect(Object.keys(GUARD_PALETTES)).toHaveLength(KINDS.length);
-    expect(Object.keys(GUARD_GRID_BUILDERS)).toHaveLength(KINDS.length);
+  it('has a sprite and an origin row for every kind, and nothing else', () => {
+    expect(new Set(Object.keys(GUARD_SPRITES))).toEqual(new Set(KINDS));
+    expect(new Set(Object.keys(GUARD_ORIGIN_ROWS))).toEqual(new Set(KINDS));
   });
 
-  it.each(KINDS)('builds %s at the declared sprite size, unragged', (kind) => {
-    for (const frame of FRAMES)
-      for (const rank of RANKS) {
-        const g = buildGuardGrid(kind, frame, rank);
-        expect(gridSize(g), `${kind} ${frame} r${rank}`).toEqual(GUARD_SPRITES[kind]);
-        expect(raggedRows(g), `${kind} ${frame} r${rank}`).toEqual([]);
+  it('draws exactly the poses the contract names', () => {
+    const expected = [
+      'walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5',
+      'idle0', 'idle1', 'idle2', 'idle3',
+      'attack0', 'attack1', 'attack2', 'attack3',
+      'hit',
+      'death0', 'death1', 'death2', 'death3',
+    ];
+    expect(new Set(ALL_POSES.map(poseKey))).toEqual(new Set(expected));
+  });
+
+  it('is 1.4x the old guards, standing on the same ground point', () => {
+    // 16x24 on foot and 34x28 mounted: 1.4x the height, at least 1.4x the width.
+    // The mount adds two rows of headroom for the lance.
+    expect(GUARD_SPRITES.archer.h).toBe(Math.round(24 * 1.4));
+    expect(GUARD_SPRITES.knight.h).toBe(Math.round(28 * 1.4) + 2);
+    expect(GUARD_SPRITES.archer.w).toBeGreaterThanOrEqual(Math.round(16 * 1.4));
+    expect(GUARD_SPRITES.knight.w).toBeGreaterThanOrEqual(Math.round(34 * 1.4));
+    // Soles six rows under the origin on foot, hooves ten when mounted, as before.
+    for (const kind of FOOT_KINDS) {
+      const sole = GUARD_ORIGIN_ROWS[kind] + 6;
+      for (const p of [...poses('idle'), ...poses('attack')]) {
+        const g = guardGrid(kind, p, 0, TRIM);
+        expect(g[sole]!.some((c) => c !== null), `${kind} ${poseKey(p)}`).toBe(true);
+        expect(g.slice(sole + 2).flat().some((c) => c !== null), `${kind} ${poseKey(p)} below the sole`).toBe(false);
       }
-  });
-
-  // The check that catches a builder which throws nothing and draws nothing —
-  // an off-grid coordinate, or a colour that came out undefined. In the game
-  // that is an invisible guard, and nothing else fails.
-  it.each(KINDS)('paints a real body for %s, not an empty grid', (kind) => {
-    for (const frame of FRAMES)
-      expect(countFilled(buildGuardGrid(kind, frame, 0)), `${kind} ${frame}`)
-        .toBeGreaterThan(40);
-  });
-
-  /**
-   * The most important test in this file.
-   *
-   * Reported by the pixel-art session and recorded in soldier-grids.ts: legs
-   * written the obvious way — one at `6 + swing`, the other at `9 - swing` —
-   * converge instead of splaying, meet at full swing and fuse into one thick
-   * leg for a frame of the walk. Invisible in a still, unmissable in motion.
-   *
-   * Every frame rather than only the two extremes, which is stricter than the
-   * garrison's version of this test and is a claim about these sprites: a guard
-   * holds a braced stance and never passes through feet-together, so one run at
-   * the boot row is a bug on any frame. The garrison legitimately closes its
-   * feet mid-stride and is allowed its one run there.
-   *
-   * Every kind, because the shared body is not shared by fiat — a kind that
-   * grew its own legs, or hung a robe or a staff across the boot row, would be
-   * caught here and nowhere else.
-   */
-  it.each(KINDS)('keeps %s standing on all its legs, on every frame', (kind) => {
-    // How many runs a kind shows at its own boot row. Two for a body on its own
-    // feet; four for the mounted knight, whose fore and hind pairs are two legs
-    // each. A table rather than a ternary, so a fifth kind has to say what it
-    // stands on instead of inheriting an answer meant for something else.
-    //
-    // buildCommanderGrid records the failure that matters on a horse — centres
-    // two columns apart fuse under pixelOutline, and a shared centre makes two
-    // frames identical — so the mount gets the same scrutiny the walkers get
-    // rather than a pass for being complicated.
-    const outline = GUARD_PALETTES[kind].edge;
-    for (const frame of FRAMES)
-      for (const rank of RANKS) {
-        const g = buildGuardGrid(kind, frame, rank);
-        expect(bodyRuns(g, LEG_ROW[kind], outline), `${kind} ${frame} r${rank} lost a leg`)
-          .toBe(LEG_RUNS[kind]);
-      }
-  });
-
-  // The stride is the whole animation. Two frames that came out identical would
-  // leave a guard sliding across the bastion without moving its legs.
-  it.each(KINDS)('moves %s between the two extremes of its stride', (kind) => {
-    const shapes = FRAMES.map((frame) => shapeOf(buildGuardGrid(kind, frame, 0)));
-    expect(new Set(shapes).size, `${kind} repeats a frame`).toBe(FRAMES.length);
-  });
-
-
-  // ── THE THREE THINGS A PLAYTEST ASKED FOR ──────────────────────────────────
-  //
-  // "the guards, knights and priest all look the same, show they differ
-  // clearly, give a spear and shield to the foot soldiers, horse should be
-  // visible for the knight and the priest should have a red cross sign on his
-  // robes, so we know who he is and can protect him."
-  //
-  // Distinctness alone does not cover this. Four sprites can be pairwise
-  // different and still be four men in tunics; what was asked for is three
-  // named, recognisable things, so each is pinned by name.
-
-  it('gives the priest a red cross, worn by nothing else', () => {
-    const cross = GUARD_PALETTES.priest.cross;
-    expect(cross, 'the priest has no cross colour').toBeDefined();
-    const cells = (kind: GuardKind): number => {
-      const g = buildGuardGrid(kind, 'mid', 0);
-      let n = 0;
-      for (const row of g) for (const cell of row) if (cell === cross) n++;
-      return n;
-    };
-    // Big enough to find at a glance across a battlefield, which is the stated
-    // reason it exists: the player has to know who to protect.
-    expect(cells('priest'), 'the cross is too small to pick out').toBeGreaterThanOrEqual(8);
-    for (const kind of KINDS) {
-      if (kind === 'priest') continue;
-      expect(cells(kind), `${kind} is wearing the priest's cross`).toBe(0);
     }
+    expect(HOOF_ROW - GUARD_ORIGIN_ROWS.knight).toBe(10);
+  });
+
+  describe('every kind', () => {
+    it.each(KINDS)('builds every pose of %s at every rank inside its frame, in real colours', (kind) => {
+      for (const pose of ALL_POSES)
+        for (const rank of RANKS) {
+          const g = guardGrid(kind, pose, rank, TRIM);
+          const at = `${kind} ${poseKey(pose)} r${rank}`;
+          expect(gridSize(g), at).toEqual(GUARD_SPRITES[kind]);
+          expect(raggedRows(g), at).toEqual([]);
+          expect(invalidColours(g), at).toEqual([]);
+          expect(count(g, MISSING), `${at} painted a letter its palette lacks`).toBe(0);
+          expect(countFilled(g), at).toBeGreaterThan(kind === 'knight' ? 500 : 180);
+        }
+    });
+
+    it.each(FOOT_KINDS)('keeps the legs of %s apart on every walk and idle frame', (kind) => {
+      // Hose and boots only: a weapon held low is not a leg.
+      const pal = paletteFor(kind, TRIM);
+      const legs = new Set(['P', 'p', 'o', 'O', 'B', 'b', 'M'].map((ch) => pal[ch]!));
+      for (const pose of [...poses('walk'), ...poses('idle')]) {
+        const g = guardGrid(kind, pose, 0, TRIM);
+        for (const y of [29, 30]) {
+          const { runs, gap } = legRuns(g[y]!, legs);
+          expect(runs, `${kind} ${poseKey(pose)} row ${y}`).toBe(2);
+          // Three columns, so the outline pass cannot fill the whole gap from both sides.
+          expect(gap, `${kind} ${poseKey(pose)} row ${y}`).toBeGreaterThanOrEqual(MIN_GAP);
+        }
+      }
+    });
+
+    it('stands the horse on two separate pairs of legs on every walk frame', () => {
+      const pal = paletteFor('knight', TRIM);
+      const hooves = new Set([pal['7']!]);
+      for (const pose of poses('walk')) {
+        const g = guardGrid('knight', pose, 0, TRIM);
+        const rows = [HOOF_ROW, HOOF_ROW - 1, HOOF_ROW - 2, HOOF_ROW - 3].map((y) => legRuns(g[y]!, hooves).runs);
+        expect(rows.reduce((a, b) => a + b, 0), poseKey(pose)).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it.each(KINDS)('moves %s on every walk frame and breathes when it stands', (kind) => {
+      const walks = poses('walk').map((p) => shape(guardGrid(kind, p, 0, TRIM)));
+      expect(new Set(walks).size).toBe(6);
+      const idles = poses('idle').map((p) => shape(guardGrid(kind, p, 0, TRIM)));
+      expect(new Set(idles).size).toBeGreaterThan(1);
+      const attacks = poses('attack').map((p) => shape(guardGrid(kind, p, 0, TRIM)));
+      expect(new Set(attacks).size, 'four distinct attack frames').toBe(4);
+    });
+
+    it.each(KINDS)('drops %s all the way: the last death frame lies on the ground', (kind) => {
+      const h = GUARD_SPRITES[kind].h;
+      const standing = guardGrid(kind, { kind: 'idle', frame: 0 }, 0, TRIM);
+      const fallen = guardGrid(kind, { kind: 'death', frame: 3 }, 0, TRIM);
+      expect(topRow(standing)).toBeLessThan(h * 0.15);
+      expect(topRow(fallen)).toBeGreaterThan(h * 0.35);
+      // And the fall moves down frame by frame.
+      const tops = poses('death').map((p) => topRow(guardGrid(kind, p, 0, TRIM)));
+      for (let i = 1; i < tops.length; i++) expect(tops[i], `death${i}`).toBeGreaterThanOrEqual(tops[i - 1]!);
+    });
+
+    it.each(KINDS)('wears the team trim on %s in every pose, and the trim changes nothing else', (kind) => {
+      for (const pose of ALL_POSES) {
+        const a = guardGrid(kind, pose, 1, TRIM).flat();
+        const b = guardGrid(kind, pose, 1, OTHER_TRIM).flat();
+        expect(a.includes(TRIM), poseKey(pose)).toBe(true);
+        // Every cell that differs is a trim cell, its shade, or an outline cell next to one.
+        const changed = a.filter((c, i) => c !== b[i]).length;
+        const trimCells = a.filter((c) => c === TRIM).length;
+        expect(changed, poseKey(pose)).toBeLessThanOrEqual(trimCells * 4);
+        expect(b.includes(TRIM), poseKey(pose)).toBe(false);
+      }
+    });
+
+    it.each(KINDS)('counts %s\'s rank in gold studs, one more per rank, and nothing else gold', (kind) => {
+      for (const pose of [...poses('idle'), ...poses('walk'), ...poses('attack'), { kind: 'hit' } as const]) {
+        const studs = RANKS.map((r) => count(guardGrid(kind, pose, r, TRIM), RANK_GOLD));
+        expect(studs[0], `${poseKey(pose)} marks a recruit`).toBe(0);
+        for (let r = 1; r < studs.length; r++) {
+          expect(studs[r], `${poseKey(pose)} rank ${r}`).toBe(studs[r - 1]! + 4);
+        }
+      }
+      expect(baseColours(kind)).not.toContain(RANK_GOLD);
+    });
+
+    it.each(KINDS)('marks %s\'s rank rather than redrawing it', (kind) => {
+      const recruit = guardGrid(kind, { kind: 'idle', frame: 0 }, 0, TRIM);
+      const veteran = guardGrid(kind, { kind: 'idle', frame: 0 }, MAX_RANK, TRIM);
+      const changed = recruit.flat().filter((c, i) => c !== veteran.flat()[i]).length;
+      expect(changed / countFilled(recruit)).toBeLessThanOrEqual(0.06);
+    });
+  });
+
+  it('clamps an out-of-range rank instead of throwing, and keys the clamped rank', () => {
+    const pose: Pose = { kind: 'idle', frame: 0 };
+    for (const kind of KINDS) {
+      const top = guardGrid(kind, pose, MAX_RANK, TRIM);
+      for (const over of [MAX_RANK + 1, 99, Number.POSITIVE_INFINITY]) {
+        expect(shape(guardGrid(kind, pose, over, TRIM)), `${kind} rank ${over}`).toBe(shape(top));
+      }
+      expect(shape(guardGrid(kind, pose, -1, TRIM))).toBe(shape(guardGrid(kind, pose, 0, TRIM)));
+      expect(guardGrid(kind, pose, 2.9, TRIM)).toBe(guardGrid(kind, pose, 2, TRIM));
+    }
+    expect(clampRank(Number.NaN)).toBe(0);
+  });
+
+  it('builds each grid once and keys it on everything that varies', () => {
+    const pose: Pose = { kind: 'walk', frame: 2 };
+    expect(guardGrid('archer', pose, 1, TRIM)).toBe(guardGrid('archer', pose, 1, TRIM));
+    const keys = new Set<string>();
+    for (const kind of KINDS)
+      for (const p of ALL_POSES)
+        for (const rank of RANKS)
+          for (const trim of [TRIM, OTHER_TRIM]) keys.add(guardKey(kind, p, rank, trim));
+    expect(keys.size).toBe(KINDS.length * ALL_POSES.length * RANKS.length * 2);
+  });
+
+  it('gives the priest the red cross, worn by nothing else', () => {
+    for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
+      expect(count(guardGrid('priest', pose, 0, TRIM), CROSS_RED), poseKey(pose)).toBeGreaterThanOrEqual(8);
+      for (const kind of KINDS.filter((k) => k !== 'priest'))
+        expect(count(guardGrid(kind, pose, 0, TRIM), CROSS_RED), kind).toBe(0);
+    }
+  });
+
+  it('keeps the priest\'s blessing light inside the frame on every cast frame', () => {
+    // The light is the glow's two colours. The outline needs row 0 for its
+    // ink, so light on row 0 is light the top of the frame has cut.
+    const pal = paletteFor('priest', TRIM);
+    const light = new Set([pal['!']!, pal['?']!]);
+    for (const pose of poses('attack')) {
+      const g = guardGrid('priest', pose, 0, TRIM);
+      const top = g.findIndex((r) => r.some((c) => c !== null && light.has(c)));
+      expect(top, poseKey(pose)).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the spearman\'s resting spearhead on the grid on every walk and idle frame', () => {
+    // The head is five rows of steel past the shaft's end. The shaft is the
+    // leftmost wood under the head; the helmet's steel starts two columns
+    // right of the spear, so steel within a column of the shaft is the head.
+    const pal = paletteFor('foot_soldier', TRIM);
+    const steel = new Set([pal.Z!, pal.z!]);
+    for (const pose of [...poses('walk'), ...poses('idle')]) {
+      const g = guardGrid('foot_soldier', pose, 0, TRIM);
+      const shaft = Math.min(...g.slice(8, 15).flatMap((r) => r.flatMap((c, x) => (c === pal.R ? [x] : []))));
+      const head = g.slice(0, 14).filter((r) => r.slice(shaft, shaft + 3).some((c) => c !== null && steel.has(c)));
+      expect(head.length, poseKey(pose)).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('keeps a cell of air between the upright spearhead and the helmet, at rest and in the recoil', () => {
+    // The spearhead spans the shaft's two columns and one past them. On each
+    // of its rows, the cell beyond its right edge holds nothing painted: it is
+    // empty or the outline's ink. A spearhead touching the helmet has the
+    // helmet's steel there.
+    const pal = paletteFor('foot_soldier', TRIM);
+    const painted = new Set(Object.values(pal));
+    const steel = new Set([pal.Z!, pal.z!]);
+    for (const pose of [...poses('walk'), ...poses('idle'), { kind: 'hit' } as const]) {
+      const g = guardGrid('foot_soldier', pose, 0, TRIM);
+      const shaft = Math.min(...g.slice(8, 15).flatMap((r) => r.flatMap((c, x) => (c === pal.R ? [x] : []))));
+      let rows = 0;
+      for (let y = 0; y < 6; y++) {
+        const row = g[y]!;
+        const edge = Math.max(-1, ...[shaft, shaft + 1, shaft + 2].filter((x) => steel.has(row[x] ?? '')));
+        if (edge < 0) continue;
+        rows++;
+        const next = row[edge + 1] ?? null;
+        expect(next !== null && painted.has(next), `${poseKey(pose)} row ${y} col ${edge + 1}`).toBe(false);
+      }
+      expect(rows, `${poseKey(pose)} spearhead rows`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  describe('on the bastion floor', () => {
+    /** Every seed the ground painter tells apart: its moduli 3 to 8 repeat after 840. */
+    const FLOOR_SEEDS = 840;
+    /** Brightness steps, of 255, between the cloth and the floor. */
+    const CLEAR_OF_FLOOR = 80;
+    const mean = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+    /** The mean brightness of the floor the game paints. */
+    const floor = mean(Array.from({ length: FLOOR_SEEDS }, (_, seed) => {
+      const tile = makePixelGrid(BASTION_TILE_GRID, BASTION_TILE_GRID);
+      paintBastionGround(tile, seed);
+      return mean(tile.flatMap((r) => r.flatMap((c) => (c ? [luma(c)] : []))));
+    }));
+
+    it.each(KINDS)('dresses %s in cloth far brighter than the floor, in every pose', (kind) => {
+      const pal = paletteFor(kind, TRIM);
+      const cloth = new Set([pal.C!, pal.c!, pal.d!, pal.D!]);
+      for (const pose of ALL_POSES) {
+        const cells = guardGrid(kind, pose, 0, TRIM).flatMap((r) => r.flatMap((c) => (c !== null && cloth.has(c) ? [luma(c)] : [])));
+        expect(cells.length, `${poseKey(pose)} shows cloth`).toBeGreaterThan(20);
+        expect(mean(cells) - floor, poseKey(pose)).toBeGreaterThan(CLEAR_OF_FLOOR);
+      }
+    });
+
+    /** The heroes' trims, which the retinue wears (`SP_TRIM` in `legacy/game.js`). */
+    const HERO_TRIMS = ['#39FF14', '#FFB400', '#FFCC00', '#FF7A1A', '#3A5CC8', '#CC3300'];
+
+    it.each(KINDS)('keeps the cloth of %s apart from steel, skin, the rank gold and every trim', (kind) => {
+      // Straight distance between two colours, channel by channel.
+      const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      const apart = (a: string, b: string): number => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]!));
+      for (const trim of HERO_TRIMS) {
+        const pal = paletteFor(kind, trim);
+        for (const cloth of ['C', 'c', 'd', 'D'])
+          for (const other of ['Z', 'z', 'v', 'V', 'S', 's', 'k', '+', '*', '#'])
+            expect(apart(pal[cloth]!, pal[other]!), `${cloth} ${pal[cloth]} beside ${other} ${pal[other]}`).toBeGreaterThanOrEqual(28);
+      }
+    });
+  });
+
+  it('shares no colour with the garrison: the soldiers and the commander', () => {
+    // An allied guard and an enemy painted in one colour read as one side.
+    // The team trim is the hero's to pick and is left out. The garrison's
+    // palettes are flattened however they nest.
+    const colours = (o: unknown): string[] =>
+      typeof o === 'string' ? [o] : Object.values(o as Record<string, unknown>).flatMap(colours);
+    const enemy = new Set([...colours(SOLDIER_PALETTES), ...colours(COMMANDER_COLOURS)].map((c) => c.toUpperCase()));
+    const shared = new Set<string>();
+    for (const kind of KINDS) {
+      const { '*': _trim, '#': _shade, ...own } = paletteFor(kind, TRIM);
+      for (const [letter, c] of Object.entries(own)) if (enemy.has(c.toUpperCase())) shared.add(`${kind} ${letter} ${c}`);
+    }
+    expect([...shared]).toEqual([]);
   });
 
   it('puts the knight on a horse that is actually visible', () => {
-    // Wider than a tile is the silhouette test: a mounted body cannot be
-    // mistaken for a man on foot at any distance, whatever its palette.
-    expect(GUARD_SPRITES.knight.w).toBeGreaterThan(GUARD_SPRITES.archer.w);
-    const horse = GUARD_PALETTES.knight.horse;
-    expect(horse, 'the knight has no horse colour').toBeDefined();
-    const g = buildGuardGrid('knight', 'mid', 0);
-    let n = 0;
-    for (const row of g) for (const cell of row) if (cell === horse) n++;
-    expect(n, 'the horse is barely painted').toBeGreaterThan(20);
-    // And four legs under it, which the stride test above pins per frame.
-    expect(LEG_RUNS.knight).toBe(4);
+    const coat = new Set(['1', '2', '3', '4'].map((k) => HORSE[k]!));
+    const g = guardGrid('knight', { kind: 'idle', frame: 0 }, 0, TRIM);
+    expect(g.flat().filter((c) => c && coat.has(c)).length).toBeGreaterThan(250);
   });
 
-  it('gives the foot soldier a shield, which is bulk on its leading side', () => {
-    // Everything is drawn facing +x, so the shield is filled cells on the right
-    // half. Measured against the archer, whose leading side carries a bow: a
-    // shield is a solid slab and a bow is a line, so the difference is real
-    // rather than a matter of a pixel or two.
-    const leadingCells = (kind: GuardKind): number => {
-      const g = buildGuardGrid(kind, 'mid', 0);
-      const width = GUARD_SPRITES[kind].w;
+  it('gives the foot soldier a shield: a solid slab on its leading side where the archer has a bow', () => {
+    // Interior cells, filled on all four sides, past the chest: a slab has
+    // dozens, a bow stave and an arm have next to none.
+    const leading = (kind: GuardKind): number => {
+      const g = guardGrid(kind, { kind: 'idle', frame: 0 }, 0, TRIM);
       let n = 0;
-      for (const row of g)
-        for (let x = Math.floor(width / 2); x < width; x++) if (row[x]) n++;
+      for (let y = 1; y < g.length - 1; y++)
+        for (let x = 23; x < g[0]!.length - 1; x++)
+          if (g[y]![x] && g[y - 1]![x] && g[y + 1]![x] && g[y]![x - 1] && g[y]![x + 1]) n++;
       return n;
     };
-    expect(leadingCells('foot_soldier'), 'no shield on the foot soldier')
-      .toBeGreaterThan(leadingCells('archer'));
+    expect(leading('foot_soldier')).toBeGreaterThan(leading('archer'));
   });
 
-  it('draws every kind differently, so they are told apart on sight', () => {
-    const shapes = KINDS.map((kind) => shapeOf(buildGuardGrid(kind, 'mid', 0)));
-    expect(new Set(shapes).size).toBe(KINDS.length);
-  });
-
-  /**
-   * "Different" is not enough for the priest, so this measures how different.
-   *
-   * The check above passes on a one-pixel difference, which is the whole
-   * distance between two sprites that are the same body with a recoloured hood.
-   * The priest is the one guard the player has exactly one of and cannot get
-   * back, so picking it out of a scrum is a thing the art has to do rather than
-   * a thing the player has to remember — and the pairwise minimum below is the
-   * floor for that being true.
-   *
-   * A third of the sprite is the threshold and the measured figures are 97%,
-   * 117% and 103% of its filled cells (a share can exceed 100% because a cell
-   * the priest leaves empty and another kind fills counts as a difference). So
-   * this fails long before the silhouettes converge, and it does not fail for a
-   * palette tweak.
-   */
-  it('keeps the priest plainly apart from every other kind', () => {
-    const priest = buildGuardGrid('priest', 'mid', 0);
-    const body = countFilled(priest);
-    for (const kind of KINDS) {
-      if (kind === 'priest') continue;
-      const share = differingCells(priest, buildGuardGrid(kind, 'mid', 0)) / body;
-      expect(share, `the priest differs from the ${kind} by only ${(share * 100).toFixed(0)}%`)
-        .toBeGreaterThan(0.33);
-    }
+  it('draws every kind differently', () => {
+    const idle: Pose = { kind: 'idle', frame: 0 };
+    const masks = KINDS.map((k) => mask(guardGrid(k, idle, 0, TRIM)));
+    expect(new Set(masks).size).toBe(KINDS.length);
   });
 
   /**
-   * The priest's own version of the leg check, on the rows a robe would cover.
-   *
-   * A floor-length cassock is the obvious way to dress this kind and it is
-   * exactly the fusion recorded in guard-grids.ts: a hem is one band of cloth
-   * across the boot row, which merges the legs on *every* frame rather than
-   * only at full swing. The shared check above reads BOOT_ROW; this one reads
-   * the three rows a hem would reach, so a robe that stopped one pixel short of
-   * the floor is caught too.
-   *
-   * BOOT_ROW - 3 is deliberately not included: the staff's shaft ends there and
-   * is a legitimate third run, being neither a leg nor anywhere near one.
+   * Structure is never painted in the outline ink: the ink is what
+   * `selectiveOutline` darkens toward, and a part painted in it reads as a
+   * seam. Checked against the source, since a finished grid cannot tell them apart.
    */
-  it('keeps the priest\'s robe clear of its legs on every frame and rank', () => {
-    const outline = GUARD_PALETTES.priest['edge']!;
-    for (const frame of FRAMES)
-      for (const rank of RANKS)
-        for (const row of [BOOT_ROW - 2, BOOT_ROW - 1, BOOT_ROW]) {
-          const g = buildGuardGrid('priest', frame, rank);
-          expect(bodyRuns(g, row, outline), `priest ${frame} r${rank} row ${row}`).toBe(2);
-        }
-  });
-
-  // Pairwise, not "the top differs from the bottom". A ladder that draws one
-  // pip for rank 1 and the same one pip for rank 2 passes that weaker check on
-  // both ends and still leaves the player unable to read the middle of it.
-  it.each(KINDS)('gives %s a distinguishable grid at every rank', (kind) => {
-    const shapes = RANKS.map((rank) => shapeOf(buildGuardGrid(kind, 'mid', rank)));
-    for (const [i, a] of shapes.entries())
-      for (const [j, b] of shapes.entries())
-        if (i < j) expect(a, `${kind} rank ${i} and rank ${j} draw the same sprite`).not.toBe(b);
-  });
-
-  // The countable half of the device: one more mark per rank, in a colour used
-  // for nothing else on the sprite. Strictly increasing rather than an exact
-  // pip geometry, so widening a pip is not a test edit — what must not change
-  // is that a higher rank shows visibly more of it.
-  it.each(KINDS)('adds a mark per rank for %s, in a colour it uses nowhere else', (kind) => {
-    const gold = GUARD_PALETTES[kind]['rank']!;
-    const marks = RANKS.map((rank) => countColour(buildGuardGrid(kind, 'mid', rank), gold));
-    expect(marks[0], `${kind} marks a recruit`).toBe(0);
-    for (const [i, n] of marks.entries())
-      if (i > 0) expect(n, `${kind} rank ${i} is no louder than rank ${i - 1}`)
-        .toBeGreaterThan(marks[i - 1]!);
-  });
-
-  /**
-   * The insignia has to be an insignia.
-   *
-   * A rank that changes a large share of the sprite is a redraw, and a redrawn
-   * guard is a guard the player has to identify again. Measured against rank
-   * 0's filled count and including colour-only changes, because overpainting a
-   * pauldron gold costs no pixels and is exactly as loud as adding one.
-   */
-  it.each(KINDS)('marks %s\'s rank rather than redrawing it', (kind) => {
-    const recruit = buildGuardGrid(kind, 'mid', 0);
-    const veteran = buildGuardGrid(kind, 'mid', MAX_RANK);
-    const share = differingCells(recruit, veteran) / countFilled(recruit);
-    expect(share, `${kind}'s rank badge covers ${(share * 100).toFixed(1)}% of the sprite`)
-      .toBeLessThanOrEqual(RANK_BADGE_BUDGET);
-  });
-
-  /**
-   * Out-of-range ranks clamp, and the clamp is the drawn one.
-   *
-   * Clamping rather than ignoring is guard-grids.ts's decision and this is the
-   * test of it: rank 4 draws the rank-3 sprite exactly, so a caller that got
-   * ahead of the ladder shows a veteran rather than silently showing a recruit.
-   * Below zero goes the other way for the same reason. Neither throws — a
-   * renderer that can take down the frame loop over a number it could clamp is
-   * a bad trade for art.
-   *
-   * The fourth-insignia half is the equality itself: if a fourth pip were drawn
-   * anywhere, rank 4 would not be rank 3's sprite.
-   */
-  it.each(KINDS)('clamps an out-of-range rank on %s instead of throwing', (kind) => {
-    const top = shapeOf(buildGuardGrid(kind, 'mid', MAX_RANK));
-    const recruit = shapeOf(buildGuardGrid(kind, 'mid', 0));
-    for (const over of [MAX_RANK + 1, MAX_RANK + 9, 99])
-      expect(shapeOf(buildGuardGrid(kind, 'mid', over)), `${kind} at rank ${over}`).toBe(top);
-    for (const under of [-1, -99])
-      expect(shapeOf(buildGuardGrid(kind, 'mid', under)), `${kind} at rank ${under}`).toBe(recruit);
-    // A fraction is a rank between two marks, and half a pip is not a thing the
-    // device can draw. It floors, so 2.9 is still a rank 2.
-    expect(shapeOf(buildGuardGrid(kind, 'mid', 2.9))).toBe(shapeOf(buildGuardGrid(kind, 'mid', 2)));
-  });
-
-  it.each(KINDS)('emits only colours a canvas fillStyle can take for %s', (kind) => {
-    for (const frame of FRAMES)
-      for (const rank of RANKS)
-        expect(invalidColours(buildGuardGrid(kind, frame, rank)), `${kind} ${frame} r${rank}`)
-          .toEqual([]);
-  });
-
-  it('is deterministic, so the sprite cache can key on kind, frame and rank alone', () => {
-    for (const kind of KINDS)
-      for (const frame of FRAMES)
-        for (const rank of RANKS)
-          expect(shapeOf(buildGuardGrid(kind, frame, rank)))
-            .toBe(shapeOf(buildGuardGrid(kind, frame, rank)));
-  });
-
-  it('routes buildGuardGrid through the same builders the table exposes', () => {
-    for (const kind of KINDS)
-      expect(shapeOf(buildGuardGrid(kind, 'a', 2)))
-        .toBe(shapeOf(GUARD_GRID_BUILDERS[kind]('a', 2)));
-  });
-
-  /**
-   * The retinue must not be mistakable for the cavern's garrison, and the
-   * strongest form of that is sharing no paint with it at all.
-   *
-   * Stated as disjoint colour sets rather than as "guards are lighter", which
-   * was the first version and is false: the foot soldier's violet is darker
-   * than the spearman's bronze, and the rule would have had to be weakened
-   * until it stopped meaning anything. Disjointness is the property the palette
-   * was actually built to have, so it is the one asserted.
-   *
-   * Case-insensitive, because two spellings of the same colour are the same
-   * colour on a canvas and this check exists to catch a collision, not a
-   * spelling.
-   */
-  it('shares no colour with the enemy soldiers', () => {
-    const enemy = new Set(
-      Object.values(SOLDIER_PALETTES).flatMap((p) => Object.values(p)).map((c) => c.toLowerCase()),
-    );
-    const shared = Object.values(GUARD_PALETTES)
-      .flatMap((p) => Object.values(p))
-      .map((c) => c.toLowerCase())
-      .filter((c) => enemy.has(c));
-    expect([...new Set(shared)], 'a guard is painted in a cavern soldier\'s colour').toEqual([]);
-  });
-
-  // The other half of the "reads as friendly" argument: the three enemies share
-  // nothing, the whole retinue shares a livery. If a kind drifted onto its own
-  // violet the retinue would stop reading as one body, and nothing on screen
-  // would say so — the sprites would each still look fine alone.
-  it('paints the whole retinue in one livery and one promotion gold', () => {
-    // Named explicitly rather than looped over a key list: the three shared
-    // slots are the argument, and a loop keyed on strings needs an index
-    // signature the palette deliberately does not have.
-    expect(new Set(KINDS.map((k) => GUARD_PALETTES[k].livery)).size, 'livery drifted').toBe(1);
-    expect(new Set(KINDS.map((k) => GUARD_PALETTES[k].liveryHi)).size, 'liveryHi drifted').toBe(1);
-    expect(new Set(KINDS.map((k) => GUARD_PALETTES[k].rank)).size, 'rank drifted').toBe(1);
-  });
-
-  /**
-   * The precondition bodyRuns needs: structure is never painted in the seam
-   * colour.
-   *
-   * Checked against the source, because it cannot be checked against a grid.
-   * Once pixelOutline has run, a seam cell and a structural cell of the same
-   * colour are the same cell and nothing downstream can tell them apart — which
-   * is precisely how a leg check can report zero legs on a row that is entirely
-   * feet. soldier-grids.test.ts carries the full account of why every attempt
-   * to ask this of the finished grid fails; this is the same check, scoped to
-   * this file's builders.
-   *
-   * File-wide rather than per builder, and for the same reason it is there:
-   * buildGuardBody and drawRankPips carry the belt and the badge and have no
-   * pixelOutline call of their own, so a per-function scope would skip the two
-   * helpers every kind's structure actually comes from.
-   */
-  it('reaches for the seam colour nowhere but the pixelOutline call', () => {
-    const source = readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), 'guard-grids.ts'),
-      'utf8',
-    );
-    // The comments discuss the seam colour by name at length. Stripping them
-    // first is the difference between a check and a tripwire on its own
-    // documentation.
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-
-    // The seam colours are whatever the pixelOutline calls are actually passed,
-    // read off those call sites rather than written down here, so the check
-    // survives a rename of the palette slot.
-    const parsed = [...code.matchAll(/pixelOutline\(\s*\w+\s*,\s*([^)]+?)\s*\)/g)];
-    const calls = (code.match(/pixelOutline\(/g) ?? []).length;
-
-    // A call the pattern cannot read yields no seam colour, that builder's
-    // structure goes unexamined and nothing goes red. Silent exemption is the
-    // worst failure a check like this can have, so an unreadable call is an
-    // assertion failure rather than an abstention.
-    expect(calls, 'no pixelOutline call found to read the seam colour from').toBeGreaterThan(0);
-    expect(parsed.length, 'a pixelOutline call did not parse, so its builder would go unchecked')
-      .toBe(calls);
-
-    const seams = new Set(parsed.map((m) => m[1]!.replace(/!$/, '').trim()));
-    const offenders = code
-      .split('\n')
-      .map((line, i) => ({ line: line.trim(), n: i + 1 }))
-      .filter(({ line }) => [...seams].some((seam) => line.includes(seam)))
-      .filter(({ line }) => !line.includes('pixelOutline'));
-
-    expect(offenders, `structure painted in the seam colour: ${JSON.stringify(offenders)}`)
-      .toEqual([]);
-  });
-});
-
-/**
- * The mounts nothing is riding yet.
- *
- * One of these four is the knight; the other three are finished art kept for a
- * second mounted kind rather than deleted. Art with no caller is art nobody
- * notices breaking, so every name in KNIGHT_VARIANT_NAMES is held to the same
- * rules as the sprites in play: the right box, real colours, a full grid, and
- * every frame and rank buildable. An unused mount that stops meeting them is a
- * bug now rather than a surprise on the day something starts riding it.
- */
-describe('every mount, ridden or not', () => {
-  it('builds at the mounted sprite size for every frame and rank', () => {
-    for (const name of KNIGHT_VARIANT_NAMES) {
-      for (const frame of FRAMES) {
-        for (const rank of RANKS) {
-          const grid = KNIGHT_VARIANTS[name](frame, rank);
-          expect(gridSize(grid), `${name} ${frame} rank ${rank}`)
-            .toEqual({ w: GUARD_SPRITES.knight.w, h: GUARD_SPRITES.knight.h });
-          expect(raggedRows(grid), `${name} has rows of different lengths`).toEqual([]);
-          expect(invalidColours(grid), `${name} painted something that is not a hex colour`)
-            .toEqual([]);
-          expect(countFilled(grid), `${name} ${frame} rank ${rank} drew almost nothing`)
-            .toBeGreaterThan(40);
-        }
+  it('reaches for the outline ink nowhere but the outline calls', () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), 'guards');
+    const offenders: string[] = [];
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+      const code = readFileSync(resolve(dir, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+      for (const line of code.split('\n')) {
+        if (!line.includes('GUARD_INK')) continue;
+        if (/selectiveOutline\(g, GUARD_INK\)|export const GUARD_INK|import .*GUARD_INK/.test(line)) continue;
+        offenders.push(`${file}: ${line.trim()}`);
       }
     }
-  });
-
-  it('has the knight the retinue rides among them', () => {
-    // The `knight` row of GUARD_GRID_BUILDERS has to BE one of these, not a
-    // fifth mount that drifted from all four.
-    const ridden = JSON.stringify(GUARD_GRID_BUILDERS.knight('mid', 0));
-    const matches = KNIGHT_VARIANT_NAMES
-      .filter((name) => JSON.stringify(KNIGHT_VARIANTS[name]('mid', 0)) === ridden);
-    expect(matches, 'the retinue rides a mount that is in no variant row').not.toEqual([]);
+    expect(offenders).toEqual([]);
+    for (const kind of KINDS) expect(baseColours(kind)).not.toContain(GUARD_INK);
   });
 });

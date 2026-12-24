@@ -5,8 +5,10 @@
  */
 
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { get as httpGet } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -607,6 +609,33 @@ describe('serving the client', () => {
 
   it('serves the page at /index.html, which is what a copied link often has', async () => {
     expect(await get('/index.html')).toMatchObject({ status: 200, body: PAGE });
+  });
+
+  /** The page as it crosses the wire, with nothing unpacking it on the way. */
+  const raw = (acceptEncoding?: string) => new Promise<{ encoding?: string; vary?: string; body: Buffer }>((resolve, reject) => {
+    const headers = acceptEncoding === undefined ? {} : { 'accept-encoding': acceptEncoding };
+    httpGet({ host: '127.0.0.1', port: server.port, path: '/', headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => resolve({
+        encoding: res.headers['content-encoding'], vary: res.headers.vary, body: Buffer.concat(chunks),
+      }));
+    }).on('error', reject);
+  });
+
+  it('sends the page compressed to a browser that takes gzip', async () => {
+    const res = await raw('gzip, deflate, br');
+    expect(res.encoding).toBe('gzip');
+    expect(res.vary).toBe('accept-encoding');
+    expect(gunzipSync(res.body).toString()).toBe(PAGE);
+  });
+
+  it('sends the page plain to a client that does not take gzip', async () => {
+    for (const accepted of [undefined, 'br', 'gzip;q=0']) {
+      const res = await raw(accepted);
+      expect(res.encoding, String(accepted)).toBeUndefined();
+      expect(res.body.toString(), String(accepted)).toBe(PAGE);
+    }
   });
 
   it('forbids caching the page, so a rebuild is never served stale', async () => {

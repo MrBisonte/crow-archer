@@ -68,6 +68,61 @@ export function pixelOutline(g: PixelGrid, c: string): PixelGrid {
   return out;
 }
 
+/**
+ * The same outline pass, coloured by what it outlines.
+ *
+ * Each outline cell takes the darkest colour it touches, mixed most of the way
+ * toward `ink`. A green cloak gets a green-black edge and a face a brown-black
+ * one, so the silhouette stays as dark as a flat outline while the parts inside
+ * it stop reading as one cut-out. Which cells are filled is exactly what
+ * `pixelOutline` fills, so the leg-gap arithmetic holds for both.
+ */
+export function selectiveOutline(g: PixelGrid, ink: string, amount = 0.72): PixelGrid {
+  const h = g.length, w = g[0]?.length ?? 0;
+  const out: (string | null)[][] = g.map((row) => row.slice());
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (g[y]?.[x]) continue;
+      let darkest: string | null = null;
+      for (const c of [g[y]?.[x - 1], g[y]?.[x + 1], g[y - 1]?.[x], g[y + 1]?.[x]]) {
+        if (c && (darkest === null || luma(c) < luma(darkest))) darkest = c;
+      }
+      const row = out[y];
+      if (darkest && row) row[x] = mixHex(darkest, ink, amount);
+    }
+  return out;
+}
+
+/** Relative brightness of a `#rrggbb` colour, 0 to 255. */
+export function luma(hex: string): number {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+}
+
+/** The red, green and blue channels of a `#rrggbb` colour, 0 to 255 each. */
+function channels(hex: string): [number, number, number] {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+/** Three channel values, each rounded, as an upper-case `#RRGGBB` colour. */
+function toHex(rgb: readonly number[]): string {
+  return '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0').toUpperCase()).join('');
+}
+
+/**
+ * A `#rrggbb` colour moved `t` of the way to another, in upper case. Values of
+ * `t` outside 0..1 are the caller's to avoid.
+ */
+export function mixHex(a: string, b: string, t: number): string {
+  const to = channels(b);
+  return toHex(channels(a).map((x, i) => x + (to[i]! - x) * t));
+}
+
+/** A `#rrggbb` colour with each channel scaled by `k` toward black, in upper case. */
+export function shadeHex(hex: string, k: number): string {
+  return toHex(channels(hex).map((x) => x * k));
+}
+
 /** Fills an upward-pointing triangle, apex up, base centered at (cx, baseY). */
 export function pixelTriangleUp(g: PixelGrid, cx: number, baseY: number, halfW: number, h: number, c: string): void {
   for (let i = 0; i < h; i++) {

@@ -19,6 +19,8 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -64,6 +66,16 @@ const MAX_CATCHUP_TICKS = 5;
 
 /** Frames larger than this are refused before they are parsed. */
 const MAX_FRAME_BYTES = 8 * 1024;
+
+const gzipped = promisify<string, Buffer>(gzip);
+
+/** Whether the browser asking said it can unpack gzip. A quality of 0 is a refusal. */
+export function takesGzip(accepted: string | undefined): boolean {
+  return (accepted ?? '').split(',').some((part) => {
+    const [name, quality] = part.split(';q=').map((s) => s.trim());
+    return name === 'gzip' && Number(quality ?? 1) > 0;
+  });
+}
 
 /** How often the volume is measured for the alert bands. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -303,7 +315,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       return;
     }
-    void clientPage.read().then((html) => {
+    void clientPage.read().then(async (html) => {
       if (html === null) {
         // Sockets still work. Saying so beats a bare 404 for the one person
         // who will ever see this, who is running a server with no build.
@@ -314,12 +326,18 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       // stale page is a stale client: it may hold an old PROTOCOL_VERSION, and
       // it silently lacks whatever the last build added, which is a confusing
       // way to lose an evening. The page is one request per join, not per frame.
-      res
-        .writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store, must-revalidate',
-        })
-        .end(html);
+      const headers = {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store, must-revalidate',
+        vary: 'accept-encoding',
+      };
+      if (!takesGzip(req.headers['accept-encoding']?.toString())) {
+        res.writeHead(200, headers).end(html);
+        return;
+      }
+      // The whole client is one inlined page, and gzip sends a third of it.
+      const packed = await gzipped(html);
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip' }).end(packed);
     });
   });
 

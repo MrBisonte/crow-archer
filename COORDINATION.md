@@ -4,10 +4,9 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-21`, cut from `master` at `7dc76d0`.**
-Round 20 merged as PR #60: the four round-16 calls and one of each hero per
-team, protocol version 6. Round 21 is open. It builds the forest art round
-below (F1 to F5). The
+**Current round: `integration/round-22`, cut from `master` at `f578da5`.**
+Round 21 merged as PR #61: the forest art round, protocol version 7. Round 22
+is open. It builds the character art round below (C0 to C2). The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -60,12 +59,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `7dc76d0`, `STALE` otherwise. `In r21` is whether Merger has merged
+`master` at `f578da5`, `STALE` otherwise. `In r22` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r21 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r22 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-21` | Assemble round 21, the forest art round; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7dc76d0` (PR #60). Not pushed yet. F2 and F5 sim: tiles PATH, MEADOW, FLOWERS, TALL_GRASS and the 2x2 OAK; the forest generator lays them; an oak burns whole; grass chars to ash under a blast or a burning patch and regrows as itself; protocol version 7. F1: the canvas scale snaps down to whole device pixels per art pixel. Tile plumbing: painters read their neighbours; live water leaves a 4 px shore on sides that face land; a tops layer draws after the bodies in both views. F2 to F5 art: forest-tiles.ts paints four tree looks, the 2x2 oak, four rocks, pond banks, seamless grass, meadow, flowers, tall grass with front blades, and paths. Review sheet waits on Alex. |
+| `Merger` | `integration/round-22` | Assemble round 22, the character art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `f578da5` (PR #61). Agent branches merge here, never to `origin`. Pushed on 12-24 for a draft PR into `master`. All nine C1 art branches merged (pilot, ranger, sapper, wizard, knight, skeletons and rats, garrison and commander, guards, crows, castle bosses). A four-area review and its four fix branches merged on 12-24: 11 important defects fixed with tests, dead code and stale comments removed. Held for Alex: looks A or B per character, the shared paint kit, two older commander bugs, one-cell texture detail. Looks picked by Alex: archer A, wizard A, knight B, ranger A, sapper B, skeleton B, rat A, crow A, soldiers A, commander A, guards B, darkarcher B, darkknight B, minotaur B. Also decided: shared paint kit this round, skeleton widened 4 px, commander facing and hit pose fixed, every one-cell mark made 2 cells, four art leftovers fixed. Six agents delete the losing looks and make those fixes. All six pick branches merged: crows 800ed14, bosses d3bdd2a, heroes 725e26b, skeletons and rats 816d4d4, guards 33192d2, soldiers and commander b69771b. The ?looks= switch (looks.ts and its test) is deleted. Skeleton frame is 34x43, not 34x38: the femur also cut through the top. Shared paint kit merged (048edea): paint-kit.ts, cell-plot.ts, posed-canvas.ts and fade.ts hold the helpers that nine branches had copied; 13124 grid fingerprints unchanged. Built page 631,652 B. Sheets remade with the kept looks only. Match shots hit a body from feet to head (PLAYER_BODY_RISE 28). The server sends the page gzipped, 632 KB to 210 KB. Shots, arms, ice, nets and the mark follow the taller bodies; matches show every hero's attack. Frozen soldiers and a stunned crow king hold still; falls run through a boss entrance; the boss flash reads the shared figure. The knight's spear lies on the ground in every death frame. Merged the boss branch: a 70 px minotaur, no one-cell marks on the three bosses. A test holds where a match draws its shots. Merged the guard branch: pale cloth, no one-cell marks on guards, soldiers and commander, one rod painter. Gates: typecheck 0; 134 files, 3788 passed, 35 todo; build 0, 635,816 B, 212,692 B gzipped. The empty archer puts the bow away and holds the pitchfork. A shot no longer lands through a wall one tile thick on the hero below it. A fire arrow's flames start at the drawn arrow. The bosses import Cell from paint-kit. Gates at the push: typecheck 0; 134 files, 3797 passed, 35 todo; build 0. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -97,6 +96,19 @@ forest art round instead (2026-12-24):
 
 Forest only; the other four themes follow. One review of all of it at the end.
 
+## Character art round (decided 2026-12-24)
+
+Everything that moves is redrawn, 1.4x taller, hitboxes unchanged.
+
+| Step | Who | What | Gate |
+|---|---|---|---|
+| C0 | One agent | Archer pilot. Settles the pose contract (walk 6, idle 4, attack, hit, death) at 32x44 and wires it into single player, a match and the select preview | Alex picks look A or B |
+| C1 | Nine agents in parallel | Wizard, knight, ranger, sapper; crows and the crow boss; skeleton and soldiers; guards; dark archer and dark knight; minotaur and commander. Each on the C0 contract, two looks | Alex picks A or B per sprite from one sheet per agent |
+| C2 | Merger | Merges every agent branch here, deletes the losing looks, runs the gates | Typecheck, tests, both runtimes on screen |
+
+- Foes grow by the same 1.4x, so the cast keeps its relative sizes.
+- Each agent owns its own files. Shared plumbing lands in C0 only.
+
 - pixelfx is a reference for recipes. No pixelfx code is copied in.
   Decision record: docs/adr/0001-use-pixelfx-as-reference-only.md
 - pixelcore (github.com/xikhar/pixelcore) is an offline tool only.
@@ -117,6 +129,10 @@ Forest only; the other four themes follow. One review of all of it at the end.
 
 ## Landed
 
+- **PR #61** (`f578da5`): round 21, the forest art round. Whole-pixel
+  scale, four tree looks, the 2x2 oak, four rocks, pond banks, dirt paths,
+  meadow, flowers, tall grass. Protocol version 7; `fly deploy` follows the
+  merge.
 - **PR #60** (`7dc76d0`): round 20. The mark is x2, the storm 10 s in both
   runtimes, a winding knight is not immune in a match, one of each hero per
   team (`CHARACTER_TAKEN`, protocol version 6). Fly was redeployed by hand.

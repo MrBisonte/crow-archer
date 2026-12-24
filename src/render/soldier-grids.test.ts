@@ -1,246 +1,153 @@
+/**
+ * The three foot soldiers on the pose contract, checked as data (see
+ * ./grid-testkit.ts for why a picture is not the assertion). Every pose of
+ * every kind is built here, so a pose the game can ask for and
+ * the art cannot draw fails by name.
+ */
+
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { SOLDIER_KINDS } from '../sim/soldiers';
+import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import type { PixelGrid } from './pixel-grid';
+import { ALL_POSES, poseKey, type Pose } from './pose';
+import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
 import {
-  COMMANDER_PALETTE,
-  COMMANDER_SPRITE,
-  SOLDIER_GRID_BUILDERS,
-  SOLDIER_PALETTES,
-  SOLDIER_SPRITE,
-  buildCommanderGrid,
-  type StrideFrame,
+  SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
 } from './soldier-grids';
+import { COMMANDER_COLOURS } from './commander-grids';
+import { unknownLetters } from './paint-kit';
 
-const FRAMES: StrideFrame[] = ['a', 'mid', 'b'];
+const grid = (kind: SoldierKind, pose: Pose): PixelGrid => SOLDIER_ART[kind].grid(pose, '');
 
-/** The row a soldier's boots land on, where two legs have to read as two. */
-const BOOT_ROW = 22;
+/** The row the soles stand on. */
+const SOLE = SOLDIER_ORIGIN_ROW + 6;
 
-/** The row the commander's hooves land on, four legs in two pairs. */
-const HOOF_ROW = 25;
-
-/** How many cells a grid actually paints. A silent typo tends to paint none. */
-const painted = (g: PixelGrid): number =>
-  g.reduce((n, row) => n + row.filter((c) => c !== null && c !== undefined).length, 0);
-
-/** A grid as one comparable string, for telling two of them apart. */
-const shapeOf = (g: PixelGrid): string => g.map((row) => row.join(',')).join('|');
+const topRow = (g: PixelGrid): number => g.findIndex((r) => r.some((c) => c !== null));
 
 /**
- * How many separate runs of *body* a row has, ignoring the outline colour.
+ * The columns a colour occupies anywhere in rows `from..to`, as runs.
  *
- * This is the check for limbs collapsing. A stride swings limbs in antiphase,
- * and if each swings around its own top rather than a shared hip they cross at
- * one extreme and merge into a single block: one frame of the walk shows one
- * thick leg, invisible in a still and obvious in motion.
- *
- * Counting any filled cell is the obvious predicate and it is wrong on an
- * outlined sprite. pixelOutline fills the gap between two close limbs with
- * outline-coloured cells, so a two-column gap reads as one fused run on a
- * sprite whose legs are plainly separate. Skipping the outline colour measures
- * what is actually being asked — is there body, gap, body — instead of whether
- * any raw emptiness happens to have survived.
- *
- * `outline` must be the colour pixelOutline was actually called with, which
- * for these builders is C.edge. It is deliberately a parameter rather than
- * read off a palette slot named `edge`, because that name cannot be trusted
- * across sprites: the legacy rat's palette carries an `edge` slot so nothing
- * downstream has to know a rat is not a skeleton, but the rat never outlines
- * and paints its legs, tail and ear in it. Masking by slot name there erases
- * the whole row and reports zero legs on a sprite that has four.
- *
- * The converse trap is why the boots have a colour of their own. Anything
- * painted in the masked colour vanishes from this count, and the boots were:
- * the row came back as zero runs on a row that is entirely feet.
- *
- * Zero is the loud version, and it only happens when nothing else shares the
- * row. The quiet version is partial blindness, and this codebase already has
- * it — the archer's and the wizard's eyes are setPixel'd in C.outline
- * (render/character-grids.ts), so a face row has skin either side of them and
- * comes back nonzero and merely wrong. "Assert the band is not wholly masked"
- * therefore catches a badly chosen row, which is worth having, but it does not
- * catch this. The rule that does: structure must not be drawn in the seam
- * colour on any row this predicate is pointed at.
+ * Asked of the sole colour across the boot rows, this is "how many feet, and
+ * how far apart", and it sees past whatever else crosses those rows: a spear
+ * butt grounded at attention, a bow tip, the shield's point. Counting filled
+ * runs on a row would count the weapon as a third leg.
  */
-function bodyRuns(g: PixelGrid, y: number, outline: string): number {
-  const row = g[y] ?? [];
-  let runs = 0;
-  let inRun = false;
-  for (const cell of row) {
-    const isBody = cell !== null && cell !== undefined && cell !== outline;
-    if (isBody && !inRun) runs++;
-    inRun = isBody;
-  }
+function colourRuns(g: PixelGrid, colour: string, from: number, to: number): { start: number; end: number }[] {
+  const w = g[0]?.length ?? 0;
+  const has = Array.from({ length: w }, (_, x) => g.slice(from, to + 1).some((row) => row[x] === colour));
+  const runs: { start: number; end: number }[] = [];
+  has.forEach((on, x) => {
+    if (!on) return;
+    const last = runs[runs.length - 1];
+    if (last && last.end === x - 1) last.end = x;
+    else runs.push({ start: x, end: x });
+  });
   return runs;
 }
 
-describe('soldier grids', () => {
-  it.each(SOLDIER_KINDS)('builds %s at the declared sprite size', (kind) => {
-    for (const frame of FRAMES) {
-      const g = SOLDIER_GRID_BUILDERS[kind](frame);
-      expect(g).toHaveLength(SOLDIER_SPRITE.h);
-      expect(g[0]).toHaveLength(SOLDIER_SPRITE.w);
-    }
+describe('the soldiers, posed', () => {
+  it('draws exactly the poses the contract names, for every kind', () => {
+    const expected = [
+      'walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5',
+      'idle0', 'idle1', 'idle2', 'idle3',
+      'attack0', 'attack1', 'attack2', 'attack3',
+      'hit',
+      'death0', 'death1', 'death2', 'death3',
+    ];
+    expect(new Set(ALL_POSES.map(poseKey))).toEqual(new Set(expected));
+    expect(new Set(Object.keys(SOLDIER_ART))).toEqual(new Set(SOLDIER_KINDS));
   });
 
-  // The check that catches a builder which throws nothing and draws nothing —
-  // an off-grid coordinate, or a colour that came out undefined. In the game
-  // that is an invisible enemy, and nothing else fails.
-  it.each(SOLDIER_KINDS)('paints a real body for %s, not an empty grid', (kind) => {
-    for (const frame of FRAMES) {
-      expect(painted(SOLDIER_GRID_BUILDERS[kind](frame)), `${kind} ${frame}`)
-        .toBeGreaterThan(40);
-    }
+  it('is 1.4x the old body, on the same feet', () => {
+    // The old frame was 16x24 with its soles on row 22, six under its origin
+    // row 16. The body now stands 31 rows, 1.4x its old 22; the frame adds a
+    // row of headroom and room either side for a levelled spear and a body
+    // lying full length.
+    expect(SOLDIER_SPRITE).toEqual({ w: 32, h: 36 });
+    expect(SOLE - SOLDIER_ORIGIN_ROW).toBe(22 - 16);
   });
 
-  it('draws the three kinds differently, so they are told apart on sight', () => {
-    const shapes = SOLDIER_KINDS.map((k) => shapeOf(SOLDIER_GRID_BUILDERS[k]('mid')));
-    expect(new Set(shapes).size).toBe(SOLDIER_KINDS.length);
-  });
-
-  // The stride is the whole animation. Two frames that came out identical
-  // would leave a soldier sliding across the floor without moving its legs.
-  it.each(SOLDIER_KINDS)('moves %s between the two extremes of its stride', (kind) => {
-    expect(shapeOf(SOLDIER_GRID_BUILDERS[kind]('a')))
-      .not.toBe(shapeOf(SOLDIER_GRID_BUILDERS[kind]('b')));
-  });
-
-  // Reported by the pixel-art session, which hit this twice on its own
-  // sprites: the skeleton's four leg bones landed in the same three columns at
-  // full swing and read as one thick leg, and the minotaur's two feet fused
-  // into one hoof. Same cause here — legs that swing around their own tops
-  // instead of a shared hip cross at one extreme and merge.
-  //
-  // Both extremes, because the bug is asymmetric: the frame that splays
-  // correctly proves nothing about the frame that collapses.
-  it.each(SOLDIER_KINDS)('keeps %s\'s two legs apart at both ends of the stride', (kind) => {
-    // Two is right for these three because all three have visible legs. It is
-    // not a universal invariant and does not belong in a shared helper: a body
-    // in a long cloak legitimately reports one run across the whole leg band,
-    // and asserting two for every sprite would fail on the sprite rather than
-    // on the assertion.
-    const outline = SOLDIER_PALETTES[kind]['edge']!;
-    for (const frame of ['a', 'b'] as const) {
-      const g = SOLDIER_GRID_BUILDERS[kind](frame);
-      expect(bodyRuns(g, BOOT_ROW, outline), `${kind} ${frame} fused its legs into one`).toBe(2);
-    }
-  });
-
-  it('lets the legs meet in the middle of the stride, which is not the bug', () => {
-    // Mid-stride is legs together, so one run there is correct. Asserting two
-    // everywhere would forbid a walk cycle rather than fix one.
-    expect(bodyRuns(SOLDIER_GRID_BUILDERS.spearman('mid'), BOOT_ROW,
-      SOLDIER_PALETTES.spearman['edge']!)).toBe(1);
-  });
-
-  /**
-   * The precondition the masking predicate needs: structure is never painted
-   * in the seam colour.
-   *
-   * Checked against the source, because it cannot be checked against a grid.
-   * Once pixelOutline has run, a seam cell and a structural cell of the same
-   * colour are the same cell and nothing downstream can tell them apart. Two
-   * attempts to do it from the finished grid are worth recording, because both
-   * look workable: "no row is entirely seam" fails on the outline's own cap
-   * across the top of the helm, and narrowing it to interior rows fails on the
-   * neck, where the seam between head and torso spans the full width and is
-   * legitimately all seam. Every further narrowing is a way of not testing it
-   * while appearing to.
-   *
-   * The information is destroyed in the grid but not in the source, so this
-   * reads the source — the same move src/sim/events.coverage.test.ts already
-   * makes to catch a declared event with no handler, and for the same reason.
-   * It encodes the convention exactly rather than a proxy for it, and it is
-   * precisely the grep that found every real deviation: the archer's and
-   * wizard's eyes, and this file's own belt and shield rim.
-   *
-   * The convention is buildKnightGrid's, the codebase's one hero with no
-   * masking problem: a palette slot of its own for the visor, and the outline
-   * colour reached for nowhere but the outline call. The slot here is `shade`
-   * rather than `edge` because of the legacy rat, whose `edge` means "darkest
-   * structural tone" and whose legs vanish under a mask keyed on that name.
-   */
-  it('reaches for the seam colour nowhere but the pixelOutline call', () => {
-    const source = readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), 'soldier-grids.ts'),
-      'utf8',
-    );
-    // Comments discuss the seam colour by name at length, a few lines above
-    // this. Stripping them first is the difference between a check and a
-    // tripwire on its own documentation.
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-
-    // The seam colours are whatever the pixelOutline calls are actually
-    // passed, read off those call sites rather than written down here.
-    //
-    // Keyed on a slot named `edge` this check would have had the exact flaw it
-    // exists to catch. That name is the one the rat proves cannot be trusted,
-    // and this file only satisfies it by coincidence: hardcode it and the
-    // check is accidentally correct, which is the state it is meant to end.
-    // Read from the call site it stays correct through a rename, and it ports
-    // to builders that bind the colour differently without asking them to
-    // agree on anything first.
-    const parsed = [...code.matchAll(/pixelOutline\(\s*\w+\s*,\s*([^)]+?)\s*\)/g)];
-    const calls = (code.match(/pixelOutline\(/g) ?? []).length;
-
-    // The failure mode this check would otherwise have is silent exemption,
-    // which is the worst kind: a call the pattern cannot read yields no seam
-    // colour, that builder's structure goes unexamined, and nothing goes red.
-    // Splitting a call across lines would do it. So every call has to parse —
-    // an unreadable one is an assertion failure, not an abstention.
-    //
-    // Counting rather than declaring which builders outline: a list would have
-    // to be maintained, and the count is derived from the same source it
-    // guards. A builder that legitimately never outlines, as the legacy rat
-    // and minotaur never do, simply contributes no call to either total.
-    expect(calls, 'no pixelOutline call found to read the seam colour from')
-      .toBeGreaterThan(0);
-    expect(parsed.length, `a pixelOutline call did not parse, so its builder would go unchecked`)
-      .toBe(calls);
-
-    const seams = new Set(parsed.map((m) => m[1]!.replace(/!$/, '').trim()));
-
-    // Whole file, not per builder: buildSoldierBody carries the belt and has
-    // no pixelOutline call of its own, so a per-function scope would skip the
-    // one helper the belt deviation actually lived in.
-    //
-    // That is a decision, not a default, and it goes the other way in
-    // character-grids.ts: there every builder owns its outline call, but the
-    // token `outline` names three palette keys, a property access and the
-    // knight's local const, so file-wide cannot tell one binding from three
-    // strangers that share its spelling without re-implementing scope.
-    //
-    // There is no one-line rule for choosing. "Builders equal to calls" was
-    // tried and is wrong: legacy/game.js has 7 builders and 5 calls, the same
-    // arithmetic as this file, and wants the opposite scope. Here the missing
-    // call means buildSoldierBody is a fragment composed into another
-    // builder's grid and outlined by its caller; there it means buildRatGrid
-    // and buildMinotaurGrid are standalone sprites that legitimately have no
-    // seam at all. Counting cannot tell those apart, and they want opposite
-    // answers.
-    //
-    // So: decide the scope by looking at what the unmatched functions are, not
-    // by counting them. Porting this by analogy with another file is the
-    // mistake this check has already been through more than once.
-    const offenders = code
-      .split('\n')
-      .map((line, i) => ({ line: line.trim(), n: i + 1 }))
-      .filter(({ line }) => [...seams].some((seam) => line.includes(seam)))
-      .filter(({ line }) => !line.includes('pixelOutline'));
-
-    expect(offenders, `structure painted in the seam colour: ${JSON.stringify(offenders)}`)
-      .toEqual([]);
-  });
-
-  it('is deterministic, so the sprite cache can key on kind and frame alone', () => {
+  it('paints with no letter its palette lacks, in any kind', () => {
     for (const kind of SOLDIER_KINDS) {
-      expect(shapeOf(SOLDIER_GRID_BUILDERS[kind]('a')))
-        .toBe(shapeOf(SOLDIER_GRID_BUILDERS[kind]('a')));
+      for (const rows of SOLDIER_STAMPS) expect(unknownLetters(rows, soldierPalette(kind)), kind).toEqual([]);
+    }
+  });
+
+  for (const kind of SOLDIER_KINDS) {
+    describe(kind, () => {
+      it('fills every pose at the declared size with real colours', () => {
+        for (const pose of ALL_POSES) {
+          const g = grid(kind, pose);
+          expect(gridSize(g), poseKey(pose)).toEqual({ w: SOLDIER_SPRITE.w, h: SOLDIER_SPRITE.h });
+          expect(raggedRows(g), poseKey(pose)).toEqual([]);
+          expect(invalidColours(g), poseKey(pose)).toEqual([]);
+          expect(countFilled(g), poseKey(pose)).toBeGreaterThan(200);
+        }
+      });
+
+      it('stands on the ground row in every standing pose', () => {
+        for (const pose of ALL_POSES.filter((p) => p.kind === 'idle' || p.kind === 'attack' || p.kind === 'hit')) {
+          expect(grid(kind, pose)[SOLE]!.some((c) => c !== null), poseKey(pose)).toBe(true);
+        }
+      });
+
+      it('keeps the feet apart on every walk and idle frame', () => {
+        // Two boots, and three columns of daylight between them on the
+        // narrowest frame, or the outline welds them into one.
+        const sole = soldierPalette(kind).Z!;
+        for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+          const runs = colourRuns(grid(kind, pose), sole, SOLE - 6, SOLE);
+          expect(runs, poseKey(pose)).toHaveLength(2);
+          expect(runs[1]!.start - runs[0]!.end - 1, poseKey(pose)).toBeGreaterThanOrEqual(3);
+        }
+      });
+
+      it('moves on every walk frame: six drawings, not three repeated', () => {
+        const walks = ALL_POSES.filter((p) => p.kind === 'walk').map((p) => JSON.stringify(grid(kind, p)));
+        expect(new Set(walks).size).toBe(6);
+      });
+
+      it('breathes at attention: the idle frames are not all one drawing', () => {
+        const idles = ALL_POSES.filter((p) => p.kind === 'idle').map((p) => JSON.stringify(grid(kind, p)));
+        expect(new Set(idles).size).toBeGreaterThan(1);
+      });
+
+      it('strikes: four attack drawings, none of them a walk or an idle', () => {
+        const attacks = ALL_POSES.filter((p) => p.kind === 'attack').map((p) => JSON.stringify(grid(kind, p)));
+        const rest = ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle').map((p) => JSON.stringify(grid(kind, p)));
+        expect(new Set(attacks).size).toBe(4);
+        expect(attacks.filter((a) => rest.includes(a))).toEqual([]);
+      });
+
+      it('falls all the way: the last death frame lies on the ground', () => {
+        expect(topRow(grid(kind, { kind: 'death', frame: 0 }))).toBeLessThan(12);
+        const last = grid(kind, { kind: 'death', frame: 3 });
+        expect(topRow(last)).toBeGreaterThanOrEqual(18);
+        expect(last[SOLE]!.some((c) => c !== null)).toBe(true);
+      });
+
+      it('wears no team trim: the trim argument changes nothing', () => {
+        for (const pose of ALL_POSES) {
+          expect(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#39FF14')), poseKey(pose))
+            .toBe(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#E0301E')));
+        }
+      });
+
+      it('is built once per pose, then reused', () => {
+        const pose = ALL_POSES[0]!;
+        expect(grid(kind, pose)).toBe(grid(kind, pose));
+      });
+    });
+  }
+
+  it('draws the three kinds apart in every pose, so they are told apart on sight', () => {
+    for (const pose of ALL_POSES) {
+      const shapes = SOLDIER_KINDS.map((k) => JSON.stringify(grid(k, pose)));
+      expect(new Set(shapes).size, poseKey(pose)).toBe(SOLDIER_KINDS.length);
     }
   });
 
@@ -248,41 +155,34 @@ describe('soldier grids', () => {
   // picture a player reads it off. If the shield stopped being drawn on the
   // leading side, the rule would still work and would stop making sense.
   it('puts the shieldman\'s shield on the side it is facing', () => {
-    const g = SOLDIER_GRID_BUILDERS.shieldman('mid');
-    const half = (from: number, to: number): number => {
-      let n = 0;
-      for (const row of g) for (let x = from; x < to; x++) if (row[x]) n++;
-      return n;
-    };
-    const leading = half(SOLDIER_SPRITE.w / 2, SOLDIER_SPRITE.w);
-    const trailing = half(0, SOLDIER_SPRITE.w / 2);
-    expect(leading).toBeGreaterThan(trailing);
-  });
-});
-
-describe('the commander grid', () => {
-  it.each(FRAMES)('builds at the declared sprite size on frame %s', (frame) => {
-    const g = buildCommanderGrid(frame);
-    expect(g).toHaveLength(COMMANDER_SPRITE.h);
-    expect(g[0]).toHaveLength(COMMANDER_SPRITE.w);
+    const shield = soldierPalette('shieldman').F!;
+    const cells = grid('shieldman', { kind: 'walk', frame: 0 }).flatMap((row) =>
+      row.flatMap((c, x) => (c === shield ? [x] : [])));
+    expect(cells.length).toBeGreaterThan(10);
+    expect(Math.min(...cells)).toBeGreaterThanOrEqual(SOLDIER_SPRITE.w / 2);
   });
 
-  it('paints a horse and rider rather than an empty grid', () => {
-    expect(painted(buildCommanderGrid('mid'))).toBeGreaterThan(150);
+  it('gives every kind a charge-streak accent', () => {
+    for (const kind of SOLDIER_KINDS) expect(SOLDIER_PALETTES[kind].accent, kind).toMatch(/^#[0-9A-F]{6}$/i);
   });
 
-  it('is wider than a soldier, because he is mounted', () => {
-    expect(COMMANDER_SPRITE.w).toBeGreaterThan(SOLDIER_SPRITE.w);
-  });
-
-  it('moves between the two extremes of the gait', () => {
-    expect(shapeOf(buildCommanderGrid('a'))).not.toBe(shapeOf(buildCommanderGrid('b')));
-  });
-
-  // Four legs in two pairs, and the same collapse the soldiers had: a pair
-  // that swings around its own tops crosses at one extreme and reads as one
-  // wide hoof. Four runs at both ends of the gait.
-  it.each(['a', 'b'] as const)('keeps all four legs apart on frame %s', (frame) => {
-    expect(bodyRuns(buildCommanderGrid(frame), HOOF_ROW, COMMANDER_PALETTE.edge)).toBe(4);
+  /**
+   * Structure is never painted in the outline ink: the ink is what
+   * `selectiveOutline` darkens toward, and a part painted in it reads as a
+   * seam. Checked against the source, since a finished grid cannot tell them
+   * apart. The commander is painted the same way and checked here with them.
+   */
+  it.each([
+    ['soldier-grids.ts', SOLDIER_KINDS.map((k) => soldierPalette(k))],
+    ['commander-grids.ts', [COMMANDER_COLOURS]],
+  ] as const)('reaches for the outline ink in %s nowhere but the outline call', (file, palettes) => {
+    const code = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const ink = /const INK = '(#[0-9A-Fa-f]{6})'/.exec(code)?.[1];
+    expect(ink, 'the module declares its ink').toMatch(/^#/);
+    const offenders = code.split('\n').filter((line) => /\bINK\b/.test(line))
+      .filter((line) => !/selectiveOutline\(g, INK\)|const INK = /.test(line)).map((line) => line.trim());
+    expect(offenders).toEqual([]);
+    for (const pal of palettes) expect(Object.values(pal)).not.toContain(ink);
   });
 });

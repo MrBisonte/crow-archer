@@ -1,5 +1,6 @@
 /**
- * The wizard's staff and orb, drawn live rather than baked into his grid.
+ * The wizard's staff, its arm and its orb, drawn live rather than baked into
+ * his grid.
  *
  * It was baked, and the multiplayer renderer painted a live staff over the top
  * of it: two staffs, the baked one pointing wherever the art happened to leave
@@ -8,25 +9,29 @@
  * the fixed cell the orb used to occupy.
  *
  * So the staff is not a pose, it is a weapon, and it gets what the archer's bow
- * got: one painter, called by both renderers, taking the *local* aim angle. The
- * sprite is authored facing +x and mirrored by a negative scale, so by the time
- * this runs the canvas may already be flipped underneath it.
+ * got: one painter, called by every surface, taking the *local* aim angle and
+ * the pose's rig (`WIZARD_ART.rig`), so the arm leaves the shoulder the body
+ * was drawn with. The sprite is authored facing +x and mirrored by a negative
+ * scale, so by the time this runs the canvas may already be flipped under it.
+ *
+ * It is plotted in whole cells, not stroked, so it has the same hard edge as
+ * the body that holds it. Only the orb's glow and the cooldown ring are soft:
+ * one is a light source and the other is a meter.
  */
 
-/** How far above the sprite origin the staff hand sits. */
-const HAND_Y = -6;
+import type { WizardRig } from './heroes/wizard';
+import { litSide } from './knight-weapon';
+import { cell, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
 
-/** Where the hand grips, measured out along the aim from that anchor. */
-const GRIP = 6;
+/** Cells of shaft behind the grip, and from the grip to the head. */
+const BUTT = 9;
+const REACH = 13;
 
-/** Butt of the staff behind the grip, and the orb's reach in front of it. */
-const BUTT = 7;
-const REACH = 15;
-
-const WOOD = '#5C3317';
-const WOOD_LIT = '#7A4A22';
+/** The orb's colours. The orb keeps its own colour under the wash: it is a light. */
 const ORB = '#8888FF';
-const ORB_CORE = 'rgba(255,255,255,0.7)';
+const ORB_LIT = '#C8D0FF';
+const ORB_DARK = '#4A4AC8';
+const ORB_CORE = '#F4F6FF';
 
 export interface StaffPose {
   /** Local aim angle, already mirrored for the heading. */
@@ -41,41 +46,88 @@ export interface StaffPose {
   readonly cooldown: number | null;
   /** The pose's own colour wash — hit flash, corpse grey, team shade. */
   readonly wash: (c: string) => string;
+  /** Where the body this frame holds the staff from. See `WIZARD_ART.rig`. */
+  readonly rig: WizardRig;
+}
+
+
+/** Every point the staff is drawn through, in the body's local frame. Pure, so it is tested as numbers. */
+export interface StaffGeometry {
+  readonly shoulder: Pt;
+  readonly elbow: Pt;
+  readonly grip: Pt;
+  readonly butt: Pt;
+  /** The centre of the orb. */
+  readonly head: Pt;
+  /** The angle the staff points along: the aim, or the rig's droop. */
+  readonly angle: number;
+}
+
+/** Where the staff is, for a pose. `null` when the body is not holding it. */
+export function staffGeometry(aim: number, rig: WizardRig): StaffGeometry | null {
+  const { shoulder, elbow } = rig;
+  if (!shoulder || !elbow) return null;
+  const angle = rig.staffAim ?? aim;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const grip = { x: elbow.x + cos * rig.reach, y: elbow.y + sin * rig.reach };
+  return {
+    shoulder, elbow, grip, angle,
+    butt: { x: grip.x - cos * BUTT, y: grip.y - sin * BUTT },
+    head: { x: grip.x + cos * REACH, y: grip.y + sin * REACH },
+  };
+}
+
+/** One sleeve segment three cells thick, its upper edge lit and its lower edge shaded. */
+function plotSleeve(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: WizardRig, wash: (c: string) => string): void {
+  plotLitLimb(ctx, a, b, 3, rig.sleeve, { x: -1, y: -1 }, wash);
 }
 
 /**
- * Paints the staff along `p.aim`, orb first-class rather than a lit dot.
+ * The staff arm: the upper arm hanging from the shoulder to the elbow, the
+ * forearm out to the grip, a cuff at the wrist and the hand closed over the
+ * grip. Shared with the broom, which is held in the same hand.
+ */
+export function paintWizardArm(
+  ctx: CanvasRenderingContext2D, shoulder: Pt, elbow: Pt, grip: Pt, rig: WizardRig, wash: (c: string) => string,
+): void {
+  const dx = grip.x - elbow.x, dy = grip.y - elbow.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const wrist = { x: grip.x - (dx / len) * 2, y: grip.y - (dy / len) * 2 };
+  plotSleeve(ctx, shoulder, elbow, rig, wash);
+  plotSleeve(ctx, elbow, wrist, rig, wash);
+  ctx.fillStyle = wash(rig.cuff);
+  cell(ctx, wrist.x, wrist.y + 1, 3);
+  plotHand(ctx, grip, wash(rig.skin), wash(rig.skinDark));
+}
+
+/**
+ * Paints the staff arm and the staff along `p.aim`, with its head lit.
  *
- * The orb is deliberately the one part that keeps its own colour under the
- * wash: it is a light source, and a light washed grey on a downed body still
- * reads as lit while one washed white during a hit flash reads as the flash.
+ * Expects the caller's transform to already be at the body's origin and
+ * mirrored for facing. Leaves `fillStyle` and the stroke state dirty; every
+ * caller is already inside its own save/restore pair.
  */
 export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): void {
-  const cos = Math.cos(p.aim);
-  const sin = Math.sin(p.aim);
-  const hx = cos * GRIP;
-  const hy = HAND_Y + sin * GRIP;
+  const geo = staffGeometry(p.aim, p.rig);
+  if (!geo) return;
+  const { shoulder, elbow, grip, butt, head, angle } = geo;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const wood = p.rig.wood;
 
-  // The shaft, running from behind the hand to the orb rather than from the
-  // body's origin: a staff that starts between the feet is a staff growing out
-  // of the hem.
-  ctx.strokeStyle = p.wash(WOOD);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(hx - cos * BUTT, hy - sin * BUTT);
-  ctx.lineTo(hx + cos * REACH, hy + sin * REACH);
-  ctx.stroke();
-  // A lit edge down the near side, so the shaft is not one flat bar.
-  ctx.strokeStyle = p.wash(WOOD_LIT);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(hx - cos * BUTT, hy - sin * BUTT - 0.5);
-  ctx.lineTo(hx + cos * (REACH - 4), hy + sin * (REACH - 4) - 0.5);
-  ctx.stroke();
+  // The shaft: dark wood under a lit edge on whichever face is toward the
+  // light, which is up and to the left whatever the aim.
+  const neck = { x: head.x - cos * 2, y: head.y - sin * 2 };
+  ctx.fillStyle = p.wash(wood.dark);
+  plotLine(ctx, { x: butt.x, y: butt.y + 1 }, { x: neck.x, y: neck.y + 1 }, 2);
+  ctx.fillStyle = p.wash(wood.body);
+  plotLine(ctx, butt, neck, 2);
+  const lit = litSide({ x: cos, y: sin });
+  ctx.fillStyle = p.wash(wood.lit);
+  plotOverlay(ctx, { x: butt.x + lit.x * 0.8, y: butt.y + lit.y * 0.8 }, { x: neck.x + lit.x * 0.8, y: neck.y + lit.y * 0.8 });
 
-  const ox = hx + cos * REACH;
-  const oy = hy + sin * REACH;
-  const pulse = p.t * 4.5;
+  paintOrbHead(ctx, head, cos, sin, p);
+
+  paintWizardArm(ctx, shoulder, elbow, grip, p.rig, p.wash);
 
   if (p.cooldown !== null) {
     ctx.save();
@@ -83,20 +135,58 @@ export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): v
     ctx.strokeStyle = ORB;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(ox, oy, 7, -Math.PI / 2, -Math.PI / 2 + p.cooldown * Math.PI * 2);
+    ctx.arc(head.x, head.y, 7, -Math.PI / 2, -Math.PI / 2 + p.cooldown * Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
+}
 
-  ctx.shadowColor = ORB;
-  ctx.shadowBlur = 10 + 4 * Math.sin(pulse);
-  ctx.fillStyle = `rgba(136,136,255,${(0.85 + 0.15 * Math.sin(pulse)).toFixed(2)})`;
-  ctx.beginPath();
-  ctx.arc(ox, oy, 4 + 0.5 * Math.sin(pulse), 0, Math.PI * 2);
-  ctx.fill();
+/** The pulse of the light the head gives off, 0..1. */
+const pulseOf = (t: number): number => 0.5 + 0.5 * Math.sin(t * 4.5);
+
+/** A round disc of cells of radius `r` centred on a cell. */
+function disc(ctx: CanvasRenderingContext2D, at: Pt, r: number): void {
+  const x = Math.round(at.x), y = Math.round(at.y);
+  for (let dy = -r; dy <= r; dy++) {
+    const half = Math.round(Math.sqrt(r * r - dy * dy + r * 0.8));
+    ctx.fillRect(x - half, y + dy, half * 2 + 1, 1);
+  }
+}
+
+/**
+ * A halo round the head, in translucent cells so it stays on the lattice. It
+ * breathes on the wall clock: the one part of a standing wizard never still.
+ */
+function paintGlow(ctx: CanvasRenderingContext2D, at: Pt, t: number): void {
+  const k = pulseOf(t);
+  ctx.fillStyle = `rgba(136,136,255,${(0.14 + 0.12 * k).toFixed(2)})`;
+  disc(ctx, at, 6);
+  ctx.fillStyle = `rgba(170,180,255,${(0.18 + 0.16 * k).toFixed(2)})`;
+  disc(ctx, at, 4);
+}
+
+/**
+ * The head: a crook of wood curled round a round orb. The orb is five
+ * cells across, lit on its upper left with a white core.
+ */
+function paintOrbHead(ctx: CanvasRenderingContext2D, at: Pt, cos: number, sin: number, p: StaffPose): void {
+  paintGlow(ctx, at, p.t);
+  // The crook: two prongs of wood either side of the orb's base.
+  const px = -sin, py = cos;
+  ctx.fillStyle = p.wash(p.rig.wood.body);
+  for (const s of [-1, 1]) {
+    plotLine(ctx, { x: at.x - cos * 2 + px * s * 2, y: at.y - sin * 2 + py * s * 2 },
+      { x: at.x + px * s * 3, y: at.y + py * s * 3 }, 2);
+  }
+  const x = Math.round(at.x), y = Math.round(at.y);
+  ctx.fillStyle = ORB_DARK;
+  disc(ctx, at, 3);
+  ctx.fillStyle = ORB;
+  ctx.fillRect(x - 2, y - 2, 4, 4);
+  ctx.fillRect(x - 3, y - 1, 1, 2);
+  ctx.fillRect(x - 1, y - 3, 2, 1);
+  ctx.fillStyle = ORB_LIT;
+  ctx.fillRect(x - 2, y - 2, 2, 2);
   ctx.fillStyle = ORB_CORE;
-  ctx.beginPath();
-  ctx.arc(ox - 1, oy - 1, 1.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
+  ctx.fillRect(x - 2, y - 2, 1, 1);
 }

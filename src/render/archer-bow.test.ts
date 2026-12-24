@@ -7,92 +7,163 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { paintArcherBow, type BowPose } from './archer-bow';
+import { bowGeometry, paintArcherBow, BOW_FRAME, type BowPose } from './archer-bow';
+import { plotLine } from './cell-plot';
+import { ARCHER_ART } from './heroes/archer';
+import { ALL_POSES } from './pose';
+import { hairlines, meanCell, recorder } from './weapon-testkit';
 
-interface Call { name: string; args: number[] }
+/** The painter's own colours for the marks checked below. */
+const STRING = '#CFC3A4';
+const STRING_TAUT = '#F2EAD2';
+const SHAFT = '#D8BC88';
+const SHAFT_DARK = '#9A7A4A';
+const STAVE = '#7A5322';
+const STAVE_LIT = '#B88A48';
 
-/**
- * A recording stand-in for the 2D context. vitest runs in `node` here, so the
- * drawing calls themselves are the output.
- */
-function fake(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
-  const calls: Call[] = [];
-  const record = (name: string) => (...args: unknown[]) =>
-    calls.push({ name, args: args.map(Number) });
-  const ctx = {
-    beginPath: record('beginPath'), moveTo: record('moveTo'), lineTo: record('lineTo'),
-    quadraticCurveTo: record('quadraticCurveTo'), closePath: record('closePath'),
-    stroke: record('stroke'), fill: record('fill'),
-    strokeStyle: '', fillStyle: '', lineWidth: 0, shadowColor: '', shadowBlur: 0,
-  } as unknown as CanvasRenderingContext2D;
-  return { ctx, calls };
-}
+/** The bow shoulder at the origin, so every point below reads as a distance from it. */
+const RIG = {
+  bowShoulder: { x: 0, y: 0 },
+  bowAim: null,
+  drawElbow: { x: -5, y: 1 },
+  sleeve: { lit: '#111111', body: '#222222', dark: '#333333' },
+  skin: '#D69E6E',
+  bracer: '#76502A',
+};
 
 const pose = (over: Partial<BowPose> = {}): BowPose => ({
-  aim: 0, draw: 0, recoil: 0, trim: '#39FF14', wash: (c) => c, ...over,
+  aim: 0, draw: 0, recoil: 0, trim: '#39FF14', wash: (c) => c, rig: RIG, ...over,
 });
 
-/** Where the string's nock ended up: the middle point of the three-point string. */
-function nockOf(calls: Call[]): { x: number; y: number } {
-  // The string is the last moveTo/lineTo/lineTo run in the pose.
-  const i = calls.map((c) => c.name).lastIndexOf('moveTo');
-  const line = calls[i + 1];
-  return { x: line?.args[0] ?? NaN, y: line?.args[1] ?? NaN };
+const geo = (over: Partial<BowPose> = {}) => {
+  const g = bowGeometry(pose(over));
+  if (!g) throw new Error('no bow');
+  return g;
+};
+
+/** A recording stand-in for the 2D context: the cells filled, by colour. */
+function fake(): { ctx: CanvasRenderingContext2D; cells: { x: number; y: number; c: string }[] } {
+  const cells: { x: number; y: number; c: string }[] = [];
+  const ctx = {
+    fillStyle: '',
+    fillRect(x: number, y: number) { cells.push({ x, y, c: String(this.fillStyle) }); },
+  };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, cells };
 }
 
 describe('the archer\'s bow', () => {
-  it('holds the string at the grip when nothing is drawn', () => {
-    // Aiming along +x, so the grip is 11 out and the nock sits on it.
-    const { ctx, calls } = fake();
-    paintArcherBow(ctx, pose());
-    expect(Math.round(nockOf(calls).x)).toBe(11);
+  it('holds the stave in the hand: the curve passes through the grip', () => {
+    const g = geo();
+    // A quadratic's midpoint is a quarter of each end and half the control.
+    const midX = 0.25 * g.tipA.x + 0.5 * g.belly.x + 0.25 * g.tipB.x;
+    const midY = 0.25 * g.tipA.y + 0.5 * g.belly.y + 0.25 * g.tipB.y;
+    expect(midX).toBeCloseTo(g.grip.x, 6);
+    expect(midY).toBeCloseTo(g.grip.y, 6);
+    expect(g.grip.x).toBeCloseTo(BOW_FRAME.reach, 6);
   });
 
-  it('sights down the middle of the bow, not over his boots', () => {
-    // The sprite's origin is on the ground between his feet and the body runs
-    // from -22 to +10 around it, so a bow anchored at 0 hangs at ankle height —
-    // which is where this one hung. It has to sit on his chest to be aimed
-    // along, so the grip is well above the origin whatever the aim is doing.
-    const { ctx, calls } = fake();
-    paintArcherBow(ctx, pose({ aim: 0 }));
-    expect(nockOf(calls).y).toBeLessThan(-5);
+  it('rests the string behind the hand, not on it', () => {
+    expect(geo().nock.x).toBeCloseTo(BOW_FRAME.reach - BOW_FRAME.curl, 6);
   });
 
-  it('pulls the nock back as the draw deepens', () => {
-    const at = (draw: number): number => {
-      const { ctx, calls } = fake();
-      paintArcherBow(ctx, pose({ draw }));
-      return nockOf(calls).x;
-    };
-    // Monotonic, and a full draw has travelled the whole pull.
+  it('pulls the nock back as the draw deepens, the whole pull at full', () => {
+    const at = (draw: number): number => geo({ draw }).nock.x;
     expect(at(0.5)).toBeLessThan(at(0));
     expect(at(1)).toBeLessThan(at(0.5));
-    expect(Math.round(at(0) - at(1))).toBe(10);
+    expect(at(0) - at(1)).toBeCloseTo(BOW_FRAME.pull, 6);
   });
 
   it('nocks an arrow only while the bow is drawn', () => {
-    // The arrowhead is the one filled shape in the pose, so a fill is the tell.
-    const drawn = fake(); paintArcherBow(drawn.ctx, pose({ draw: 0.6 }));
-    const rest = fake(); paintArcherBow(rest.ctx, pose({ draw: 0 }));
-    expect(drawn.calls.some((c) => c.name === 'fill')).toBe(true);
-    expect(rest.calls.some((c) => c.name === 'fill')).toBe(false);
+    expect(geo({ draw: 0.6 }).arrowHead).not.toBeNull();
+    expect(geo({ draw: 0 }).arrowHead).toBeNull();
   });
 
   it('snaps the string past its rest on release, rather than easing back to it', () => {
-    // A release is not a draw running backwards. If the nock only returned to
-    // the grip there would be no loose to see: it has to overshoot and settle.
-    const { ctx, calls } = fake();
-    paintArcherBow(ctx, pose({ draw: 0, recoil: 1 }));
-    expect(nockOf(calls).x).toBeGreaterThan(11);
+    // A release is not a draw running backwards: it overshoots and settles.
+    expect(geo({ recoil: 1 }).nock.x).toBeGreaterThan(geo().nock.x);
   });
 
-  it('swings the whole bow with the aim', () => {
-    // Same bow a quarter turn on: what was along +x is now along +y.
-    const along = fake(); paintArcherBow(along.ctx, pose({ aim: 0 }));
-    const down = fake(); paintArcherBow(down.ctx, pose({ aim: Math.PI / 2 }));
-    // Reach is measured from the bow hand, so aiming down puts the grip
-    // GRIP below HAND_Y rather than GRIP below the origin.
-    expect(Math.round(nockOf(along.calls).x)).toBe(11);
-    expect(Math.round(nockOf(down.calls).y)).toBe(4);
+  it('swings the whole bow with the aim, from the shoulder the pose gives', () => {
+    const down = geo({ aim: Math.PI / 2 });
+    expect(down.grip.x).toBeCloseTo(0, 6);
+    expect(down.grip.y).toBeCloseTo(BOW_FRAME.reach, 6);
+    const moved = bowGeometry(pose({ rig: { ...RIG, bowShoulder: { x: 3, y: -20 } } }));
+    expect(moved?.grip).toEqual({ x: 3 + BOW_FRAME.reach, y: -20 });
+  });
+
+  it('lets the bow droop to the pose\'s angle while he falls, whatever the aim', () => {
+    const g = bowGeometry(pose({ aim: -1, rig: { ...RIG, bowAim: Math.PI / 2 } }));
+    expect(g?.grip.x).toBeCloseTo(0, 6);
+    expect(g?.grip.y).toBeCloseTo(BOW_FRAME.reach, 6);
+  });
+
+  it('is put down when the pose has no bow shoulder', () => {
+    const { ctx, cells } = fake();
+    paintArcherBow(ctx, pose({ rig: { ...RIG, bowShoulder: null } }));
+    expect(cells).toEqual([]);
+  });
+
+  it('plots whole cells only, so its edge is as hard as the sprite\'s', () => {
+    const { ctx, cells } = fake();
+    paintArcherBow(ctx, pose({ aim: -0.7, draw: 0.6 }));
+    expect(cells.length).toBeGreaterThan(40);
+    expect(cells.every((c) => Number.isInteger(c.x) && Number.isInteger(c.y))).toBe(true);
+  });
+
+  it('washes every cell it paints, the grip binding included', () => {
+    const { ctx, cells } = fake();
+    paintArcherBow(ctx, pose({ wash: () => '#FFFFFF' }));
+    expect(new Set(cells.map((c) => c.c))).toEqual(new Set(['#FFFFFF']));
+  });
+
+  it('holds the bow above the knees in every pose, until he drops it', () => {
+    // The origin is on the ground between the feet, so a shoulder near 0 hangs
+    // the bow at the ankles. Every pose that holds a bow holds it high.
+    for (const p of ALL_POSES) {
+      const s = ARCHER_ART.rig(p).bowShoulder;
+      if (p.kind === 'death' && p.frame >= 2) expect(s).toBeNull();
+      else expect(s?.y).toBeLessThan(-5);
+    }
+  });
+});
+
+describe('the archer\'s bow, as marks on the screen', () => {
+  const paint = (over: Partial<BowPose>) => {
+    const { ctx, rects } = recorder();
+    paintArcherBow(ctx, pose(over));
+    return rects;
+  };
+
+  it('refuses a mark one cell wide, which the canvas scaling down deletes, and takes one two wide', () => {
+    const { ctx } = recorder();
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 1)).toThrow(/THIN/);
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 2)).not.toThrow();
+  });
+
+  it('draws the string and the arrow shaft two cells wide at every aim and draw', () => {
+    for (const aim of [0, -0.7, -Math.PI / 2, 0.9, Math.PI / 4]) {
+      for (const draw of [0, 0.3, 0.6, 1]) {
+        const rects = paint({ aim, draw });
+        const string = draw > 0.35 ? STRING_TAUT : STRING;
+        expect(rects.some((r) => r.style === string), `aim ${aim} draw ${draw}`).toBe(true);
+        expect(hairlines(rects, string), `aim ${aim} draw ${draw}`).toEqual([]);
+        expect(hairlines(rects, SHAFT_DARK), `aim ${aim} draw ${draw}`).toEqual([]);
+      }
+    }
+  });
+
+  it('paints the shaft\'s lit edge over the shaft, not as a line of its own', () => {
+    const rects = paint({ draw: 0.6 });
+    expect(rects.some((r) => r.style === SHAFT)).toBe(true);
+    expect(meanCell(rects, SHAFT).y).toBeLessThan(meanCell(rects, SHAFT_DARK).y);
+  });
+
+  it('lights the stave on the face up and to the left, aimed ahead or straight up', () => {
+    // The stave runs across the aim: upright when aimed ahead, so its lit face
+    // is the left one; level when aimed up, so its lit face is the top one.
+    const ahead = paint({ aim: 0 });
+    expect(meanCell(ahead, STAVE_LIT).x).toBeLessThan(meanCell(ahead, STAVE).x);
+    const up = paint({ aim: -Math.PI / 2 });
+    expect(meanCell(up, STAVE_LIT).y).toBeLessThan(meanCell(up, STAVE).y);
   });
 });

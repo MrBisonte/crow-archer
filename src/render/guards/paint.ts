@@ -1,0 +1,28 @@
+/**
+ * The drawing primitive only the guards use: a shaded ball. Stamps, limbs,
+ * rods, ramps and the quarter turn for a fallen body are `../paint-kit.ts`'s.
+ *
+ * Everything is in grid cells, lit from the upper left. A palette is a map
+ * from one letter to one `#rrggbb` colour; a part is drawn once in letters and
+ * coloured per kind.
+ */
+
+import { setPixel, type PixelGrid } from '../pixel-grid';
+
+/**
+ * A filled ellipse in four tones, lit from the upper left: `hi` on the cap of
+ * the light, `body` across the middle, `mid` and `dark` turning away from it.
+ */
+export function ball(
+  g: PixelGrid, cx: number, cy: number, rx: number, ry: number,
+  hi: string, body: string, mid: string, dark: string,
+): void {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy > 1) continue;
+      const light = -(dx + dy) * 0.7071;
+      setPixel(g, x, y, light > 0.5 ? hi : light > -0.15 ? body : light > -0.6 ? mid : dark);
+    }
+}
+

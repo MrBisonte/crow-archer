@@ -16,23 +16,26 @@ export const FRAMES = 2;
 /** How fast the pulse flips between its frames, per second. */
 const PULSE_HZ = 3;
 
-/** The stamp's side, in cells, centred on the body. */
+/** The stamp's side, in cells. */
 export const SIDE = 40;
 
 /** World px per stamp cell, the grain of a blast and a flare. */
 const CHUNK = 2;
+
+/** How far above the origin the mark is centred, in world px: the middle of a hero, whose origin is by the feet. */
+export const MARK_RISE = 12;
 
 const FILL = '#FF3B30';
 const EDGE = '#6A120C';
 
 /**
  * Four corner brackets around the body, two cells thick, closing in one cell
- * on the second frame. The box is wider than the body and taller, so the
- * brackets sit clear of the sprite and of the health bar above it.
+ * on the second frame. The box is wider and taller than the tallest hero, so
+ * the brackets frame the body from over the hat to under the feet.
  */
 function brackets(frame: number): CellShape {
-  const w = 7 - frame;
-  const h = 9 - frame;
+  const w = 8 - frame;
+  const h = 14 - frame;
   const arm = 4;
   return (u, v) => {
     const ax = Math.abs(u);
@@ -57,8 +60,8 @@ function markStamp(frame: number): HTMLCanvasElement {
 }
 
 /**
- * Draws the mark centred on a body at (`x`, `y`), in the frame the body is
- * drawn in. One `drawImage` once baked.
+ * Draws the mark round a body whose origin is at (`x`, `y`), in the frame the
+ * body is drawn in. One `drawImage` once baked.
  */
 export function paintMark(ctx: CanvasRenderingContext2D, x: number, y: number, loopT: number): void {
   const frame = Math.floor(loopT * PULSE_HZ) % FRAMES;
@@ -66,6 +69,6 @@ export function paintMark(ctx: CanvasRenderingContext2D, x: number, y: number, l
   const size = SIDE * CHUNK;
   const smoothing = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+  ctx.drawImage(img, Math.round(x - size / 2), Math.round(y - MARK_RISE - size / 2), size, size);
   ctx.imageSmoothingEnabled = smoothing;
 }

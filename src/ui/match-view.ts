@@ -29,11 +29,18 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
-import { drawCharacter } from '../render/characters';
+import { bodyPoseOf, drawCharacter, headroom, weaponHeight, type CharacterVisual } from '../render/characters';
+import { drawnHeading, liftAt } from '../render/shot-lift';
+import { ALIVE, NO_ATTACK, down, release, type Attack, type Motion, type Pose } from '../render/pose';
+import { motionSince } from '../render/foes/boss-pose';
+import { archerWorldShoulder } from '../render/heroes/archer';
+import { throwAttack } from '../render/heroes/sapper';
+import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
+import { ShotLaunches, type LastShot } from './shot-launches';
 import { paintPowerDraw } from '../render/archer-fx';
 import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
 import { BLINK_FX_SECS, paintBlinkArrival } from '../render/wizard-fx';
@@ -56,6 +63,7 @@ import {
 } from '../sim/weapons';
 import { MovementWorld } from '../sim/movement-world';
 import type { Transport } from '../net/transport';
+import { CrowFalls } from './crow-falls';
 
 /**
  * Wire code to the art that draws it. One entry per flavour, and no branch.
@@ -97,7 +105,7 @@ export interface AimInput {
 }
 
 /** Height of the legacy HUD strip. The sim knows nothing about it. */
-const HUD_HEIGHT = 32;
+export const HUD_HEIGHT = 32;
 
 /** How wide the five health pips are together. */
 const HEALTH_BAR_WIDTH = 22;
@@ -201,16 +209,20 @@ export class MatchView {
   readonly #terrain: Terrain;
   /** Blasts already applied to the local grid, so each one clears tiles once. */
   readonly #cleared = new Set<number>();
-  /** Walk cycle per body, and where each was last seen, to advance it. */
+  /** Walk cycle per body, and where and when (ms) each was last seen to move, to advance it. */
   readonly #walkPhase = new Map<number, number>();
-  readonly #lastSeen = new Map<number, { x: number; y: number }>();
+  readonly #lastSeen = new Map<number, { x: number; y: number; steppedAt: number }>();
   /** When the last frame ran, so ticks are owed against the clock. */
   #lastFrameAt: number | null = null;
   /** Simulated time owed but not yet stepped, carried between frames. */
   #owedMs = 0;
   readonly #effects = new HitEffects();
+  /** Crows shot down, falling out of the air; see crow-falls.ts. */
+  readonly #crowFalls = new CrowFalls();
   /** When each body's third-ability phase began, for the art that times off it. */
   readonly #phases = new AbilityPhases();
+  /** Which body fired each shot and when, for the release pose and the height it leaves at. */
+  readonly #launches = new ShotLaunches();
   /** This character's second weapon, which the mode and the character decide. */
   readonly #secondary: Secondary;
   /** This character's own max health, for the fallback before a snapshot arrives. */
@@ -402,9 +414,15 @@ export class MatchView {
     const now = this.#now();
     const loopT = now / 1000;
     const visible = this.#interpolator.at(now);
+    // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
+    this.#crowFalls.observe(visible, now);
+    this.#launches.observe(visible, now, (id) => this.#starts.find((s) => s.id === id)?.team);
 
     for (const e of visible) {
       if (e.kind === EntityKind.PICKUP) this.#drawDrop(e, loopT);
+    }
+    for (const f of this.#crowFalls.active(now)) {
+      drawCrow(this.#ctx, { x: f.x, y: f.y, wingPhase: 0, life: down(f.secsDown) }, loopT, HUD_HEIGHT);
     }
     for (const e of visible) {
       if (e.kind === EntityKind.CROW) this.#drawBird(e, loopT);
@@ -475,37 +493,39 @@ export class MatchView {
   #drawBody(e: EntitySnapshot, loopT: number): void {
     const start = this.#starts.find((s) => s.id === e.id);
     const visual = unpackPlayerState(e.state);
-    const walk = this.#walkPhaseOf(e);
     const character = start?.character ?? 'archer';
     const now = this.#now();
+    const { phase: walk, motion } = this.#walkPhaseOf(e, now);
     const ability = this.#phases.observe(e.id, visual.ability, e.x, e.y, visual.aim, now);
+    const struck = this.#effects.struckAt(e.id);
+    const down = this.#effects.downAt(e.id);
     if (!visual.dead && character === 'knight' && ability.phase === AbilityPhase.WINDING) {
       this.#drawWindUp(e, visual, phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS), loopT);
     }
-    drawCharacter(
-      this.#ctx,
-      {
-        x: e.x,
-        y: e.y,
-        character: start?.character ?? 'archer',
-        // Right-facing art mirrored by the sign of the aim, which is how the
-        // legacy game decides which way a body is turned.
-        facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
-        aimAngle: visual.aim,
-        walkPhase: walk,
-        team: (start?.team ?? 0) as 0 | 1,
-        shielded: visual.shielded,
-        dead: visual.dead,
-        swingProgress: visual.swing,
-        hitFlash: 0,
-      },
-      loopT,
-      HUD_HEIGHT,
-    );
+    const body: CharacterVisual = {
+      x: e.x,
+      y: e.y,
+      character,
+      // Right-facing art mirrored by the sign of the aim, which is how the
+      // legacy game decides which way a body is turned.
+      facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
+      aimAngle: visual.aim,
+      walkPhase: walk,
+      team: (start?.team ?? 0) as 0 | 1,
+      shielded: visual.shielded,
+      dead: visual.dead,
+      swingProgress: visual.swing,
+      hitFlash: 0,
+      motion,
+      hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
+      attack: attackOf(character, ability, now, visual.swing, this.#launches.lastShotOf(e.id)),
+      downSecs: down === undefined ? Infinity : (now - down) / 1000,
+    };
+    drawCharacter(this.#ctx, body, loopT, HUD_HEIGHT);
     if (!visual.dead) {
-      this.#drawAbility(e, character, visual, ability, now, loopT);
+      this.#drawAbility(e, character, visual, ability, bodyPoseOf(body, loopT), now, loopT);
       const maxHp = CHARACTER_STATS[character].maxHp;
-      this.#drawHealthBar(e, e.y + HUD_HEIGHT, visual.shielded, maxHp);
+      this.#drawHealthBar(e, e.y + HUD_HEIGHT - headroom(character), visual.shielded, maxHp);
       if (visual.marked) paintMark(this.#ctx, e.x, e.y + HUD_HEIGHT, loopT);
     }
   }
@@ -541,6 +561,7 @@ export class MatchView {
     character: CharacterKind,
     visual: PlayerVisualState,
     ability: BodyAbility,
+    pose: Pose,
     now: number,
     loopT: number,
   ): void {
@@ -548,7 +569,10 @@ export class MatchView {
     const y = e.y + HUD_HEIGHT;
     if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
       const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
-      paintPowerDraw(ctx, { x: e.x, y, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
+      // The shoulder the drawn body holds the bow from, the very pose it was
+      // drawn in, so the gathering sits on the nock even through a recoil.
+      const shoulder = archerWorldShoulder(pose, Math.cos(visual.aim) >= 0 ? 1 : -1);
+      paintPowerDraw(ctx, { x: e.x, y, shoulder, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
     }
     if (character === 'knight' && ability.phase === AbilityPhase.SURGING) {
       const secs = (now - ability.since) / 1000;
@@ -582,21 +606,34 @@ export class MatchView {
    * be inferred from the fact that the body moved. Kept per id here, so four
    * players do not march in step.
    */
-  #walkPhaseOf(e: EntitySnapshot): number {
+  #walkPhaseOf(e: EntitySnapshot, now: number): { phase: number; motion: Motion } {
     const last = this.#lastSeen.get(e.id);
     const moved = last ? Math.hypot(e.x - last.x, e.y - last.y) : 0;
     const phase = (this.#walkPhase.get(e.id) ?? 0) + moved * 0.12;
     this.#walkPhase.set(e.id, phase);
-    this.#lastSeen.set(e.id, { x: e.x, y: e.y });
-    return phase;
+    // The local body moves only on a predicted tick, so a frame drawn between
+    // two ticks sees no movement; the slack keeps it walking through them.
+    const steppedAt = moved > 0 ? now : (last?.steppedAt ?? -Infinity);
+    this.#lastSeen.set(e.id, { x: e.x, y: e.y, steppedAt });
+    return { phase, motion: motionSince(steppedAt / 1000, now / 1000) };
   }
 
   #drawShotEntity(e: EntitySnapshot, loopT: number): void {
     const wire = unpackShotState(e.state);
-    if (wire.fiery) this.#drawFlame(e, loopT);
+    const launch = this.#launches.launchOf(e.id);
+    const shooter = launch && this.#starts.find((s) => s.id === launch.owner);
+    const height = shooter ? weaponHeight(shooter.character) : 0;
+    const secs = launch ? (this.#now() - launch.at) / 1000 : Infinity;
+    // The wire carries a heading and no speed; an arrow's stands in for all of
+    // them, since it only tilts the shot while it settles.
+    const angle = drawnHeading(
+      Math.cos(wire.aim) * FIGURES.ARROW_SPEED, Math.sin(wire.aim) * FIGURES.ARROW_SPEED, height, secs,
+    );
+    const y = e.y - liftAt(height, secs);
+    if (wire.fiery) this.#drawFlame({ ...e, y }, loopT);
     drawShot(
       this.#ctx,
-      { x: e.x, y: e.y, angle: wire.aim, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
+      { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
         fuse: wire.fuse },
       loopT,
       HUD_HEIGHT,
@@ -687,7 +724,7 @@ export class MatchView {
   }
 
   #drawBird(e: EntitySnapshot, loopT: number): void {
-    drawCrow(this.#ctx, { x: e.x, y: e.y, wingPhase: loopT * 12 + e.id }, loopT, HUD_HEIGHT);
+    drawCrow(this.#ctx, { x: e.x, y: e.y, wingPhase: loopT * 12 + e.id, life: ALIVE }, loopT, HUD_HEIGHT);
   }
 
   /**
@@ -895,6 +932,51 @@ export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate:
     snipe: live && !!keys[THIRD_KEY],
     aimAngle: gate.aimAngle,
   };
+}
+
+/**
+ * The shots each hero's attack frames show leaving. A shot from the other hand
+ * (the archer's dynamite, the ranger's satchel) is not one: his attack frames
+ * draw the weapon.
+ */
+const WEAPON_SHOTS: Readonly<Record<CharacterKind, readonly ShotFlavourCode[]>> = {
+  archer: [ShotFlavourCode.ARROW],
+  wizard: [ShotFlavourCode.BOLT],
+  knight: [],
+  ranger: [ShotFlavourCode.ARROW],
+  sapper: [ShotFlavourCode.DYNAMITE, ShotFlavourCode.SHOCK],
+};
+
+/**
+ * Where a body is in its attack.
+ *
+ * The archer's power draw crosses the wire as his third-ability phase, the
+ * knight's charge as its wind-up and its dash, and his thrust as `swing`, 0
+ * when not swinging. An ordinary shot carries no state of its own, so its
+ * release is timed from `lastShot`, the last new shot seen beside the body.
+ */
+export function attackOf(
+  character: CharacterKind, ability: BodyAbility, now: number, swing: number, lastShot?: LastShot,
+): Attack {
+  if (character === 'knight') return knightAttack(knightChargeOf(ability, now), swing);
+  if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
+    return { stage: 'windup', frac: clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS)) };
+  }
+  const loosed = character === 'archer' && ability.previous === AbilityPhase.WINDING ? ability.since : -Infinity;
+  const fired = lastShot && WEAPON_SHOTS[character].includes(lastShot.flavour) ? lastShot.at : -Infinity;
+  const at = Math.max(loosed, fired);
+  if (at === -Infinity) return NO_ATTACK;
+  const secsAgo = (now - at) / 1000;
+  return character === 'sapper' ? throwAttack(secsAgo) : release(secsAgo);
+}
+
+/** The knight's charge, from his third-ability phase: held, dashing, or neither. */
+function knightChargeOf(ability: BodyAbility, now: number): KnightCharge {
+  if (ability.phase === AbilityPhase.WINDING) {
+    return holdingCharge(clamp01(phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS)));
+  }
+  if (ability.phase === AbilityPhase.SURGING) return DASHING;
+  return CHARGE_READY;
 }
 
 function blankInput(): RawInput {

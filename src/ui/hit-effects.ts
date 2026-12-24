@@ -54,6 +54,10 @@ export class HitEffects {
   readonly #health = new Map<number, number>();
   /** Which bodies were dead last time, so a death fires once. */
   readonly #dead = new Set<number>();
+  /** When each body was last hit, for the recoil pose. */
+  readonly #struckAt = new Map<number, number>();
+  /** When each body went down, for the fall. */
+  readonly #downAt = new Map<number, number>();
   #effects: Effect[] = [];
 
   /**
@@ -75,10 +79,12 @@ export class HitEffects {
 
       if (previous === undefined) continue;
       if (isDead && !wasDead) {
+        this.#downAt.set(e.id, now);
         this.#push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, angle: null, startedAt: now });
         continue;
       }
       if (e.hp < previous) {
+        this.#struckAt.set(e.id, now);
         const damage = previous - e.hp;
         const angle = blowAngle(e, snap.entities, teamOf);
         this.#push({ kind: EffectKind.HIT, id: e.id, x: e.x, y: e.y, damage, angle, startedAt: now });
@@ -97,6 +103,19 @@ export class HitEffects {
       effect,
       progress: (now - effect.startedAt) / lifetime(effect.kind),
     }));
+  }
+
+  /** When body `id` was last hit, on the caller's clock, or undefined if it never was. */
+  struckAt(id: number): number | undefined {
+    return this.#struckAt.get(id);
+  }
+
+  /**
+   * When body `id` went down, or undefined if this client never saw it fall:
+   * a body already down when first seen has no fall to draw.
+   */
+  downAt(id: number): number | undefined {
+    return this.#downAt.get(id);
   }
 
   #push(effect: Effect): void {

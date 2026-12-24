@@ -26,16 +26,18 @@ import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
 import { escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
-  GUARD_GRID_BUILDERS, GUARD_PALETTES, GUARD_SPRITES,
+  GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
+  struckBeat, struckSecs, telegraphBeat,
 } from '../render/guard-grids';
 import { Regrowth } from '../sim/regrowth';
 import {
   COMMANDER_WAVE, SOLDIER_STATS, shieldFacing, shieldStops, waveComposition,
 } from '../sim/soldiers';
+import { SOLDIER_ART, SOLDIER_PALETTES } from '../render/soldier-grids';
+import { COMMANDER_ART, COMMANDER_PALETTE } from '../render/commander-grids';
 import {
-  COMMANDER_PALETTE, COMMANDER_SPRITE, SOLDIER_GRID_BUILDERS, SOLDIER_PALETTES,
-  SOLDIER_SPRITE, buildCommanderGrid,
-} from '../render/soldier-grids';
+  Engagement, REIN_SECS, commanderPose, fallenPose, soldierPose,
+} from '../render/garrison-pose';
 import { PathScheduler, FovMap } from '../sim/pathfinding';
 import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas } from '../sim/input';
 import { CHARACTER_STATS } from '../sim/arena';
@@ -73,22 +75,52 @@ import {
   paintUltimateBlast, paintUltimateCast, paintUltimateCharge, paintVortex,
 } from '../render/ultimate-fx';
 import { ULTIMATE_ICON_ROWS } from '../render/ultimate-icons';
-import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
+import { animFrame3 } from '../render/pixel-grid';
 import {
-  makePixelGrid, setPixel, pixelRect, pixelEllipse, pixelCurve, pixelOutline, pixelTriangleUp,
-  animFrame3, ANIM_FRAMES,
-} from '../render/pixel-grid';
-import {
-  ARCHER_SPRITE, buildArcherGrid,
-  WIZARD_SPRITE, buildWizardGrid,
-  RANGER_SPRITE, buildRangerGrid,
-  KNIGHT_SPRITE, buildKnightGrid,
-  SAPPER_SPRITE, buildSapperGrid,
+  ARCHER_SPRITE,
+  WIZARD_SPRITE,
+  RANGER_SPRITE,
+  SAPPER_SPRITE,
   SPRITE_ORIGIN_ROW,
 } from '../render/character-grids';
-import { paintArcherBow } from '../render/archer-bow';
+import { KNIGHT_ARTS, KNIGHT_ORIGIN_ROW, KNIGHT_SPRITE } from '../render/heroes/knight';
+import { knightAttack, CHARGE_READY, DASHING, holdingCharge } from '../render/heroes/knight-attack';
+import { paintKnightWeapon } from '../render/knight-weapon';
+import { SPEAR_THRUST } from '../sim/weapons';
+import { paintArcherArm, paintArcherBow } from '../render/archer-bow';
+import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
+import { RANGER_ART, RANGER_ORIGIN_ROW } from '../render/heroes/ranger';
+import { paintRangerArm, paintRangerCrossbow } from '../render/ranger-crossbow';
+import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sapper';
+import { paintSapperArm, paintSapperCharge } from '../render/sapper-charge';
+import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
+import { heroCanvas } from '../render/heroes/hero-art';
+import { heroBox, weaponHeight } from '../render/characters';
+import { drawnHeading, liftAt } from '../render/shot-lift';
+import { paintedBox } from '../render/body-box';
+import { memoBy } from '../render/paint-kit';
+import { TRUE_COLOURS, WHITE_FLASH, posedCanvas } from '../render/posed-canvas';
+import { ageOut, fadeOut } from '../render/fade';
+import {
+  CROW_ART, CROW_SPRITE, KING_ART, KING_SPRITE, birdCanvas,
+  KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
+  closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
+} from '../render/foes/crows';
+import {
+  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, ALL_POSES, struck, windup, release, down,
+} from '../render/pose';
+import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
+import { RAT_ART } from '../render/foes/rats';
+import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
+import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
+import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
+import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
+import { bossCanvas } from '../render/foes/boss-kit';
+import {
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing, Volley,
+} from '../render/foes/boss-pose';
 import { paintWizardStaff } from '../render/wizard-staff';
-import { paintWizardBroom } from '../render/wizard-broom';
+import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
 import { BLAST_SECS, paintExplosion } from '../render/explosion';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
@@ -121,7 +153,7 @@ const TEAM_RIM = {
 // Single-player has no team concept, so each hero gets one fixed trim
 // colour instead of the multiplayer per-team one. Archer's was already its
 // tunic accent; the others are new, small, low-stakes additions in the same
-// spirit (see buildWizardGrid/buildRangerGrid's hem/hood-brim trim).
+// spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
 
@@ -1579,6 +1611,10 @@ let gameMode = 'brawl'; // a SinglePlayerMode; see MODE_RULES — persists acros
 let score = 0, wave = 1, gameTime = 0, escalationTimer = 0;
 // The bastion's run, or null on every other map. See the SIEGE section.
 let siegeRun = null, towers = [], guards = [], siegeExtraBosses = [], siegeSpawned = false;
+// Guards who have fallen, kept only long enough to be drawn falling. Their
+// records have already left the retinue; these are bodies, and nothing reads
+// them but drawFallenGuard.
+let fallenGuards = [];
 let pfCooldown = 0, pfSwing = 0, pfBossHit = false, pfHitFlash = false;
 /** The soldiers the fallback swing in progress has met. See firstContact. */
 const pfStruck = new Set();
@@ -1689,10 +1725,15 @@ const statPips = (value, peak) =>
 const CHAR_PANELS = [
   { char:'archer', key:'A', color:'#39FF14', bg:'rgba(57,255,20,0.08)',  dim:'#1a7a08',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.medium,
-    preview: (frame) => ({ grid: buildArcherGrid(frame, SP_TRIM.archer), sprite: ARCHER_SPRITE, key: `archer|${frame}` }),
+    // Posed (see src/render/pose.ts): the panel shows the pose the routine is
+    // in, and the bow leaves the shoulder that pose puts it at.
+    preview: (frame, pose) => ({
+      grid: ARCHER_ART.grid(pose, SP_TRIM.archer), sprite: ARCHER_SPRITE,
+      key: `archer|${poseKey(pose)}`, originRow: ARCHER_ORIGIN_ROW,
+    }),
     paintWeapon: (c, v) => paintArcherBow(c, {
       aim: v.aim, draw: v.act ? v.act.draw : 0, recoil: v.act ? v.act.recoil : 0,
-      trim: SP_TRIM.archer, wash: (colour) => colour,
+      trim: SP_TRIM.archer, wash: (colour) => colour, rig: ARCHER_ART.rig(v.pose),
     }),
     hook: 'Longbow and quiver', range: 5, damage: 3,
     skills: { main: 'Longbow, three arrows in flight',
@@ -1701,9 +1742,14 @@ const CHAR_PANELS = [
               passive: 'Brace: stand still, boss hits land 1.8x' } },
   { char:'wizard', key:'W', color:'#8888FF', bg:'rgba(100,80,255,0.10)', dim:'#1a1a6a',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.extraHard,
-    preview: (frame) => ({ grid: buildWizardGrid(frame, SP_TRIM.wizard), sprite: WIZARD_SPRITE, key: `wizard|${frame}` }),
+    // Posed (see src/render/pose.ts), like the archer: the staff arm leaves
+    // the shoulder the routine's pose puts it at.
+    preview: (frame, pose) => ({
+      grid: WIZARD_ART.grid(pose, SP_TRIM.wizard), sprite: WIZARD_SPRITE,
+      key: `wizard|${poseKey(pose)}`, originRow: WIZARD_ORIGIN_ROW,
+    }),
     paintWeapon: (c, v) => paintWizardStaff(c, {
-      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour,
+      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour, rig: WIZARD_ART.rig(v.pose),
     }),
     hook: 'Homing glass cannon', range: 4, damage: 5,
     skills: { main: 'Homing bolts that seek the nearest target',
@@ -1712,7 +1758,18 @@ const CHAR_PANELS = [
               passive: 'Focus: 3 points buy your bolts and blinks' } },
   { char:'knight', key:'K', color:'#C8C8E8', bg:'rgba(150,160,200,0.10)',dim:'#2a2a4a',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.hard,
-    preview: (frame) => ({ grid: buildKnightGrid('normal', frame, SP_TRIM.knightNormal), sprite: KNIGHT_SPRITE, key: `knight|normal|${frame}` }),
+    // Posed (see src/render/pose.ts). The spear is held behind the shield, so
+    // the panel paints it under the body.
+    preview: (frame, pose) => ({
+      grid: KNIGHT_ARTS.normal.grid(pose, SP_TRIM.knightNormal), sprite: KNIGHT_SPRITE,
+      key: `knight|${poseKey(pose)}`, originRow: KNIGHT_ORIGIN_ROW,
+    }),
+    weaponLayer: 'under',
+    paintWeapon: (c, v) => paintKnightWeapon(c, {
+      aim: v.aim, push: v.act ? Math.sin(v.act.thrust * Math.PI) * KNIGHT_PREVIEW_THRUST : 0,
+      weapon: { kind: 'spear', reach: KNIGHT_PREVIEW_REACH, tip: 'steel' },
+      rig: KNIGHT_ARTS.normal.rig(v.pose), wash: (colour) => colour,
+    }),
     hook: 'Armoured brawler', range: 1, damage: 3,
     skills: { main: 'Long spear at melee reach, hits twice',
               secondary: 'Whirlwind that breaks the tiles around you',
@@ -1720,7 +1777,16 @@ const CHAR_PANELS = [
               passive: 'Bloodlust: 3 hits stack +30% damage/speed' } },
   { char:'ranger', key:'X', color:'#FFCC00', bg:'rgba(255,204,0,0.10)',  dim:'#7a5a00',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.easy,
-    preview: (frame) => ({ grid: buildRangerGrid(frame, SP_TRIM.ranger), sprite: RANGER_SPRITE, key: `ranger|${frame}` }),
+    // Posed, as the archer is: the panel shows the routine's pose, and the
+    // crossbow leaves the shoulder that pose puts it at.
+    preview: (frame, pose) => ({
+      grid: RANGER_ART.grid(pose, SP_TRIM.ranger), sprite: RANGER_SPRITE,
+      key: `ranger|${poseKey(pose)}`, originRow: RANGER_ORIGIN_ROW,
+    }),
+    paintWeapon: (c, v) => paintRangerCrossbow(c, {
+      aim: v.aim, load: v.act && v.act.recoil > 0 ? 'spent' : 'loaded',
+      trim: SP_TRIM.ranger, wash: (colour) => colour, rig: RANGER_ART.rig(v.pose),
+    }),
     hook: 'Fast skirmisher', range: 3, damage: 2,
     skills: { main: 'Crossbow burst of three weaker bolts',
               secondary: 'Satchel charge: throw, then click to arm',
@@ -1728,7 +1794,15 @@ const CHAR_PANELS = [
               passive: 'Momentum: keep moving for up to +30%' } },
   { char:'sapper', key:'S', color:'#FF7A1A', bg:'rgba(255,122,26,0.10)', dim:'#7a3300',  dimBg:'rgba(255,255,255,0.025)', newBadge:true,
     difficulty: DIFFICULTY.hard,
-    preview: (frame) => ({ grid: buildSapperGrid(frame, SP_TRIM.sapper), sprite: SAPPER_SPRITE, key: `sapper|${frame}` }),
+    // Posed, as the archer is: the panel shows the routine's pose, and the
+    // charge sits in the hand that pose gives.
+    preview: (frame, pose) => ({
+      grid: SAPPER_ART.grid(pose, SP_TRIM.sapper), sprite: SAPPER_SPRITE,
+      key: `sapper|${poseKey(pose)}`, originRow: SAPPER_ORIGIN_ROW,
+    }),
+    paintWeapon: (c, v) => paintSapperCharge(c, {
+      aim: v.aim, fuse: 'lit', t: v.t, wash: (colour) => colour, rig: SAPPER_ART.rig(v.pose),
+    }),
     hook: 'Bombs and pitchfork', range: 2, damage: 3,
     skills: { main: 'Ten bombs, pitchfork when the pouch empties',
               secondary: 'Five-bomb barrage in a wide fan',
@@ -1927,6 +2001,10 @@ function sapperChainFrac() {
 /** Charges still owed to the burst in progress, and the timer to the next. */
 let sapperBurstLeft = 0, sapperBurstTimer = 0, sapperBurstThrown = 0;
 let sapperBarrageCD = 0, sapperShotCD = 0;
+// Seconds since a charge, a barrage or a shock round last left his hand: the
+// throw pose (see throwAttack in src/render/heroes/sapper.ts). Infinity is
+// "never", which is no pose at all.
+let sapperThrowAgo = Infinity;
 // Arcane Blink: what the wizard spends the sniper key on. The iframe is the
 // short mercy window on arrival, without which blinking out of a swarm still
 // takes the hit you blinked away from.
@@ -2090,9 +2168,16 @@ let archerDraw = { on: false, t0: 0 };
  */
 const WALK_CYCLE_PX = 64;
 
-/** Radians of walk phase for a distance travelled. */
-function walkPhaseFor(distancePx) {
-  return (distancePx / WALK_CYCLE_PX) * Math.PI * 2;
+/**
+ * Whether the player's body moved on the last step: moved, not keys held, so a
+ * hero pushing into a wall stands idle. Picks the walk pose over the idle one.
+ */
+/** @type {import('../render/pose').Motion} */
+let playerMotion = Motion.STILL;
+
+/** Radians of walk phase for a distance travelled, on a stride `cyclePx` long. */
+function walkPhaseFor(distancePx, cyclePx = WALK_CYCLE_PX) {
+  return (distancePx / cyclePx) * Math.PI * 2;
 }
 
 /**
@@ -2329,6 +2414,9 @@ function generateMap(kind = 'forest') {
   // walls and keep counting toward a win condition this map does not use.
   if (!mapHasCrows()) crows = [];
   if (!mapHasSoldiers()) soldiers = [];
+  // The fallen are drawn where they fell, on the last map's ground: a stage
+  // hand-off generates the next map without initGame, so they go here.
+  crowFalls = []; fallenSoldiers = [];
   // Sight is grid-shaped too, so memory of the last map is a lie about this
   // one. It stays here rather than behind MAP_GENERATED: placing torches needs
   // the grid and puts real objects in the world, which is simulation, even
@@ -3218,7 +3306,7 @@ function fireHeadshot() {
   if (!hasShaft()) { events.emit({ type: 'ACTION_BLOCKED', reason: BLOCKED.NO_ARROWS }); return false; }
   const type = spendShaft();
   const spd = CONFIG.arrowSpeed * CONFIG.archerHeadshotSpeedMult;
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -3265,7 +3353,7 @@ function releaseArcherDraw() {
   const spd = CONFIG.arrowSpeed * (1 + drawn * (CONFIG.archerPowerSpeedMult - 1));
   // The in-flight cap is deliberately not consulted. It is there to stop the
   // bow being held down, and this is one arrow every five seconds.
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -3477,10 +3565,7 @@ function tickUltimate(dt, movedPx) {
     headshotTrail.timer -= dt;
     if (headshotTrail.timer <= 0) headshotTrail = null;
   }
-  for (let i = rainHits.length - 1; i >= 0; i--) {
-    rainHits[i].t += dt;
-    if (rainHits[i].t >= RAIN_HIT_SECS) rainHits.splice(i, 1);
-  }
+  ageOut(rainHits, 't', RAIN_HIT_SECS, dt);
   equippedUltimate()?.tick?.(dt, movedPx);
   if (ultimateCD <= 0) return;
   const charge = ULTIMATE_CHARGE[selectedChar]?.() || 0;
@@ -3507,6 +3592,7 @@ const HERO_UPKEEP = {
     inv.focus = Math.min(CONFIG.resources.focus.max, inv.focus + dt / CONFIG.wizFocusRegenSecs);
   },
   sapper: (dt) => {
+    sapperThrowAgo += dt;
     tickSapperBurst(dt);
     // The whole cascade lands inside one frame's worth of fuse, so the
     // hold is what makes it readable; the peak clears with it.
@@ -3842,6 +3928,7 @@ function drawAbilityFx() {
     if (archerDraw.on || archerLoose > 0) {
       paintPowerDraw(ctx, {
         x: player.x, y: player.y + CONFIG.hudHeight, aim: player.aimAngle,
+        shoulder: archerWorldShoulder(archerPose(), player.facing === -1 ? -1 : 1),
         draw: archerDrawFrac(), recoil: archerLoose / ARCHER_LOOSE_SECS,
         power: archerLoosePower, t: loopT,
       });
@@ -3879,15 +3966,6 @@ function drawAbilityFx() {
       progress: 1 - knightDash.timer / CONFIG.knightChargeDashDuration,
       tick: 1 - knightChargeTick / CONFIG.knightChargeTickRate,
     });
-  }
-}
-
-/** Ages every timed effect in `list` by `dt`, dropping the ones `secs` old:
- *  a blast, a hit flare. */
-function ageOut(list, secs, dt) {
-  for (let i = list.length - 1; i >= 0; i--) {
-    list[i].t += dt;
-    if (list[i].t >= secs) list.splice(i, 1);
   }
 }
 
@@ -5314,7 +5392,7 @@ function initGame() {
   knightCharge.on = false; knightDash.timer = 0; knightDash.bossHit = false; knightDash.chained = false;
   knightChargeTick = 0; knightChargeCD = 0;
   shootPressed = false;
-  arrows = []; pickups = []; particles = []; dynamites = []; satchels = []; fires = []; floaters = []; shockRings = [];
+  arrows = []; pickups = []; particles = []; dynamites = []; satchels = []; fires = []; floaters = []; shockRings = []; crowFalls = [];
   // WARD FEATHER, if it has been bought, is the only thing that opens a run
   // with the shield already up; without it this is the plain reset it was.
   playerHP = FEATHERS.maxHP(); playerHitFlash = 0; killCount = 0; skeletonKillCount = 0; dropStreak = 0; playerShield = FEATHERS.wardStart();
@@ -5322,7 +5400,7 @@ function initGame() {
   sapperChainPeak = 0; sapperChainRead = 0;
   stormFx = 0; blinkFx = 0;
   sapperBurstLeft = 0; sapperBurstTimer = 0; sapperBurstThrown = 0;
-  sapperBarrageCD = 0; sapperShotCD = 0; barrageBombs = []; sapperShots = [];
+  sapperBarrageCD = 0; sapperShotCD = 0; barrageBombs = []; sapperShots = []; sapperThrowAgo = Infinity;
   wizBlinkCD = 0; wizBlinkIFrame = 0; wizBlinkHops = 0; wizBlinkChainTimer = 0; wizOverchannel = 0;
   vortex = null;
   rangerSlip = 0;
@@ -5361,7 +5439,7 @@ function initGame() {
   player = { x: spawn.x, y: spawn.y, facing: 1, aimAngle: 0, walkPhase: 0, team: Team.A };
   crows = [];
   skeletons = []; // only populated once brawl mode reaches its castle stage
-  soldiers = []; soldierKillCount = 0;
+  soldiers = []; soldierKillCount = 0; fallenSoldiers = [];
   // The map's own population, which is the whole of what MAP_RULES.population
   // decides. A crows map opens with the pace preset's flock; a garrisoned one
   // opens with wave 1 of its own table; a scripted one opens with nothing and
@@ -5552,6 +5630,7 @@ function updatePlayer(dt) {
   // a paragraph explaining when it is stale. Zero while he is rooted, which is
   // the truth about a rooted hero.
   let movedPx = 0;
+  playerMotion = Motion.STILL;
 
   // Drawing and charging root their owners the same way sniper mode roots the
   // sapper. For the archer that root is the whole cost of the power shot, and
@@ -5591,6 +5670,7 @@ function updatePlayer(dt) {
     // paper -- which is the exact "earn a stance by leaning on terrain" this
     // comment claimed was prevented, and was not.
     movedPx = Math.hypot(player.x - fromX, player.y - fromY);
+    playerMotion = movedPx > MOVED_EPSILON ? Motion.MOVING : Motion.STILL;
     const meter = MOVEMENT_METERS[selectedChar];
     if (meter) meter(dt, movedPx);
     else braceLevel = 0;
@@ -5787,7 +5867,7 @@ function updatePlayer(dt) {
     if (phase2 && knightSpearPhase2Hit === false && canHitBoss) {
       knightSpearPhase2Hit = true;
       knightSpearConnected = true;
-      damageBoss(knightSpearDamage(fsActive), player.x, player.y, 'spear', 0.15);
+      damageBoss(knightSpearDamage(fsActive), player.x, player.y, 'spear');
     } else if (!phase2 && !knightSpearBossHit && canHitBoss) {
       knightSpearBossHit = true;
       knightSpearConnected = true;
@@ -5862,7 +5942,7 @@ function updatePlayer(dt) {
       // seven times over.
       if (!knightDash.bossHit && bossInPlay() && !boss.shield && inKnightArc(boss.x, boss.y)) {
         knightDash.bossHit = true;
-        damageBoss(knightDashBossDamage(), player.x, player.y, 'spear', 0.15);
+        damageBoss(knightDashBossDamage(), player.x, player.y, 'spear');
       }
       // JUGGERNAUT throws aside what the charge reaches, so a body is an
       // obstacle he goes through rather than one he grinds against.
@@ -5907,7 +5987,7 @@ function tryShoot() {
   const half = (volley - 1) / 2;
   for (let i = 0; i < volley; i++) {
     const a = player.aimAngle + (i - half) * CONFIG.archerVolleySpreadRadians;
-    arrows.push({ x: player.x, y: player.y,
+    arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(a) * CONFIG.arrowSpeed,
       vy: Math.sin(a) * CONFIG.arrowSpeed,
       life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -5952,7 +6032,7 @@ function tryCrossbowBolt() {
   const half = (bolts - 1) / 2;
   for (let i = 0; i < bolts; i++) {
     const boltAngle = player.aimAngle + (i - half) * CONFIG.crossbowSpreadRadians;
-    arrows.push({ x: player.x, y: player.y,
+    arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(boltAngle) * CONFIG.arrowSpeed,
       vy: Math.sin(boltAngle) * CONFIG.arrowSpeed,
       life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -5995,7 +6075,7 @@ function tryWizardBolt() {
   wizBoltCD = CONFIG.wizBoltCooldown;
   const spd = CONFIG.wizBoltSpeed;
   arrows.push({
-    x: player.x, y: player.y,
+    x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.wizBoltLifetime, type, bounces: 0, initSpeed: spd,
@@ -6047,7 +6127,7 @@ function tryKnightAttack() {
     inv.knightJavelins--;
     const spd = CONFIG.knightJavelinSpeed;
     arrows.push({
-      x: player.x, y: player.y,
+      x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(player.aimAngle) * spd,
       vy: Math.sin(player.aimAngle) * spd,
       life: 2.2, type: 'javelin', bounces: 0, initSpeed: spd,
@@ -6142,7 +6222,7 @@ function tickVortex(dt) {
 function fireHarpoon() {
   if (rangerMomentum < 1) { events.emit({ type: 'ACTION_BLOCKED', reason: BLOCKED.NEEDS_METER }); return false; }
   const spd = CONFIG.rangerHarpoonSpeed;
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type: 'plain', bounces: 0,
@@ -6542,6 +6622,7 @@ function throwOneCharge() {
   const element = spendFirst(POUCH);
   if (element === null) return;
   launchCharge(CONFIG.sapperBombSpeed, 'bomb', element);
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'charge' });
 }
 
@@ -6669,6 +6750,7 @@ function trySapperBarrage() {
       life: CONFIG.sapperBarrageLifetime, angle: a, kind: 'barrage',
     });
   }
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'barrage' });
 }
 
@@ -6685,11 +6767,12 @@ function trySapperShot() {
   if (sapperShotCD > 0) { events.emit({ type: 'ACTION_BLOCKED' }); return; }
   sapperShotCD = CONFIG.sapperShotCooldown;
   sapperShots.push({
-    x: player.x, y: player.y,
+    x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * CONFIG.sapperShotSpeed,
     vy: Math.sin(player.aimAngle) * CONFIG.sapperShotSpeed,
     life: CONFIG.sapperShotLifetime, angle: player.aimAngle,
   });
+  sapperThrowAgo = 0;
   events.emit({ type: 'WEAPON_FIRED', kind: 'sapperShot' });
 }
 
@@ -6725,6 +6808,7 @@ function updateArrows(dt) {
   for (let i = arrows.length - 1; i >= 0; i--) {
     const a = arrows[i];
     a.life -= dt;
+    ageShot(a, dt);
 
     // ── WIZARD BOLT ──────────────────────────────────────────────────────────
     if (a.wiz) {
@@ -6839,7 +6923,7 @@ function updateArrows(dt) {
         const rng = Math.random();
         const fc = rng < 0.6 ? '#FF7A1F' : rng < 0.9 ? '#FFB400' : '#FFFFFF';
         if (makeParticleRoom(PRI.AMBIENT)) particles.push({
-          x: a.x, y: a.y, vx: (Math.random()-.5)*20, vy: (Math.random()-.5)*20,
+          x: a.x, y: a.y - shotLift(a), vx: (Math.random()-.5)*20, vy: (Math.random()-.5)*20,
           color: fc, alpha: 1, decay: 3.0, shape: 'circle',
           r: 1.5 + Math.random(), gravity: -40, damping: 0, shadowBlur: 8, shadowColor: fc,
           shrink: false, pri: PRI.AMBIENT
@@ -6926,7 +7010,7 @@ function updateArrows(dt) {
       }
       if (!removed) {
         // Record trail position
-        a.trailHistory.push({ x: a.x, y: a.y, angle: Math.atan2(a.vy, a.vx) });
+        a.trailHistory.push({ x: a.x, y: a.y - shotLift(a), angle: shotHeading(a) });
         if (a.trailHistory.length > 6) a.trailHistory.shift();
       }
       const bounceCap = a.power === true ? CONFIG.archerPowerBounces : 9;
@@ -7091,6 +7175,9 @@ function freezeEnemy(e, secs) {
 /** Is this body currently iced in place? */
 function isFrozen(e) { return (e.frozenTimer || 0) > 0; }
 
+/** Is this body held where it stands, by ice or by a net? It then does nothing, and is drawn doing nothing. */
+function isPinned(e) { return isFrozen(e) || e.heldTimer > 0; }
+
 /** Ticks a body's freeze down, and reports whether it is still held. */
 function tickFrozen(e, dt) {
   if (!(e.frozenTimer > 0)) return false;
@@ -7185,6 +7272,24 @@ const arrowTrail = (seed = Math.random() * Math.PI * 2) =>
   ({ trailHistory: [], fireSeed: seed, trailTimer: 0 });
 
 /**
+ * Pixels above its origin each other shooter's shot leaves from: the row of
+ * the arrow on its drawn bow, and the ribs of the ice skeleton. The heroes'
+ * heights come from their rigs, in `weaponHeight`.
+ */
+const SHOT_HEIGHT = { bowman: 12, guardArcher: 13, darkArcher: 21, iceSkeleton: 14 };
+
+/** The fields of a shot that starts `height` px above its line. Only the drawing reads them; see shot-lift.ts. */
+const fromHeight = (height) => ({ height, flownSecs: 0 });
+/** The same, for a shot out of the hero's own weapon. */
+const fromHeroWeapon = () => fromHeight(weaponHeight(selectedChar));
+/** Counts a shot's time in the air, for the drawing. A shot with no height is on its line already. */
+const ageShot = (a, dt) => { if (a.height) a.flownSecs += dt; };
+/** Pixels above its line a shot is drawn this frame. */
+const shotLift = (a) => (a.height ? liftAt(a.height, a.flownSecs) : 0);
+/** The heading a shot is drawn at this frame. */
+const shotHeading = (a) => (a.height ? drawnHeading(a.vx, a.vy, a.height, a.flownSecs) : Math.atan2(a.vy, a.vx));
+
+/**
  * Spends one body of an arrow's pierce budget, and says whether it is finished.
  *
  * `pierceLeft` was set on every power shot and read by nothing but the
@@ -7231,6 +7336,7 @@ function killCrow(j) {
   STREAK.onKill();
   // Cosmetics (sound, death burst, score/feather floaters) run in the handler.
   events.emit({ type: 'CROW_KILLED', x: c.x, y: c.y, white: c.white, earned });
+  crowFalls.push({ x: c.x, y: c.y, kind: c.white ? 'white' : 'normal', facing: c.facing || -1, secs: 0 });
   // Guaranteed drop every 3rd kill; random ~25% otherwise; HANDICAP can boost drop rate
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
@@ -7299,6 +7405,8 @@ function spawnSkeleton(kind = 'normal') {
     team: Team.ENEMY,
     hp: 1, maxHp: 1, hitFlash: 0, heldTimer: 0,
     walkPhase: Math.random() * Math.PI * 2,
+    // Drawn facing the way it walks; a castle kind marches in from the right.
+    facing: at ? (player.x >= at.x ? 1 : -1) : -1, motion: Motion.STILL, reachSecs: 0,
     path: null, pathTimer: 0,
     // Staggered so a whole wave of ice skeletons does not fire in sync.
     shotCD: kind === 'ice' ? CONFIG.iceSkeletonShotInterval * Math.random() : 0,
@@ -7325,6 +7433,7 @@ function killSkeleton(j) {
     }
   }
   maybeDropSilverKey(s);
+  leaveSkeletonRemains(s);
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
   if (dropStreak >= 3 || Math.random() < dropChance) { dropStreak = 0; spawnPickup(s.x, s.y); }
@@ -7404,6 +7513,8 @@ function updateSkeletons(dt) {
   for (let i = skeletons.length - 1; i >= 0; i--) {
     const s = skeletons[i];
     if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt);
+    // What the body did this step, for its pose: still until it moves.
+    s.motion = Motion.STILL;
     // Iced: no walking, no reaching, no shooting until it wears off.
     if (tickFrozen(s, dt)) continue;
     if (s.heldTimer > 0) { s.heldTimer = Math.max(0, s.heldTimer - dt); continue; }
@@ -7412,9 +7523,20 @@ function updateSkeletons(dt) {
     if (dist < reach) {
       damagePlayer(s.kind === 'rat' ? CONFIG.ratContactDamage : CONFIG.skeletonContactDamage);
       if (s.kind === 'rat') poisonPlayer();
+      // In reach: swinging at the player, and facing them to do it.
+      s.reachSecs = (s.reachSecs || 0) + dt;
+      if (Math.abs(dx) > 1) s.facing = dx > 0 ? 1 : -1;
       continue;
     }
-    if (chaseAlongPath(s, SKELETON_SPEED[s.kind]() * enemySpeedMult(s), dt)) s.walkPhase += dt * 8;
+    s.reachSecs = 0;
+    const x0 = s.x, spd = SKELETON_SPEED[s.kind]() * enemySpeedMult(s);
+    if (chaseAlongPath(s, spd, dt)) {
+      s.motion = Motion.MOVING;
+      s.walkPhase += walkPhaseFor(spd * dt, (SKELETON_BODY[s.kind] || SKELETON_ART).strideCyclePx);
+      // Faces the way it walks. A step that is nearly straight up or down
+      // keeps the last facing rather than flickering between the two.
+      if (Math.abs(s.x - x0) > spd * dt * 0.25) s.facing = s.x > x0 ? 1 : -1;
+    }
 
     if (s.kind === 'ice') {
       s.shotCD -= dt;
@@ -7442,6 +7564,15 @@ function updateSkeletons(dt) {
  * What lives here is the bodies.
  */
 let soldiers = [];
+
+/**
+ * Soldiers already killed, kept only to be drawn falling. Not bodies: nothing
+ * collides with, targets or counts these. Each lasts `FALLEN_SOLDIER_SECS`.
+ */
+let fallenSoldiers = [];
+/** Seconds a fallen soldier stays on the floor: the fall, a moment on the ground, a fade. */
+const FALLEN_SOLDIER_SECS = 1.4;
+const FALLEN_SOLDIER_FADE_SECS = 0.4;
 
 /** Kills of the garrison, kept apart from killCount for the reason skeletonKillCount is. */
 let soldierKillCount = 0;
@@ -7487,7 +7618,7 @@ function spawnSoldierWave(wave) {
 function fireSoldierArrow(s) {
   const ang = Math.atan2(player.y - s.y, player.x - s.x);
   hostileBolts.push({
-    x: s.x, y: s.y,
+    x: s.x, y: s.y, ...fromHeight(SHOT_HEIGHT.bowman),
     vx: Math.cos(ang) * CONFIG.soldierArcherBoltSpeed,
     vy: Math.sin(ang) * CONFIG.soldierArcherBoltSpeed,
     life: 2.5, damage: CONFIG.soldierArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
@@ -7552,6 +7683,7 @@ function killSoldier(j) {
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
   if (dropStreak >= 3 || Math.random() < dropChance) { dropStreak = 0; spawnPickup(s.x, s.y); }
+  fallenSoldiers.push({ x: s.x, y: s.y, kind: s.kind, facing: s.facing, secs: 0 });
   soldiers.splice(j, 1);
 }
 
@@ -7569,6 +7701,9 @@ function updateSoldiers(dt) {
   for (let i = soldiers.length - 1; i >= 0; i--) {
     const s = soldiers[i];
     const stats = SOLDIER_STATS[s.kind];
+    // Whether it covered ground on the last step: walkPhase only advances when it does.
+    s.motion = s.walkPhase === s.phaseSeen ? Motion.STILL : Motion.MOVING;
+    s.phaseSeen = s.walkPhase;
     if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt);
     if (s.chargeCD > 0) s.chargeCD = Math.max(0, s.chargeCD - dt);
     // Iced: held in place, guard and all. Ticked after the cooldowns above so
@@ -7944,7 +8079,7 @@ function updateSapperShots(dt) {
   const hitR = CONFIG.arrowHitRadius;
   for (let i = sapperShots.length - 1; i >= 0; i--) {
     const s = sapperShots[i];
-    s.life -= dt;
+    s.life -= dt; ageShot(s, dt);
     const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
     if (!tilePassable(tileAt(nx, ny)) || s.life <= 0) { sapperShots.splice(i, 1); continue; }
     s.x = nx; s.y = ny;
@@ -8067,6 +8202,7 @@ function updateCrows(dt) {
     // decide anything while the mesh is on it.
     if (c.heldTimer > 0) { c.heldTimer = Math.max(0, c.heldTimer - dt); continue; }
     c.wingPhase += dt * (c.white ? 14 : 12);
+    const x0 = c.x;
     if (c.state === 'passive') {
       const spd = (c.white ? CONFIG.whiteCrowPassiveSpeed : CONFIG.crowPassiveSpeed) * HANDICAP.crowSpeedMod() * enemySpeedMult(c);
       c.x -= spd * dt;
@@ -8080,11 +8216,16 @@ function updateCrows(dt) {
       // ── Aggro state ───────────────────────────────────────────────────────
       c.aggroTimer -= dt;
       const dx = player.x - c.x, dy = player.y - c.y, dist = Math.hypot(dx, dy);
-      if (dist < 14) { damagePlayer(1, i); if (i < crows.length) { c.state = 'passive'; c.baseY = c.y; c.path = null; } continue; }
+      if (dist < 14) { damagePlayer(1, i); if (i < crows.length) { c.state = 'passive'; c.baseY = c.y; c.path = null; c.peckedAt = gameTime; } continue; }
       const spd = (c.white ? CONFIG.whiteCrowAggroSpeed : CONFIG.crowAggroSpeed) * HANDICAP.crowSpeedMod() * waveCrowAggroMult() * enemySpeedMult(c);
       chaseAlongPath(c, spd, dt);
       if (c.aggroTimer <= 0) { c.state = 'passive'; c.baseY = c.y; c.path = null; }
     }
+    // Faces the way it actually moved, which the body is drawn turned to. A
+    // passive crow wraps from the left edge back to the right; that jump is
+    // not a flight, so it is not a turn.
+    const moved = c.x - x0;
+    if (Math.abs(moved) > 0.01 && Math.abs(moved) < CONFIG.tileSize) c.facing = moved > 0 ? 1 : -1;
   }
 }
 
@@ -8163,17 +8304,28 @@ function drawNets() {
  * a third kind that can be netted needs no new drawing code at all.
  */
 function drawHeldMarkers() {
+  for (const c of crows) if (c.heldTimer > 0) drawNetMesh(c, crowBox(crowKind(c)));
+  for (const s of skeletons) if (s.heldTimer > 0) drawNetMesh(s, skeletonBox(s.kind || 'normal'));
+}
+
+/** Pixels between two strands of the net over a pinned body. */
+const NET_MESH_PX = 5;
+
+/** The mesh over one pinned body, as wide and as tall as the body is drawn. */
+function drawNetMesh(e, box) {
+  const cy = e.y + CONFIG.hudHeight + box.cy;
+  ctx.save(); ctx.translate(e.x, cy);
   ctx.strokeStyle = '#E8E0C0'; ctx.lineWidth = 1;
-  for (const e of [...crows, ...skeletons]) {
-    if (!(e.heldTimer > 0)) continue;
-    const ey = e.y + CONFIG.hudHeight;
-    ctx.globalAlpha = 0.35 + 0.35 * Math.min(1, e.heldTimer);
-    for (const o of [-5, 0, 5]) {
-      ctx.beginPath(); ctx.moveTo(e.x - 8, ey + o); ctx.lineTo(e.x + 8, ey + o); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(e.x + o, ey - 8); ctx.lineTo(e.x + o, ey + 8); ctx.stroke();
-    }
+  ctx.globalAlpha = 0.35 + 0.35 * Math.min(1, e.heldTimer);
+  ctx.beginPath();
+  for (let o = 0; o < box.ry; o += NET_MESH_PX) {
+    for (const y of [-o, o]) { ctx.moveTo(-box.rx, y); ctx.lineTo(box.rx, y); }
   }
-  ctx.globalAlpha = 1;
+  for (let o = 0; o < box.rx; o += NET_MESH_PX) {
+    for (const x of [-o, o]) { ctx.moveTo(x, -box.ry); ctx.lineTo(x, box.ry); }
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**
@@ -9067,7 +9219,7 @@ function spawnBoss() {
   if (kind === 'dark_archer') {
     boss = {
       ...common, shield: false,
-      volleyCD: CONFIG.darkArcherVolleyInterval,
+      volleyCD: CONFIG.darkArcherVolleyInterval, volley: Volley.NONE_YET,
       bombCD: CONFIG.darkArcherBombInterval,
       skeletonCD: CONFIG.darkArcherSkeletonInterval,
     };
@@ -9127,7 +9279,7 @@ function netHoldMult(held) {
   return held > 0 && TALENTS.capstoneActive('holdfast') ? CONFIG.rangerHoldfastMult : 1;
 }
 
-function damageBoss(amount, fromX, fromY, source, flash = 0.15) {
+function damageBoss(amount, fromX, fromY, source, flash = CONFIG.hitFlashSecs) {
   boss.hitFlash = flash;
   knockBoss(fromX, fromY);
   events.emit({ type: 'BOSS_HIT', source });
@@ -9496,7 +9648,7 @@ function updateBoss(dt) {
         }
       } else if (boss.kind === 'dark_archer' && boss.bstate === 'orbit') {
         boss.volleyCD -= dt;
-        if (boss.volleyCD <= 0) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; fireBossVolley(); }
+        if (boss.volleyCD <= 0) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; boss.volley = Volley.LOOSED; fireBossVolley(); }
         boss.bombCD -= dt;
         if (boss.bombCD <= 0) { boss.bombCD = CONFIG.darkArcherBombInterval; fireBossBomb(); }
         boss.skeletonCD -= dt;
@@ -9583,7 +9735,7 @@ function fireBossVolley() {
   for (let i = 0; i < count; i++) {
     const a = ang + (i - half) * CONFIG.darkArcherVolleySpread;
     hostileBolts.push({
-      x: boss.x, y: boss.y,
+      x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
       vx: Math.cos(a) * CONFIG.darkArcherBoltSpeed,
       vy: Math.sin(a) * CONFIG.darkArcherBoltSpeed,
       life: 2.5, damage: CONFIG.darkArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
@@ -9602,7 +9754,7 @@ function fireBossVolley() {
 function fireBossBomb() {
   const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
   hostileBolts.push({
-    x: boss.x, y: boss.y,
+    x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
     vx: Math.cos(ang) * CONFIG.darkArcherBombSpeed,
     vy: Math.sin(ang) * CONFIG.darkArcherBombSpeed,
     life: CONFIG.darkArcherBombFuse, damage: CONFIG.darkArcherBombDamage, freezeSecs: 0,
@@ -9618,7 +9770,7 @@ function fireBossBomb() {
 function fireIceBolt(s) {
   const ang = Math.atan2(player.y - s.y, player.x - s.x);
   hostileBolts.push({
-    x: s.x, y: s.y,
+    x: s.x, y: s.y, ...fromHeight(SHOT_HEIGHT.iceSkeleton),
     vx: Math.cos(ang) * CONFIG.iceSkeletonBoltSpeed,
     vy: Math.sin(ang) * CONFIG.iceSkeletonBoltSpeed,
     life: 2.5, damage: CONFIG.iceSkeletonBoltDamage, freezeSecs: CONFIG.iceSkeletonFreezeSecs, blastRadius: 0,
@@ -9647,6 +9799,7 @@ function updateHostileBolts(dt) {
   for (let i = hostileBolts.length - 1; i >= 0; i--) {
     const b = hostileBolts[i];
     b.life -= dt;
+    ageShot(b, dt);
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.life <= 0 || b.x < 0 || b.x >= CONFIG.canvasW || b.y < 0 ||
         b.y >= CONFIG.rows * CONFIG.tileSize || !tilePassable(tileAt(b.x, b.y))) {
@@ -9684,11 +9837,17 @@ function updateHostileBolts(dt) {
  */
 function updateCommander(dt) {
   const b = boss;
-  if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+  // His hit flash counts down in updateBoss's preamble, with every boss's.
+  // Whether he covered ground on the last step, and the rein-in after a charge:
+  // both only for the pose he is drawn in.
+  b.motion = b.wingPhase === b.phaseSeen ? Motion.STILL : Motion.MOVING;
+  b.phaseSeen = b.wingPhase;
+  if (b.reinSecs > 0) b.reinSecs = Math.max(0, b.reinSecs - dt);
 
   const dx = player.x - b.x, dy = player.y - b.y;
   const dist = Math.hypot(dx, dy) || 1;
-  b.facing = dx >= 0 ? 1 : -1;
+  // He faces the hero, except on a charge, where he faces the way he rides.
+  b.facing = (b.charge > 0 ? Math.cos(b.chargeAngle) : dx) >= 0 ? 1 : -1;
 
   if (dist < CONFIG.commanderContactReach) damagePlayer(CONFIG.commanderContactDamage);
 
@@ -9702,6 +9861,7 @@ function updateCommander(dt) {
     if (tilePassable(tileAt(nx, ny))) { b.x = nx; b.y = ny; }
     else b.charge = 0;
     b.wingPhase += dt * 14;
+    if (b.charge <= 0) b.reinSecs = REIN_SECS;
     return;
   }
 
@@ -9938,6 +10098,7 @@ function startSiegeRun() {
   siegeRun = startSiege(siegeRng);
   towers = makeTowers(towerSites(CONFIG.rows, CONFIG.cols));
   guards = [];
+  fallenGuards = [];
   siegeExtraBosses = [];
   siegeSpawned = false;
   // Bodies are NOT seated here. generateMap runs before the hero is positioned
@@ -9962,7 +10123,7 @@ function seatRetinue() {
 
 /** Clears everything siege, for a map that is not one. */
 function endSiegeRun() {
-  siegeRun = null; towers = []; guards = []; siegeExtraBosses = []; siegeSpawned = false;
+  siegeRun = null; towers = []; guards = []; fallenGuards = []; siegeExtraBosses = []; siegeSpawned = false;
 }
 
 /**
@@ -10373,6 +10534,10 @@ function killGuard(index) {
   const body = guards[index];
   if (!body) return;
   events.emit({ type: 'GUARD_DOWN', x: body.x, y: body.y });
+  fallenGuards.push({
+    x: body.x, y: body.y, facing: body.facing, team: body.team,
+    kind: body.guard.kind, rank: body.guard.rank, secs: 0,
+  });
   guards.splice(index, 1);
   siegeRun = siegeGuardLost(siegeRun, index);
 }
@@ -10382,7 +10547,7 @@ function damageGuard(index, amount = 1) {
   const body = guards[index];
   if (!body) return;
   body.guard.hp -= amount;
-  body.hitFlash = 0.15;
+  body.hitFlash = GUARD_HIT_SECS;
   if (body.guard.hp <= 0) killGuard(index);
 }
 
@@ -10450,13 +10615,14 @@ function updateGuards(dt) {
       // reach: its reach is nearly its leash, so in practice it stays on the
       // hero's shoulder and fires past him, which is what an escort archer is.
       if (dist > CONFIG.guardArcherReach) walkGuardTo(g, target.x, target.y, dt);
-      else if (g.shotCD <= 0) { g.shotCD = CONFIG.guardShotInterval; fireGuardArrow(g, target); }
+      else if (g.shotCD <= 0) { g.shotCD = CONFIG.guardShotInterval; g.blowAt = gameTime; fireGuardArrow(g, target); }
       else returnToPost(g, home, dt);
       continue;
     }
     if (dist <= CONFIG.guardMeleeReach) {
       if (g.swingCD <= 0) {
         g.swingCD = CONFIG.guardSwingInterval;
+        g.blowAt = gameTime;
         hitSiegeTarget(target, guardDamage(g.guard));
         events.emit({ type: 'GUARD_SWING', x: g.x, y: g.y });
       }
@@ -10534,6 +10700,7 @@ function updatePriest(g, dt) {
   if (dist > CONFIG.guardHealReach) { walkGuardTo(g, target.x, target.y, dt); return; }
   if (g.healCD > 0) return;
   g.healCD = CONFIG.guardHealInterval;
+  g.blowAt = gameTime;
   healGuard(target.guard, guardHeal(g.guard));
 }
 
@@ -10632,16 +10799,21 @@ function moveGuard(g, ux, uy, dt) {
   // toward its post or a target, and both of those stand on open ground, so
   // the direction it is pushed is out rather than deeper.
   const stuck = !tilePassable(tileAt(g.x, g.y));
+  const fromX = g.x, fromY = g.y;
   if (stuck || tilePassable(tileAt(nx, g.y))) g.x = nx;
   if (stuck || tilePassable(tileAt(g.x, ny))) g.y = ny;
-  g.walkPhase += dt * 8;
+  // The stride follows the ground actually covered, so a guard pressed against
+  // a wall stands rather than marching on the spot.
+  const moved = Math.hypot(g.x - fromX, g.y - fromY);
+  g.walkPhase += walkPhaseFor(moved);
+  if (moved > 0) g.steppedAt = gameTime;
 }
 
 /** A guard archer's shot. Reuses the arrow array so nothing new has to fly. */
 function fireGuardArrow(g, target) {
   const ang = Math.atan2(target.y - g.y, target.x - g.x);
   arrows.push({
-    x: g.x, y: g.y,
+    x: g.x, y: g.y, ...fromHeight(SHOT_HEIGHT.guardArcher),
     vx: Math.cos(ang) * CONFIG.guardArrowSpeed,
     vy: Math.sin(ang) * CONFIG.guardArrowSpeed,
     life: 2, angle: ang, damage: guardDamage(g.guard),
@@ -11631,9 +11803,10 @@ function drawWizard() {
   ctx.setLineDash([4,3]); ctx.lineWidth = 1.5;
   const aLen = 110;
   const lx1 = px + Math.cos(player.aimAngle)*aLen, ly1 = py + Math.sin(player.aimAngle)*aLen;
-  const ag = ctx.createLinearGradient(px, py, lx1, ly1);
+  const fromY = py - weaponHeight('wizard');
+  const ag = ctx.createLinearGradient(px, fromY, lx1, ly1);
   ag.addColorStop(0,'rgba(136,136,255,0.45)'); ag.addColorStop(1,'rgba(136,136,255,0)');
-  ctx.strokeStyle = ag; ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(lx1,ly1); ctx.stroke();
+  ctx.strokeStyle = ag; ctx.beginPath(); ctx.moveTo(px,fromY); ctx.lineTo(lx1,ly1); ctx.stroke();
   ctx.setLineDash([]); ctx.restore();
 
   // Hit flash ghost
@@ -11645,23 +11818,23 @@ function drawWizard() {
     ctx.restore();
   }
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the staff are plotted on one cell lattice, and
+  // a fractional origin would blur every cell edge of the staff.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const wLocalAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash*20)%2===0;
 
   // Ground shadow
   ctx.fillStyle='rgba(0,0,0,0.40)';
-  ctx.beginPath(); ctx.ellipse(0,10,10,2.5,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0,10,11,2.5,0,0,Math.PI*2); ctx.fill();
 
-  // Pixel-art body (see buildWizardGrid), three stride frames off walk phase.
-  const wFrame = animFrame3(player.walkPhase || 0);
-  const wgrid = buildWizardGrid(wFrame, SP_TRIM.wizard);
-  const wBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const wSpriteDx = -(WIZARD_SPRITE.w) / 2, wSpriteDy = -22 + wBob;
-  const wCanvas = flashOn
-    ? spriteFlashCanvas(`wizard|${wFrame}`, wgrid, WIZARD_SPRITE.w, WIZARD_SPRITE.h, '#ffffff')
-    : spriteCanvas(`wizard|${SP_TRIM.wizard}|${wFrame}`, wgrid, WIZARD_SPRITE.w, WIZARD_SPRITE.h);
-  ctx.drawImage(wCanvas, wSpriteDx, wSpriteDy);
+  // The body in this frame's pose (see src/render/heroes/wizard.ts): a walk,
+  // an idle breath, a cast or a recoil, picked by the one rule a match uses too.
+  const wPose = wizardPose();
+  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard,
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.drawImage(wBody.canvas, wBody.dx, wBody.dy);
+  const wRig = WIZARD_ART.rig(wPose);
 
   // The staff is not part of the body grid: it turns to the aim, and the orb
   // on its end is where the bolt cooldown is reported. One painter, shared
@@ -11674,39 +11847,67 @@ function drawWizard() {
       aim: wLocalAngle,
       swing: pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1,
       readiness: pfCooldown > 0 ? 'recharging' : 'ready',
-      wash: (c) => c,
+      wash: (c) => (flashOn ? '#ffffff' : c),
+      rig: wRig,
     });
   } else {
     paintWizardStaff(ctx, {
       aim: wLocalAngle,
       t: loopT,
       cooldown: wizBoltCD > 0 ? 1 - wizBoltCD / CONFIG.wizBoltCooldown : null,
-      wash: (c) => c,
+      wash: (c) => (flashOn ? '#ffffff' : c),
+      rig: wRig,
     });
   }
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT*4;
     ctx.shadowColor='#FFB400'; ctx.shadowBlur=14+5*Math.sin(shP);
     ctx.strokeStyle=`rgba(255,180,0,${(0.6+0.3*Math.sin(shP)).toFixed(2)})`; ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(0,-6,19+Math.sin(shP*1.3),0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,-12,25+Math.sin(shP*1.3),0,Math.PI*2); ctx.stroke();
     ctx.shadowBlur=0;
   }
   ctx.restore();
 
-  // Storm cooldown bar (world-space, above wizard)
+  // Storm cooldown bar (world-space, above the posed body's hat, which stands
+  // twelve rows taller than the three-frame heroes).
+  const wHeadroom = WIZARD_ORIGIN_ROW - SPRITE_ORIGIN_ROW;
   if (stormCD > 0) {
-    const frac = 1 - stormCD / TALENTS.stormCooldown(), bw=34, bh=4, bx=px-bw/2, by2=py-38;
+    const frac = 1 - stormCD / TALENTS.stormCooldown(), bw=34, bh=4, bx=px-bw/2, by2=py-38-wHeadroom;
     ctx.fillStyle='#0a0a2a'; ctx.fillRect(bx,by2,bw,bh);
     ctx.fillStyle='#4444ff'; ctx.fillRect(bx,by2,bw*frac,bh);
     ctx.strokeStyle='#8888ff'; ctx.lineWidth=0.5; ctx.strokeRect(bx,by2,bw,bh);
   } else {
     ctx.save(); ctx.globalAlpha=0.55+0.25*Math.sin(loopT*3);
     ctx.font='10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillStyle='#8888FF'; ctx.fillText('STORM',px,py-35);
+    ctx.fillStyle='#8888FF'; ctx.fillText('STORM',px,py-35-wHeadroom);
     ctx.restore();
   }
+}
+
+/**
+ * The pose the wizard is drawn in this frame, from the state the run keeps.
+ *
+ * A bolt has no wind-up: it leaves on the press, so a cast shows as its
+ * release, timed off the cooldown it just set. A broom swing does wind up,
+ * so its wind-up phase poses the anticipation and the strike its release.
+ * Single player has no fall to draw, as for the archer.
+ */
+function wizardPose() {
+  const boltAgo = CONFIG.wizBoltCooldown - wizBoltCD;
+  const swing = pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1;
+  const attack = swing >= 0 && swing < BROOM_WIND_END ? windup(swing / BROOM_WIND_END)
+    : swing >= BROOM_WIND_END ? release((swing - BROOM_WIND_END) * CONFIG.pitchforkSwingDuration)
+    : wizBoltCD > 0 ? release(boltAgo) : NO_ATTACK;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /**
@@ -11724,21 +11925,22 @@ function drawWizard() {
  */
 function drawPlayerPoisonOverlay() {
   const px = player.x, py = player.y + CONFIG.hudHeight;
+  const box = heroBox(selectedChar);
   const frac = Math.min(1, playerPoison.timer / CONFIG.ratPoisonSecs);
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 7);
   ctx.save(); ctx.translate(px, py);
   ctx.globalAlpha = 0.20 + 0.12 * pulse;
   ctx.shadowColor = '#6ABF2A'; ctx.shadowBlur = 10;
   ctx.fillStyle = '#6ABF2A';
-  ctx.beginPath(); ctx.arc(0, -3, 14, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, box.cy, box.rx, box.ry, 0, 0, Math.PI*2); ctx.fill();
   ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   // Motes drifting up off the body
   for (let k = 0; k < 4; k++) {
     const t = (loopT * 0.6 + k / 4) % 1;
-    const mx = Math.sin((k * 2.3) + loopT * 2) * 7;
+    const mx = Math.sin((k * 2.3) + loopT * 2) * box.rx * 0.6;
     ctx.globalAlpha = (1 - t) * 0.75;
     ctx.fillStyle = k % 2 ? '#9BE04A' : '#4E8F1E';
-    ctx.fillRect(mx, -4 - t * 16, 2, 2);
+    ctx.fillRect(mx, box.cy + box.ry * (0.5 - 1.5 * t), 2, 2);
   }
   ctx.globalAlpha = 1;
   // Duration bar, under the feet so it never sits where the charge bar goes.
@@ -11749,16 +11951,18 @@ function drawPlayerPoisonOverlay() {
 }
 
 function drawPlayerFrozenOverlay() {
-  const px = player.x, py = player.y + CONFIG.hudHeight;
+  const box = heroBox(selectedChar);
+  const px = player.x, py = player.y + CONFIG.hudHeight + box.cy;
+  const rx = box.rx + 3, ry = box.ry + 3;
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 5);
   ctx.save(); ctx.translate(px, py);
   ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 10 + 4 * pulse;
   ctx.strokeStyle = `rgba(64,208,240,${(0.6 + 0.3*pulse).toFixed(2)})`; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, -2, 15 + pulse, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx + pulse, ry + pulse, 0, 0, Math.PI*2); ctx.stroke();
   ctx.shadowBlur = 0;
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 + loopT * 1.5;
-    const sx = Math.cos(a) * 15, sy = -2 + Math.sin(a) * 15;
+    const sx = Math.cos(a) * rx, sy = Math.sin(a) * ry;
     ctx.fillStyle = '#A0E8FF';
     ctx.fillRect(sx - 1, sy - 1, 2, 2);
   }
@@ -11851,54 +12055,54 @@ function drawPlayer() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the bow are plotted on one cell lattice, and a
+  // fractional origin would blur every cell edge of the bow.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
   // Ground shadow
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 10, 10, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 10, 11, 2.5, 0, 0, Math.PI*2); ctx.fill();
 
-  // Pixel-art body (see buildArcherGrid). The reference bow is baked into the
-  // grid rather than rotated with aim, matching the rest of the aim feedback
-  // this game already draws (drawAimLine, the per-character reticle) rather
-  // than duplicating it on the sprite itself.
-  const aFrame = animFrame3(player.walkPhase || 0);
-  const grid = buildArcherGrid(aFrame, SP_TRIM.archer);
-  const spriteScale = 1;
-  const spriteDx = -(ARCHER_SPRITE.w * spriteScale) / 2;
-  // The body rises as the legs pass and drops on each contact, twice a stride.
-  // Whole pixels: a sprite on a half pixel is a sprite with a blurred edge.
-  const aBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const spriteDy = -22 + aBob;
-  const archerCanvas = flashOn
-    ? spriteFlashCanvas(`archer|${aFrame}`, grid, ARCHER_SPRITE.w, ARCHER_SPRITE.h, '#ffffff', spriteScale)
-    : spriteCanvas(`archer|${SP_TRIM.archer}|${aFrame}`, grid, ARCHER_SPRITE.w, ARCHER_SPRITE.h, spriteScale);
-  ctx.drawImage(archerCanvas, spriteDx, spriteDy);
+  // The body in this frame's pose (see src/render/heroes/archer.ts): a walk,
+  // an idle breath, a draw, a release or a recoil, picked by the one rule a
+  // match uses too.
+  const aPose = archerPose();
+  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer,
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   // The bow is not part of the body grid: it swings to the aim, bends through a
   // held power shot and snaps forward on release. One painter, shared with the
   // multiplayer renderer, so the two cannot drift.
-  paintArcherBow(ctx, {
+  const hasArrows = hasShaft();
+  const arm = {
     aim: localAngle,
-    draw: archerDrawFrac(),
-    recoil: archerLoose / ARCHER_LOOSE_SECS,
-    trim: SP_TRIM.archer,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
-  });
+    rig: ARCHER_ART.rig(aPose),
+  };
+  // The last arrow is off the string before its release has been seen, so the
+  // bow stays up for that, unless the pitchfork is already swinging.
+  if (hasArrows || (archerLoose > 0 && pfSwing <= 0)) {
+    paintArcherBow(ctx, {
+      ...arm, draw: archerDrawFrac(), recoil: archerLoose / ARCHER_LOOSE_SECS, trim: SP_TRIM.archer,
+    });
+  } else {
+    const fist = paintArcherArm(ctx, arm);
+    if (fist) drawPitchfork(localAngle, fist);
+  }
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -6, 19 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
-  const hasArrows = hasShaft();
-  if (!hasArrows) drawPitchfork(localAngle);
   ctx.restore();
 
   if (!hasArrows) drawPitchforkIndicators(px, py);
@@ -11906,14 +12110,35 @@ function drawPlayer() {
   // Dynamite charge bar
   // The draw wins the bar when both are somehow live: it is the one on a
   // cooldown, so it is the one whose timing the player is reading.
-  if (archerDraw.on) drawChargeBar(px, py, archerDrawFrac());
-  else if (charge.on) drawChargeBar(px, py, Math.min(1, (performance.now() - charge.t0) / 1000));
+  // Above the posed body's head, which stands twelve rows taller than the rest.
+  const barY = -34 - (ARCHER_ORIGIN_ROW - SPRITE_ORIGIN_ROW);
+  if (archerDraw.on) drawChargeBar(px, py, archerDrawFrac(), barY);
+  else if (charge.on) drawChargeBar(px, py, Math.min(1, (performance.now() - charge.t0) / 1000), barY);
+}
+
+/**
+ * The pose the archer is drawn in this frame, from the state the run keeps.
+ *
+ * Single player has no fall to draw: a run that loses its last hit point goes
+ * straight to the game-over screen, so the archer here is always alive.
+ */
+function archerPose() {
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: archerDraw.on ? windup(archerDrawFrac())
+      : archerLoose > 0 ? release(ARCHER_LOOSE_SECS - archerLoose) : NO_ATTACK,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /** Windup meter above a character's head. Shared by the archer's dynamite and
- * the knight's charge; both fill over their own hold and glow once full. */
-function drawChargeBar(px, py, frac) {
-  const bw = 28, bh = 4, bx = px - bw/2, by = py - 34;
+ * the knight's charge; both fill over their own hold and glow once full.
+ * `top` is how far above the origin the bar sits; a taller body passes more. */
+function drawChargeBar(px, py, frac, top = -34) {
+  const bw = 28, bh = 4, bx = px - bw/2, by = py + top;
   ctx.fillStyle = '#222'; ctx.fillRect(bx, by, bw, bh);
   ctx.fillStyle = frac < 0.5 ? '#ffcc00' : frac < 0.85 ? '#ff8800' : '#ff2200';
   if (frac >= 1) { ctx.shadowColor = '#ff2200'; ctx.shadowBlur = 6 + 3 * Math.sin(loopT * 18); }
@@ -11925,6 +12150,8 @@ function drawChargeBar(px, py, frac) {
 /** Dotted aim line with a sniper-mode reticle. Shared by every character that
  * draws one — today the archer and the ranger, the game's two marksmen. */
 function drawAimLine(px, py) {
+  // From the weapon to the point the shot flies at: the path the shot is drawn on.
+  const fromY = py - weaponHeight(selectedChar);
   // A drawn bow gets the same long line the sapper's sniper mode does: it was
   // always the good half of that mode, and it is what an archer standing still
   // is standing still for.
@@ -11934,11 +12161,11 @@ function drawAimLine(px, py) {
   ctx.save();
   ctx.setLineDash(aiming ? [5,3] : [3,4]); ctx.lineWidth = aiming ? 1.5 : 1;
   const lx1 = px + Math.cos(player.aimAngle)*aimLen, ly1 = py + Math.sin(player.aimAngle)*aimLen;
-  const aimGrad = ctx.createLinearGradient(px, py, lx1, ly1);
+  const aimGrad = ctx.createLinearGradient(px, fromY, lx1, ly1);
   aimGrad.addColorStop(0, `rgba(${aimRGB},${aimAlpha})`);
   aimGrad.addColorStop(1, `rgba(${aimRGB},0)`);
   ctx.strokeStyle = aimGrad;
-  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx1, ly1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px, fromY); ctx.lineTo(lx1, ly1); ctx.stroke();
   ctx.setLineDash([]);
   if (aiming) {
     ctx.strokeStyle = `rgba(${aimRGB},0.7)`; ctx.lineWidth = 1.5;
@@ -11963,9 +12190,10 @@ function drawHitFlashGhost(px, py) {
 /**
  * The ammo-out fallback melee weapon, drawn in local (translated/rotated)
  * sprite space. The archer and the ranger both fall back to it — same ammo
- * fields, same tryPitchfork() — so it is shared rather than copied.
+ * fields, same tryPitchfork() — so it is shared rather than copied. `hand` is
+ * the point it is held at.
  */
-function drawPitchfork(localAngle) {
+function drawPitchfork(localAngle, hand) {
   // Pitchfork — three-phase swing: WIND-UP → STRIKE → RECOVER
   const prog = pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1;
   let sOff = 0;
@@ -11974,7 +12202,7 @@ function drawPitchfork(localAngle) {
   else if (prog >= 0.62)                sOff =  0.6  - ((prog - 0.62) / 0.38) * 0.6;
   const isStrike = prog >= 0.28 && prog < 0.62;
   const swingAngle = localAngle + sOff;
-  const handX = Math.cos(localAngle) * 8, handY = Math.sin(localAngle) * 8;
+  const handX = hand.x, handY = hand.y;
 
   // Impact arc sweep — drawn behind the handle (before inner translate)
   if (isStrike) {
@@ -12086,24 +12314,21 @@ function drawRanger() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the crossbow are plotted on one cell lattice.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
   // 1. Ground shadow
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 9, 9, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 9, 10, 2.5, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art cloak/tunic/head/hood (see buildRangerGrid). The cloak's
-  // walk sway is 3 baked frames off player.walkPhase, same technique as the
-  // crow's flap and skeleton's stride, instead of a live per-frame offset.
-  const rFrame = animFrame3(player.walkPhase || 0);
-  const rGrid  = buildRangerGrid(rFrame, SP_TRIM.ranger);
-  const rDx = -(RANGER_SPRITE.w) / 2, rDy = -22;
-  const rCanvas = flashOn
-    ? spriteFlashCanvas(`ranger|${rFrame}`, rGrid, RANGER_SPRITE.w, RANGER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`ranger|${SP_TRIM.ranger}|${rFrame}`, rGrid, RANGER_SPRITE.w, RANGER_SPRITE.h);
+  // 2. The body in this frame's pose (see src/render/heroes/ranger.ts), picked
+  // by the one rule a match uses too.
+  const rPose = rangerPose();
+  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger,
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   // Momentum's afterimage, under the body. The SAME cached canvas the body
   // uses, so a ghost costs one drawImage and no grid build at all -- which is
   // what keeps a per-frame effect off the profile.
@@ -12114,59 +12339,64 @@ function drawRanger() {
       // Oldest faintest, and all of them faint: this reads at the edge of
       // vision while he runs and must never compete with the body.
       ctx.globalAlpha = 0.08 + 0.10 * ((gi + 1) / rangerGhosts.length);
-      ctx.drawImage(rCanvas, (gh.x - px) * f + rDx, (gh.y + CONFIG.hudHeight - py) + rDy);
+      ctx.drawImage(body.canvas, Math.round((gh.x - px) * f) + body.dx, Math.round(gh.y + CONFIG.hudHeight - py) + body.dy);
     }
     ctx.globalAlpha = bodyAlpha;
   }
-  ctx.drawImage(rCanvas, rDx, rDy);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -1, 16 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
   const hasArrows = hasShaft();
   if (hasArrows) {
-    // 6. Crossbow arm
-    const gx = Math.cos(localAngle) * 8, gy = Math.sin(localAngle) * 8;
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#D9B98A'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(gx, gy); ctx.stroke();
-
-    // 7. Stock, along the aim line
-    ctx.strokeStyle = '#5A3A1A'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx + Math.cos(localAngle)*9, gy + Math.sin(localAngle)*9);
-    ctx.stroke();
-
-    // 8. Limb — a crosswise bar near the front of the stock, not a curved arc
-    const limbX = gx + Math.cos(localAngle)*6, limbY = gy + Math.sin(localAngle)*6;
-    const perpA = localAngle + Math.PI/2;
-    const limbTop = { x: limbX + Math.cos(perpA)*6, y: limbY + Math.sin(perpA)*6 };
-    const limbBot = { x: limbX - Math.cos(perpA)*6, y: limbY - Math.sin(perpA)*6 };
-    ctx.strokeStyle = '#8A6028'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(limbTop.x, limbTop.y); ctx.lineTo(limbBot.x, limbBot.y); ctx.stroke();
-
-    // 9. String — straight, offset in front of the limb rather than through it
-    const so = 1.5;
-    const strTop = { x: limbTop.x + Math.cos(localAngle)*so, y: limbTop.y + Math.sin(localAngle)*so };
-    const strBot = { x: limbBot.x + Math.cos(localAngle)*so, y: limbBot.y + Math.sin(localAngle)*so };
-    ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = 4;
-    ctx.strokeStyle = '#FFCC00'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(strTop.x, strTop.y); ctx.lineTo(strBot.x, strBot.y); ctx.stroke();
-    ctx.shadowBlur = 0;
+    // 3. The crossbow and its arm, one painter shared with a match and the
+    // select screen. Spent from a volley until the reload beat ends.
+    paintRangerCrossbow(ctx, {
+      aim: localAngle,
+      load: crossbowReload > 0 ? 'spent' : 'loaded',
+      trim: SP_TRIM.ranger,
+      wash: (colour) => (flashOn ? '#ffffff' : colour),
+      rig: RANGER_ART.rig(rPose),
+    });
   } else {
-    drawPitchfork(localAngle);
+    // Out of bolts: the same arm holds the pitchfork.
+    drawPitchfork(localAngle, paintRangerArm(ctx, {
+      aim: localAngle, wash: (colour) => (flashOn ? '#ffffff' : colour), rig: RANGER_ART.rig(rPose),
+    }));
   }
   ctx.restore();
 
   if (!hasArrows) drawPitchforkIndicators(px, py);
+}
+
+/**
+ * The pose the ranger is drawn in this frame, from the state the run keeps.
+ *
+ * The attack is his two held or fired tools: the net's draw is the wind-up,
+ * and a crossbow volley or a net leaving his hand is the release. Single
+ * player has no fall to draw, so the ranger here is always alive.
+ */
+function rangerPose() {
+  const sinceVolley = CONFIG.crossbowShotSecs - crossbowShotCD;
+  const sinceNet = CONFIG.netCooldown - rangerNetCD;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: rangerNet.on ? windup(rangerNetFrac())
+      : crossbowShotCD > 0 ? release(sinceVolley)
+      : rangerNetCD > 0 ? release(sinceNet) : NO_ATTACK,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 function drawSapper() {
@@ -12175,7 +12405,9 @@ function drawSapper() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the charge are plotted on one cell lattice, and
+  // a fractional origin would blur every cell edge of the charge.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
@@ -12184,24 +12416,20 @@ function drawSapper() {
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.beginPath(); ctx.ellipse(0, 10, 11, 3, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art keg/apron/helm (see buildSapperGrid), three stride frames off
-  // walk phase, with the body bobbing twice a stride as the archer's does.
-  const sFrame = animFrame3(player.walkPhase || 0);
-  const sGrid = buildSapperGrid(sFrame, SP_TRIM.sapper);
-  const sBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const sDx = -(SAPPER_SPRITE.w) / 2, sDy = -22 + sBob;
-  const sCanvas = flashOn
-    ? spriteFlashCanvas(`sapper|${sFrame}`, sGrid, SAPPER_SPRITE.w, SAPPER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`sapper|${SP_TRIM.sapper}|${sFrame}`, sGrid, SAPPER_SPRITE.w, SAPPER_SPRITE.h);
-  ctx.drawImage(sCanvas, sDx, sDy);
+  // 2. The body in this frame's pose (see src/render/heroes/sapper.ts): a
+  // walk, an idle breath, a throw or a recoil, picked by the rule a match uses.
+  const sPose = sapperPose();
+  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper,
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
-  // 3. Shield halo
+  // 3. Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -1, 17 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
@@ -12211,28 +12439,36 @@ function drawSapper() {
   // Nothing in hand at all once the pouch is empty — the pitchfork is the
   // attack then, and a bomb still drawn there would be a lie.
   const held = inv.bombs > 0 || inv.fireBombs > 0 || inv.iceBombs > 0;
-  const ready = sapperChargeCD <= 0 && held;
-  const gx = Math.cos(localAngle) * 9, gy = Math.sin(localAngle) * 9;
-  if (!held) { drawPitchfork(localAngle); ctx.restore(); return; }
-  ctx.strokeStyle = '#D9B98A'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(gx, gy); ctx.stroke();
-
-  ctx.fillStyle = '#3B3630';
-  ctx.beginPath(); ctx.arc(gx, gy, 3.4, 0, Math.PI*2); ctx.fill();
-  ctx.strokeStyle = '#8A6A22'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.arc(gx, gy, 3.4, 0, Math.PI*2); ctx.stroke();
-
-  ctx.strokeStyle = '#1E1A16'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(gx, gy - 3); ctx.lineTo(gx + 1.5, gy - 6.5); ctx.stroke();
-  if (ready) {
-    const flare = 0.7 + 0.3 * Math.sin(loopT * 11);
-    ctx.shadowColor = '#C6501B'; ctx.shadowBlur = 6 * flare;
-    ctx.fillStyle = '#FF7A1A';
-    ctx.beginPath(); ctx.arc(gx + 1.5, gy - 6.5, 1.4 * flare, 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
+  const arm = {
+    aim: localAngle,
+    wash: (colour) => (flashOn ? '#ffffff' : colour),
+    rig: SAPPER_ART.rig(sPose),
+  };
+  if (held) {
+    paintSapperCharge(ctx, { ...arm, fuse: sapperChargeCD <= 0 ? 'lit' : 'dead', t: loopT });
+  } else {
+    // For the frames of a throw the arm is part of the body and the hand is
+    // empty, so there is no fist to put the pitchfork in.
+    const fist = paintSapperArm(ctx, arm);
+    if (fist) drawPitchfork(localAngle, fist);
   }
 
   ctx.restore();
+}
+
+/**
+ * The pose the sapper is drawn in this frame, from the state the run keeps.
+ * Always alive here, for the reason `archerPose` gives.
+ */
+function sapperPose() {
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: throwAttack(sapperThrowAgo),
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 
@@ -12273,7 +12509,9 @@ function drawKnight() {
   const telegraph = knightChargeTelegraph();
   if (telegraph) drawKnightChargeTelegraph(ctx, telegraph);
 
-  ctx.save(); ctx.translate(px, py - leapLiftPx()); ctx.scale(f, 1);
+  // Whole pixels: the body and the spear are plotted on one cell lattice, and a
+  // fractional origin would blur every cell edge of the spear.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py - leapLiftPx())); ctx.scale(f, 1);
 
   // Ground shadow. Drawn at the ground rather than at the body: the leap
   // lifts the whole transform, and a shadow that rises with him is the exact
@@ -12286,91 +12524,65 @@ function drawKnight() {
               4 - 1.6 * (lift / CONFIG.knightLeapArcPx), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bob      = Math.sin(player.walkPhase || 0) * 1.2;
   const fsActive = inv.knightFireSwordTimer > 0;
   const swing    = knightSpearSwing > 0 ? 1 - knightSpearSwing / CONFIG.knightSpearSwingDuration : -1;
+  const flashOn  = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
+  const wash     = (c) => (flashOn ? '#ffffff' : c);
 
-  // Pixel-art body (see buildKnightGrid). bob is rounded to a whole pixel so
-  // the sprite blit stays on-grid instead of a blurred sub-pixel position.
+  // The body in this frame's pose (see src/render/heroes/knight.ts): a walk,
+  // an idle breath, the charge's wind-up and lunge, the thrust, or a recoil
+  // behind the shield, picked by the one rule a match uses too.
   const kKind = fsActive ? 'fireSword' : 'normal';
   const kTrim = fsActive ? SP_TRIM.knightFireSword : SP_TRIM.knightNormal;
-  const kFrame = animFrame3(player.walkPhase || 0);
-  const kgrid = buildKnightGrid(kKind, kFrame, kTrim);
-  const kSpriteDx = -(KNIGHT_SPRITE.w) / 2, kSpriteDy = -22 + Math.round(bob);
-  const kCanvas = spriteCanvas(`knight|${kKind}|${kTrim}|${kFrame}`, kgrid, KNIGHT_SPRITE.w, KNIGHT_SPRITE.h);
-  ctx.drawImage(kCanvas, kSpriteDx, kSpriteDy);
+  const kArt  = KNIGHT_ARTS[kKind];
+  const kPose = knightPose();
+  const kRig  = kArt.rig(kPose);
+
+  // ── Weapon ───────────────────────────────────────────────────────────────
+  // Held in the far hand and out from behind the shield, so it goes down
+  // before the body. One painter, shared with a match and the select screen.
+  const spearAng = mirrorAngle(player.aimAngle, f);
+  paintKnightWeapon(ctx, {
+    aim: spearAng,
+    // The thrust's reach, the curve the swing has always run along.
+    push: swing >= 0 ? Math.sin(Math.min(swing, 1) * Math.PI) * SPEAR_THRUST : 0,
+    weapon: fsActive
+      ? { kind: 'fireSword', blade: TALENTS.stat('longReach') * CONFIG.knightFireSwordRangeMult * 0.55, t: loopT }
+      : { kind: 'spear', reach: TALENTS.stat('longReach'), tip: swing >= 0.2 && swing < 0.72 ? 'flash' : 'steel' },
+    rig: kRig,
+    wash,
+  });
+
+  const body = heroCanvas(kArt, kPose, kTrim, flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Bloodlust, over the helm. Painted inside the mirrored transform, which is
   // safe only because the badge is symmetric about the body's centre — an
   // asymmetric tell here would flip with his heading and read as part of the
-  // aim rather than as a status.
+  // aim rather than as a status. Raised by the rows the posed body stands taller.
+  ctx.save();
+  ctx.translate(0, -KNIGHT_HEADROOM);
   paintBloodlust(ctx, {
     stacks: bloodlustStacks(knightBloodlust),
     t: loopT,
     wash: (c) => c,
   });
-
-  // ── Weapon ───────────────────────────────────────────────────────────────
-  const spearAng = mirrorAngle(player.aimAngle, f);
-  // Thrust extension: peak offset = 22px forward, covers the full swing duration
-  const thrustOffset = swing >= 0
-    ? Math.sin(Math.min(swing, 1) * Math.PI) * 22 : 0;
-
-  ctx.save();
-  ctx.translate(Math.cos(spearAng) * thrustOffset, Math.sin(spearAng) * thrustOffset);
-  ctx.rotate(spearAng);
-
-  if (fsActive) {
-    // Fire sword — broad blade, short, glowing
-    const sLen = TALENTS.stat('longReach') * CONFIG.knightFireSwordRangeMult * 0.55;
-    ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 14 + 5 * Math.sin(loopT * 10);
-    ctx.fillStyle = '#FF3300';
-    ctx.fillRect(4, -4, sLen, 8);                // blade
-    ctx.fillStyle = '#FFB400';
-    ctx.fillRect(4, -1.5, sLen * 0.85, 3);       // hot inner edge
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#888';
-    ctx.fillRect(0, -6, 5, 12);                  // crossguard
-    ctx.fillStyle = '#5a3a10';
-    ctx.fillRect(-10, -2, 12, 4);                // grip
-  } else {
-    // Spear — long shaft + leaf-tip
-    const sLen = TALENTS.stat('longReach') * 0.92;
-    ctx.strokeStyle = '#5a3a10'; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(sLen, 0); ctx.stroke();
-    // Cross-binding wraps
-    ctx.strokeStyle = '#3a2008'; ctx.lineWidth = 1.5;
-    [-4, 4, 12].forEach(x => {
-      ctx.beginPath(); ctx.moveTo(x, -3); ctx.lineTo(x, 3); ctx.stroke();
-    });
-    // Tip — leaf spearhead
-    const tipGlow = swing >= 0.2 && swing < 0.72;
-    ctx.fillStyle = tipGlow ? '#FFFFFF' : '#D0D0D8';
-    if (tipGlow) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-    ctx.beginPath();
-    ctx.moveTo(sLen - 2, -5);
-    ctx.lineTo(sLen + 16, 0);
-    ctx.lineTo(sLen - 2, 5);
-    ctx.closePath(); ctx.fill();
-    // Spear ferrule (butt end cap)
-    ctx.fillStyle = '#B0B0B8'; ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.moveTo(-10, -3); ctx.lineTo(-16, 0); ctx.lineTo(-10, 3);
-    ctx.closePath(); ctx.fill();
-  }
   ctx.restore();
+
+  // Rings and the guard sit round the chest the pose puts the body at.
+  const chestY = kRig.chest.y;
 
   // ── Cooldown/whirlwind ring ───────────────────────────────────────────────
   if (knightWhirlwindCD > 0 && knightWhirlwindTimer <= 0) {
     const fill = 1 - knightWhirlwindCD / CONFIG.knightWhirlwindCooldown;
     ctx.globalAlpha = 0.5;
     ctx.strokeStyle = '#6080A0'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, bob, 15, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   } else if (knightWhirlwindCD <= 0 && knightWhirlwindTimer <= 0) {
     ctx.globalAlpha = 0.4 + 0.2 * Math.sin(loopT * 4);
     ctx.strokeStyle = '#6080FF'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(0, bob, 15, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, 0, Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
@@ -12383,7 +12595,7 @@ function drawKnight() {
     const fill = 1 - knightBlockCD / TALENTS.stat('towerGuard');
     ctx.globalAlpha = 0.5;
     ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, bob, 19, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   } else if (playerShield) {
     const shP = loopT * 4;
@@ -12391,14 +12603,41 @@ function drawKnight() {
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, bob, 19 + Math.sin(shP * 1.3), spearAng - halfArc, spearAng + halfArc); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R + Math.sin(shP * 1.3), spearAng - halfArc, spearAng + halfArc); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
   ctx.restore();
 
-  // Outside the mirrored transform, so the bar never draws backwards.
-  if (knightCharge.on) drawChargeBar(px, py, knightChargeFrac());
+  // Outside the mirrored transform, so the bar never draws backwards. Above
+  // the posed body's head, which stands fourteen rows taller than before.
+  if (knightCharge.on) drawChargeBar(px, py, knightChargeFrac(), -34 - KNIGHT_HEADROOM);
+}
+
+/** Rows the posed knight stands taller than the old 30x36 frame, for anything drawn over his head. */
+const KNIGHT_HEADROOM = KNIGHT_ORIGIN_ROW - SPRITE_ORIGIN_ROW;
+/** The whirlwind cooldown ring and the block guard round the posed body, 1.4x the old radii. */
+const KNIGHT_RING_R = 21;
+const KNIGHT_GUARD_R = 27;
+
+/**
+ * The pose the knight is drawn in this frame, from the state the run keeps.
+ *
+ * Single player has no fall to draw: a run that loses its last hit point goes
+ * straight to the game-over screen, so the knight here is always alive.
+ */
+function knightPose() {
+  const charge = knightCharge.on ? holdingCharge(knightChargeFrac())
+    : knightDash.timer > 0 ? DASHING : CHARGE_READY;
+  const swing = knightSpearSwing > 0 ? 1 - knightSpearSwing / CONFIG.knightSpearSwingDuration : 0;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: knightAttack(charge, swing),
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /**
@@ -12415,16 +12654,16 @@ function drawUltimateArrows() {
     // While it is in the air the corridor grows behind it; once it is gone the
     // far end stays where it stopped and the whole line fades.
     if (shot) {
-      headshotTrail.x1 = shot.x; headshotTrail.y1 = shot.y;
+      headshotTrail.x1 = shot.x; headshotTrail.y1 = shot.y - shotLift(shot);
       headshotTrail.timer = CONFIG.archerHeadshotTrailSecs;
     }
     const fade = shot ? 1 : headshotTrail.timer / CONFIG.archerHeadshotTrailSecs;
-    paintGoldCorridor(ctx, headshotTrail.x0, headshotTrail.y0 + HH,
+    paintGoldCorridor(ctx, headshotTrail.x0, headshotTrail.y0 + HH - weaponHeight('archer'),
                       headshotTrail.x1, headshotTrail.y1 + HH, fade, 1);
     for (const h of headshotTrail.hits) paintPiercePip(ctx, h.x, h.y + HH, 10, fade);
   }
   for (const a of arrows) {
-    if (a.harpoon) paintHarpoonChain(ctx, player.x, player.y + HH, a.x, a.y + HH);
+    if (a.harpoon) paintHarpoonChain(ctx, player.x, player.y + HH - weaponHeight(selectedChar), a.x, a.y + HH - shotLift(a));
   }
 }
 
@@ -12432,7 +12671,7 @@ function drawArrows() {
   const HH = CONFIG.hudHeight;
   drawUltimateArrows();
   for (const a of arrows) {
-    const angle = Math.atan2(a.vy, a.vx);
+    const angle = shotHeading(a), lift = shotLift(a);
 
     // Ricochet trail ghosts
     if (a.type === 'ricochet' && a.trailHistory && a.trailHistory.length > 0) {
@@ -12462,7 +12701,7 @@ function drawArrows() {
       }
     }
 
-    ctx.save(); ctx.translate(a.x, a.y + HH); ctx.rotate(angle);
+    ctx.save(); ctx.translate(a.x, a.y + HH - lift); ctx.rotate(angle);
     ctx.shadowBlur = 0;
 
     // A drawn shot has to read as heavier than a loosed one, whichever ammo
@@ -12478,7 +12717,7 @@ function drawArrows() {
       ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = 6; ctx.globalAlpha = 0.75;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(player.x - a.x, player.y - a.y);
+      ctx.lineTo(player.x - a.x, player.y - weaponHeight(selectedChar) - (a.y - lift));
       ctx.stroke();
       ctx.restore();
     }
@@ -12763,8 +13002,8 @@ function drawBarrageBombs() {
  *  is gone the instant it touches anything. */
 function drawSapperShots() {
   for (const s of sapperShots) {
-    const dx = s.x, dy = s.y + CONFIG.hudHeight;
-    const a = Math.atan2(s.vy, s.vx);
+    const dx = s.x, dy = s.y + CONFIG.hudHeight - shotLift(s);
+    const a = shotHeading(s);
     ctx.save(); ctx.translate(dx, dy); ctx.rotate(a);
     ctx.shadowColor = '#FF7A1A'; ctx.shadowBlur = 6;
     ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
@@ -12803,89 +13042,46 @@ function drawSatchels() {
   }
 }
 
-const CROW_SPRITE = { w: 20, h: 16 };
-
-// White is a persistent enemy kind (c.white), not just the entrance's
-// blink-white telegraph — drawCrow below picks this palette for both.
-// The normal crow's rim and highlight are light because its body is as dark as the floor.
-const CROW_PALETTES = {
-  normal: { body: '#141414', bodyHi: '#64708A', feather: '#2A2A2A', edge: '#A8B8CC', beak: '#FFB400', beakHi: '#FFD966' },
-  white:  { body: '#E4E4E4', bodyHi: '#FFFFFF', feather: '#C8C8C8', edge: '#A8A8A8', beak: '#FF1F1F', beakHi: '#FF6A5A' },
-};
-
-/** frame 'a'/'b' are the two extremes of the flap, 'mid' the level pass
- * between them — see animFrame3. Body/tail/beak stay put; only the wing
- * mass moves, same simplification drawSkeleton's legs use below. */
-function buildCrowGrid(kind, frame) {
-  const C = CROW_PALETTES[kind];
-  const g = makePixelGrid(CROW_SPRITE.w, CROW_SPRITE.h);
-
-  // Wings are the highlight tone, not the body tone — pixelOutline only
-  // seams the outer silhouette, so two overlapping same-color shapes fuse
-  // into one blob without a distinct fill to tell them apart.
-  const wing = frame === 'a' ? { x: 9, y: 11, rx: 6, ry: 2.2 }    // lowered, spread below
-             : frame === 'b' ? { x: 9, y: 3, rx: 5, ry: 2 }       // raised, folded over the back
-             :                 { x: 8, y: 7.5, rx: 6.5, ry: 1.6 }; // level, spread to the sides
-  pixelEllipse(g, wing.x, wing.y, wing.rx, wing.ry, C.bodyHi);
-  // Two flight-feather splits, each cut to the wing's own height where it
-  // lands — the crow king's wing gets the same read at three times the size.
-  for (const i of [-1, 1]) {
-    const dx = (i * wing.rx) / 2;
-    const half = wing.ry * Math.sqrt(Math.max(0, 1 - (dx / wing.rx) ** 2));
-    pixelRect(g, Math.round(wing.x + dx), Math.round(wing.y - half), 1, Math.max(1, Math.round(half * 2)), C.feather);
-  }
-
-  // Tail, trailing right (crow flies left, tail streams behind)
-  pixelEllipse(g, 15, 7, 3, 1.6, C.body);
-
-  // Body, drawn over the wing root so the silhouette reads front-to-back
-  pixelEllipse(g, 11, 7.5, 5, 3.3, C.body);
-  pixelEllipse(g, 9, 6, 2.5, 1.4, C.bodyHi); // lit crown and nape
-  // The tail is the body's own colour and the body is painted over its root,
-  // so without a seam where they meet the silhouette has no tail at all.
-  pixelRect(g, 15, 6, 1, 3, C.feather);
-  pixelRect(g, 8, 9, 5, 1, C.feather); // breast/wing seam
-
-  // Beak, pointing left (crow flies left), with a lit upper mandible
-  pixelRect(g, 3, 7, 3, 1, C.beak);
-  setPixel(g, 2, 7, C.beak);
-  pixelRect(g, 4, 6, 2, 1, C.beakHi);
-
-  return pixelOutline(g, C.edge);
-}
-
-const _crowGrids = {};
-function crowGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _crowGrids[key] || (_crowGrids[key] = buildCrowGrid(kind, frame));
-}
+/** The pose a body's box is measured in: standing easy. */
+const MEASURED_POSE = /** @type {const} */ ({ kind: 'idle', frame: 0 });
+const byKind = (kind) => kind;
+/** How big each foe is drawn, for the ice and the net that go over it. See body-box.ts. */
+/** Which of the two birds a crow is drawn as. */
+const crowKind = (c) => (c.white ? 'white' : 'normal');
+const crowBox = memoBy(byKind, (kind) => paintedBox(CROW_ART.grid(kind, MEASURED_POSE), CROW_ART.originRow));
+const skeletonBox = memoBy(byKind, (kind) => {
+  const art = SKELETON_BODY[kind] || SKELETON_ART;
+  return paintedBox(art.grid(MEASURED_POSE, kind), art.originRow);
+});
+const soldierBox = memoBy(byKind, (kind) => paintedBox(SOLDIER_ART[kind].grid(MEASURED_POSE, ''), SOLDIER_ART[kind].originRow));
 
 /**
  * The rime over anything an ice bomb caught: a blue wash, a brighter shell,
- * and a few crystals. Drawn over the finished sprite rather than by recolouring
+ * and a few crystals, fitted to `box`, the body's own drawn size. Drawn over
+ * the finished sprite rather than by recolouring
  * it, so it works the same for a crow, a skeleton and a soldier without any of
  * the three needing to know about it.
  *
  * The last third fades out, which is the only warning that a frozen thing is
  * about to start moving again.
  */
-function drawFrozenOverlay(e) {
+function drawFrozenOverlay(e, box) {
   const t = e.frozenTimer || 0;
   if (t <= 0) return;
-  const cx = e.x, cy = e.y + CONFIG.hudHeight;
+  const cx = e.x, cy = e.y + CONFIG.hudHeight + box.cy;
   const fade = Math.min(1, t / (CONFIG.iceBlastFreezeSecs * 0.33));
-  const r = 11;
+  const { rx, ry } = box;
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.globalAlpha = 0.45 * fade;
   ctx.fillStyle = '#40D0F0';
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
 
   ctx.globalAlpha = 0.85 * fade;
   ctx.strokeStyle = '#A8D8F0'; ctx.lineWidth = 1.5;
   ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 6;
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.shadowBlur = 0;
 
   // Crystals, at fixed angles so a frozen body reads as set solid rather than
@@ -12893,11 +13089,46 @@ function drawFrozenOverlay(e) {
   ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1;
   for (const a of [-0.9, 0.4, 2.1, 3.6]) {
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45);
-    ctx.lineTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95);
+    ctx.moveTo(Math.cos(a) * rx * 0.45, Math.sin(a) * ry * 0.45);
+    ctx.lineTo(Math.cos(a) * rx * 0.95, Math.sin(a) * ry * 0.95);
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/**
+ * Every foe on the field and every one just killed.
+ *
+ * Anything alive is drawn only where the player can see it right now. litAt is
+ * unconditionally true off the maze. The ice overlay goes on here rather than
+ * inside each of the three draw functions: it is the same rime over whatever
+ * was just drawn, and one copy beats three that could drift.
+ */
+function drawFoes() {
+  drawCrowFalls();
+  for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c, crowBox(crowKind(c))); }
+  for (const r of skeletonRemains) if (litAt(r.x, r.y)) drawSkeletonRemains(r);
+  for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s, skeletonBox(s.kind || 'normal')); }
+  for (const f of fallenSoldiers) if (litAt(f.x, f.y)) drawFallenSoldier(f);
+  for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s, soldierBox(s.kind)); }
+}
+
+/**
+ * A crow's pose this frame, from what the run knows about it: a fresh hit, a
+ * dive closing on the hero or a peck that just landed, and whether a net or
+ * ice is holding it in the air. A pinned crow cannot dive, so it cruises
+ * whatever its distance, as a pinned skeleton does not swing. See `crowPose`
+ * in src/render/foes/crows.ts.
+ */
+function crowPoseOf(c) {
+  const pinned = isPinned(c);
+  const hurt = c.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - c.hitFlash) : UNHURT;
+  const dive = pinned ? CRUISE
+    : c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
+    : c.peckedAt !== undefined ? pecked(gameTime - c.peckedAt)
+    : CRUISE;
+  const motion = pinned ? Motion.STILL : Motion.MOVING;
+  return crowPose({ hurt, dive, motion, wingPhase: c.wingPhase, clock: loopT + (c.entityPhase || 0) });
 }
 
 function drawCrow(c) {
@@ -12916,8 +13147,7 @@ function drawCrow(c) {
   const flashOn = c.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
 
   const kind  = isWhite ? 'white' : 'normal';
-  const frame = animFrame3(c.wingPhase);
-  const grid  = crowGrid(kind, frame);
+  const pose  = crowPoseOf(c);
   const eyeCol   = isWhite ? '#FF1F1F' : '#FFB400';
   const glintCol = isWhite ? '#FFFFFF' : '#FF1F1F';
   const shadowFill = isWhite ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.35)';
@@ -12931,32 +13161,35 @@ function drawCrow(c) {
   ctx.fillStyle = shadowFill;
   ctx.beginPath(); ctx.ellipse(0, 6, 7, 1.8, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art body (see buildCrowGrid). The flap cycle is 3 baked frames
-  // (animFrame3), not a rotated overlay — a silhouette that never stops
-  // moving needs real frames to read as pixel art instead of a frozen pose.
-  const cSpriteDx = -(CROW_SPRITE.w) / 2;
-  const cSpriteDy = -8 + Math.round(bobY);
-  const cCanvas = flashOn
-    ? spriteFlashCanvas(`crow|${frame}`, grid, CROW_SPRITE.w, CROW_SPRITE.h, '#ffffff')
-    : spriteCanvas(`crow|${kind}|${frame}`, grid, CROW_SPRITE.w, CROW_SPRITE.h);
+  // 2. Pixel-art body, posed (see src/render/foes/crows.ts). Authored facing
+  // +x and mirrored to the way the crow is flying; a passive crow crosses
+  // leftward, so that is the default.
+  ctx.save();
+  ctx.scale(c.facing || -1, 1);
+  const cBody = birdCanvas(CROW_ART, kind, pose, flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(cCanvas, cSpriteDx, cSpriteDy);
+  ctx.drawImage(cBody.canvas, cBody.dx, cBody.dy + Math.round(bobY));
   ctx.shadowBlur = 0;
 
-  // 3. Eye — stamped glow, one per (color, blur step) across the whole flock
-  const eyeStamp = glowDotStamp(eyeCol, 1.2, eyeBlur);
-  ctx.drawImage(eyeStamp, cSpriteDx + 5 - eyeStamp.width / 2, cSpriteDy + 6 - eyeStamp.height / 2);
-
-  // 4. Eye glint (2×2 when aggro, 1×1 otherwise)
-  if (isAggro) {
-    const gs = glowRectStamp('#FF1F1F', 2, 2, 5);
-    ctx.drawImage(gs, cSpriteDx + 6 - gs.width / 2, cSpriteDy + 7 - gs.height / 2);
-  } else {
-    ctx.fillStyle = glintCol;
-    ctx.fillRect(cSpriteDx + 5, cSpriteDy + 6, 1, 1);
+  // 3. Eye: stamped glow, one per (color, blur step) across the whole flock,
+  // on the eye cell the pose puts it at. A shut eye has no glow.
+  const eye = CROW_ART.eye(kind, pose);
+  if (eye) {
+    const ex = eye.x, ey = eye.y + Math.round(bobY);
+    const eyeStamp = glowDotStamp(eyeCol, 1.2, eyeBlur);
+    ctx.drawImage(eyeStamp, ex - eyeStamp.width / 2, ey - eyeStamp.height / 2);
+    // 4. Eye glint (2x2 when aggro, 1x1 otherwise)
+    if (isAggro) {
+      const gs = glowRectStamp('#FF1F1F', 2, 2, 5);
+      ctx.drawImage(gs, ex + 0.5 - gs.width / 2, ey + 0.5 - gs.height / 2);
+    } else {
+      ctx.fillStyle = glintCol;
+      ctx.fillRect(Math.floor(ex), Math.floor(ey), 1, 1);
+    }
   }
+  ctx.restore();
 
-  // Aggro pulse ring — layered on top
+  // Aggro pulse ring, layered on top
   if (isAggro) {
     const pAlpha = 0.55 - 0.4 * Math.pow(Math.sin(pulsePhase), 2);
     const ringR  = 10 + 3 * Math.sin(pulsePhase);
@@ -12971,7 +13204,7 @@ function drawCrow(c) {
   // information.
   if (c.maxHp > 1) {
     const pipW = 3, gap = 1, total = c.maxHp * pipW + (c.maxHp - 1) * gap;
-    const startX = -total / 2, pipY = bobY - 10;
+    const startX = -total / 2, pipY = bobY - 13;
     for (let p = 0; p < c.maxHp; p++) {
       ctx.fillStyle = p < c.hp ? '#FF1F1F' : 'rgba(255,255,255,0.25)';
       ctx.fillRect(startX + p * (pipW + gap), pipY, pipW, 2);
@@ -12981,173 +13214,155 @@ function drawCrow(c) {
   ctx.restore();
 }
 
-// One palette per wave kind. `aura` is null for a normal skeleton so the
-// elemental glow below only ever draws for fire and ice.
-// `boneSh` sits between `bone` and `edge`: shading needs a tone that is darker
-// than the body without being the outline, and with only the three original
-// slots every shadow on these sprites had to be drawn in the seam colour,
-// which reads as a hole rather than as a curve.
-const SKELETON_PALETTES = {
-  normal: { bone: '#D8D0C0', boneHi: '#F4F0E6', boneSh: '#B0A896', edge: '#8A8070', eye: '#B040E0', aura: null },
-  fire:   { bone: '#D86A40', boneHi: '#F4A868', boneSh: '#A84828', edge: '#7A2A10', eye: '#FF6020', aura: '#FF6020' },
-  ice:    { bone: '#A8D8F0', boneHi: '#E4F6FF', boneSh: '#78A8C8', edge: '#4878A0', eye: '#40D0F0', aura: '#40D0F0' },
-  // Not bone at all, but it reads the same slots so nothing downstream
-  // needs to know a rat is not a skeleton.
-  rat:    { bone: '#4A3E36', boneHi: '#6B5A4C', boneSh: '#382E28', edge: '#2A221C', eye: '#FF4020', aura: null },
-};
-
-const SKELETON_SPRITE = { w: 14, h: 24 };
-const RAT_SPRITE = { w: 14, h: 10 };
+/**
+ * Shot crows falling out of the air. Cosmetic: the crow itself left `crows`
+ * the moment it died, so nothing here can be hit, block a shot or count
+ * toward a wave. Each tumbles through its death frames onto the ground row,
+ * lies there, and fades.
+ */
+let crowFalls = [];
 
 /**
- * A low, quick body: tail, hunched back, snout, and four legs that scurry on
- * the same three-frame stride the skeletons use.
- *
- * Drawn facing right and never mirrored, like every other ground critter here.
+ * Ages every body that is drawn falling and lying, and drops the ones whose
+ * time is over. One step for all of them, run in every state the world moves
+ * in, so no fall hangs in the air through a boss's entrance.
  */
-function buildRatGrid(kind, frame) {
-  const C = SKELETON_PALETTES[kind];
-  const g = makePixelGrid(RAT_SPRITE.w, RAT_SPRITE.h);
-  const swing = frame === 'a' ? 1 : frame === 'b' ? -1 : 0;
+function ageTheFallen(dt) {
+  ageOut(crowFalls, 'secs', CROW_FALL_SECS, dt);
+  ageSkeletonRemains(dt);
+  ageOut(fallenSoldiers, 'secs', FALLEN_SOLDIER_SECS, dt);
+  ageOut(fallenGuards, 'secs', GUARD_FALLEN_SECS, dt);
+}
 
-  // Tail, whipping opposite the legs so the body reads as driven by them.
-  // Sampled per pixel of its length: at 8 samples over a curve twice that
-  // long it came out dotted, which at this size reads as debris, not a tail.
-  pixelCurve(g, [0, 4 - swing], [3, 6], [5, 5], C.edge, 20);
-  // Haunch and back
-  pixelEllipse(g, 6, 6, 4, 2, C.bone);
-  pixelEllipse(g, 6, 5, 3, 1, C.boneHi);
-  pixelRect(g, 3, 7, 6, 1, C.boneSh);   // belly, in shadow under the haunch
-  // Head and snout
-  pixelEllipse(g, 10, 6, 2, 2, C.bone);
-  pixelRect(g, 12, 6, 2, 1, C.bone);
-  setPixel(g, 13, 6, C.boneHi);         // nose tip
-  setPixel(g, 11, 7, C.boneSh);         // jaw
-  // Ear
-  pixelRect(g, 9, 3, 2, 2, C.edge);
-  setPixel(g, 10, 4, C.bone);
-  // Four legs on fixed columns, the stride lifting alternate pairs rather
-  // than swinging them sideways: one-pixel legs on a 14px body cannot pass
-  // each other, and a sideways stride puts two of them in one column.
-  for (const [i, x] of [3, 5, 8, 10].entries()) {
-    const planted = frame === 'mid' || (i % 2 === 0) === (frame === 'a');
-    pixelRect(g, x, 8, 1, planted ? 2 : 1, C.edge);
+function drawCrowFalls() {
+  for (const f of crowFalls) {
+    // Like every other body, a fall is drawn only where the hero can see.
+    if (!litAt(f.x, f.y)) continue;
+    const body = birdCanvas(CROW_ART, f.kind, crowFallPose(f.secs), TRUE_COLOURS);
+    ctx.save();
+    ctx.globalAlpha = crowFallAlpha(f.secs);
+    ctx.translate(f.x, f.y + CONFIG.hudHeight);
+    ctx.scale(f.facing, 1);
+    ctx.drawImage(body.canvas, body.dx, body.dy);
+    ctx.restore();
   }
-  return g;
 }
+
+// ── SKELETON AND RAT ART ──────────────────────────────────────────────────────
+//
+// The grids live in src/render/foes/skeletons.ts and src/render/foes/rats.ts,
+// posed by the rule the heroes use (src/render/pose.ts). What stays here is the
+// per-body state a grid knows nothing about: where the body is, which way it
+// faces, which pose its run state puts it in, and the glow over its eyes.
+
+/** The posed art for each kind on `skeletons`. A rat is a skeleton in the simulation. */
+const SKELETON_BODY = { normal: SKELETON_ART, fire: SKELETON_ART, ice: SKELETON_ART, rat: RAT_ART };
+
+/** The ground shadow under each body: centre row and radii, in pixels from the origin. */
+const SKELETON_SHADOW = { skeleton: { y: 8, rx: 10, ry: 2.5 }, rat: { y: 3, rx: 11, ry: 2 } };
 
 /**
- * Per-kind rendering, so a kind with a different body is a row rather than a
- * branch inside drawSkeleton. The three bone kinds share one builder and
- * differ only by palette; the rat brings its own.
+ * The pose a living skeleton or rat is drawn in this frame.
+ *
+ * Frozen or netted, it holds its first idle frame: a body iced in place that
+ * kept swaying would contradict the rime drawn over it. The idle clock is
+ * offset by the body's own walk phase, which is random at spawn, so a wave
+ * standing together does not sway in step.
  */
-const SKELETON_LOOK = {
-  normal: { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  fire:   { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  ice:    { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  rat:    { sprite: RAT_SPRITE,      build: buildRatGrid,      dy: -7,  eyes: [[11, 5]],        shadow: [6, 1.5] },
-};
-
-/** frame 'a'/'b' are the two extremes of the stride, 'mid' legs-together
- * between them — see animFrame3. Skull and ribcage stay put; only limbs
- * move, same simplification buildCrowGrid's wings use above. */
-function buildSkeletonGrid(kind, frame) {
-  const C = SKELETON_PALETTES[kind];
-  const g = makePixelGrid(SKELETON_SPRITE.w, SKELETON_SPRITE.h);
-  const swing = frame === 'a' ? 2.5 : frame === 'b' ? -2.5 : 0;
-
-  // Legs: the stride lifts one foot and plants the other rather than swinging
-  // them sideways. Two leg bones two columns apart cannot pass each other in
-  // a 14px sprite — at the full sideways swing all four landed in the same
-  // three columns, and the skeleton walked on one thick leg.
-  const lift = frame === 'a' ? 1 : frame === 'b' ? -1 : 0;
-  pixelRect(g, 5, 15, 2, 8 - lift, C.bone);
-  pixelRect(g, 8, 15, 2, 8 + lift, C.bone);
-  pixelRect(g, 4, 22 - lift, 3, 1, C.boneSh);
-  pixelRect(g, 8, 22 + lift, 3, 1, C.boneSh);
-
-  // Arms
-  pixelCurve(g, [3, 10], [3 - swing * 0.3, 13], [3 - swing * 0.6, 16], C.bone, 12);
-  pixelCurve(g, [10, 10], [10 + swing * 0.3, 13], [10 + swing * 0.6, 16], C.bone, 12);
-
-  // Ribcage: lit across the collarbones, falling into shadow low, with a
-  // sternum the ribs cross rather than one unbroken band per rib
-  pixelRect(g, 4, 9, 6, 8, C.bone);
-  pixelRect(g, 4, 9, 6, 2, C.boneHi);
-  pixelRect(g, 4, 14, 6, 3, C.boneSh);
-  for (let ry = 11; ry <= 15; ry += 2) pixelRect(g, 4, ry, 6, 1, C.edge);
-  pixelRect(g, 6, 10, 2, 7, C.boneHi);
-
-  // Pelvis, so the legs hang off something instead of out of the ribcage
-  pixelRect(g, 4, 16, 6, 2, C.boneSh);
-  setPixel(g, 6, 17, C.edge); setPixel(g, 7, 17, C.edge);
-
-  // Skull, shaded away from the light, with a toothed jaw under the sockets
-  pixelEllipse(g, 7, 5, 4, 3.6, C.bone);
-  pixelEllipse(g, 5.5, 3.5, 1.6, 1.2, C.boneHi);
-  pixelEllipse(g, 9.5, 5, 1.2, 1.8, C.boneSh);
-  pixelRect(g, 4, 7, 6, 1, C.boneSh);
-  for (const x of [5, 7, 9]) setPixel(g, x, 7, C.edge);
-
-  return pixelOutline(g, C.edge);
+function skeletonPose(s) {
+  const pinned = isPinned(s);
+  return selectPose({
+    life: ALIVE,
+    hurt: s.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - s.hitFlash) : UNHURT,
+    attack: pinned ? NO_ATTACK : swingAttack(s.reachSecs || 0),
+    motion: pinned ? Motion.STILL : (s.motion || Motion.STILL),
+    walkPhase: s.walkPhase || 0,
+    clock: pinned ? 0 : loopT + (s.walkPhase || 0),
+  });
 }
 
-const _skeletonGrids = {};
-function skeletonGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _skeletonGrids[key] || (_skeletonGrids[key] = SKELETON_LOOK[kind].build(kind, frame));
-}
-
-// Ground-based, so a walk cycle (legs swinging on s.walkPhase) replaces a
-// crow's wing-flap. Reuses drawCrow's ground-shadow and glow-stamped-eye
-// techniques, not its geometry — always aggro, so no state-transition ring.
-function drawSkeleton(s) {
-  const cx = s.x, cy = s.y + CONFIG.hudHeight;
-  const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
-  const kind = s.kind || 'normal';
-  const palette = SKELETON_PALETTES[kind] || SKELETON_PALETTES.normal;
-  const look = SKELETON_LOOK[kind] || SKELETON_LOOK.normal;
-  const eyeCol = palette.eye;
-  const frame = animFrame3(s.walkPhase);
-  const grid = skeletonGrid(kind, frame);
-
-  const sKnock = hitKnockOffset(s);
-  ctx.save(); ctx.translate(cx + sKnock.x, cy + sKnock.y);
-
-  // 1. Ground shadow
+function drawSkeletonShadow(kind) {
+  const sh = SKELETON_SHADOW[kind === 'rat' ? 'rat' : 'skeleton'];
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 9, look.shadow[0], look.shadow[1], 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, sh.y, sh.rx, sh.ry, 0, 0, Math.PI*2); ctx.fill();
+}
 
-  // Elemental aura — fire and ice only, a small pulsing glow behind the ribs
-  if (palette.aura && !flashOn) {
+// Ground-based, so a walk cycle replaces a crow's wing-flap. Faces the way it
+// is going, and the player once it is close enough to strike.
+function drawSkeleton(s) {
+  const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
+  const kind = s.kind || 'normal';
+  const art = SKELETON_BODY[kind] || SKELETON_ART;
+  const pose = skeletonPose(s);
+
+  const sKnock = hitKnockOffset(s);
+  // Whole pixels, so the sprite stays as crisp as the tiles under it.
+  ctx.save(); ctx.translate(Math.round(s.x + sKnock.x), Math.round(s.y + CONFIG.hudHeight + sKnock.y));
+  drawSkeletonShadow(kind);
+
+  // Elemental aura, fire and ice only: a glow wider than the body, so it
+  // shows round the silhouette rather than under it.
+  const aura = kind === 'rat' ? null : SKELETON_AURA[kind];
+  if (aura && !flashOn) {
     const pulse = 0.5 + 0.5 * Math.sin(loopT * 6 + s.walkPhase);
     ctx.globalAlpha = 0.25 + 0.15 * pulse;
-    ctx.shadowColor = palette.aura; ctx.shadowBlur = 8 + 5 * pulse;
-    ctx.fillStyle = palette.aura;
-    ctx.beginPath(); ctx.arc(0, -3, 11, 0, Math.PI*2); ctx.fill();
+    ctx.shadowColor = aura; ctx.shadowBlur = 10 + 6 * pulse;
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(0, -10, 15, 0, Math.PI*2); ctx.fill();
     ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   }
 
-  // 2. Pixel-art body (see buildSkeletonGrid). The stride is 3 baked frames
-  // (animFrame3), same reasoning as the crow's flap cycle above.
-  const kSpriteDx = -(look.sprite.w) / 2, kSpriteDy = look.dy;
-  const kCanvas = flashOn
-    ? spriteFlashCanvas(`skeleton|${kind}|${frame}`, grid, look.sprite.w, look.sprite.h, '#ffffff')
-    : spriteCanvas(`skeleton|${kind}|${frame}`, grid, look.sprite.w, look.sprite.h);
-  // #30's glow behind a flashing body, so a hit reads through a crowd. Kept
-  // with the maze's per-kind sprite size: a rat is 14x10 and a skeleton
-  // 14x24, so the dimensions have to come from the look row, not a constant.
+  ctx.scale(s.facing || 1, 1);
+  const body = foeCanvas(art, pose, kind, flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  // #30's glow behind a flashing body, so a hit reads through a crowd.
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(kCanvas, kSpriteDx, kSpriteDy);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
 
-  // 3. Eye sockets — stamped glow, same technique as the crow's eye
-  const eyeStamp = glowDotStamp(eyeCol, 1, 3);
-  for (const [ex, ey] of look.eyes) {
-    ctx.drawImage(eyeStamp, kSpriteDx + ex - eyeStamp.width/2, kSpriteDy + ey - eyeStamp.height/2);
+  // The eye light, a stamped glow over each lit socket, the crow's technique.
+  // The rat's black bead eyes only glint, so they carry no glow.
+  const eyeCol = kind === 'rat' ? null : skeletonEyeColour(kind);
+  if (eyeCol && !flashOn) {
+    const eyeStamp = glowDotStamp(eyeCol, 1, 3);
+    for (const e of art.eyes(pose, kind)) {
+      ctx.drawImage(eyeStamp, e.x - eyeStamp.width/2, e.y - eyeStamp.height/2);
+    }
   }
+  ctx.restore();
+}
 
+/**
+ * Killed skeletons and rats, falling and then lying a moment. Drawn only: the
+ * simulation forgot the body when it was spliced out of `skeletons`.
+ *
+ * Each record keeps the `skeletons` array it died out of. Every stage change
+ * and run reset replaces that array rather than emptying it, so remains from a
+ * stage that has gone are dropped without a reset of their own at each place
+ * that clears the field, every `skeletons = []`.
+ */
+let skeletonRemains = [];
+
+function leaveSkeletonRemains(s) {
+  skeletonRemains.push({ x: s.x, y: s.y, kind: s.kind || 'normal', facing: s.facing || 1, secsDown: 0, of: skeletons });
+}
+
+function ageSkeletonRemains(dt) {
+  ageOut(skeletonRemains, 'secsDown', REMAINS_SECS, dt);
+  skeletonRemains = skeletonRemains.filter((r) => r.of === skeletons);
+}
+
+function drawSkeletonRemains(r) {
+  const art = SKELETON_BODY[r.kind] || SKELETON_ART;
+  const pose = selectPose({
+    life: down(r.secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
+  });
+  ctx.save(); ctx.translate(Math.round(r.x), Math.round(r.y + CONFIG.hudHeight));
+  ctx.globalAlpha = remainsAlpha(r.secsDown);
+  drawSkeletonShadow(r.kind);
+  ctx.scale(r.facing, 1);
+  const body = foeCanvas(art, pose, r.kind, TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
 
@@ -13157,11 +13372,6 @@ function drawSkeleton(s) {
 // What stays here is the drawing: the parts that need `ctx`, the sprite cache
 // and the per-body state a grid knows nothing about.
 
-const _soldierGrids = {};
-function soldierGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _soldierGrids[key] || (_soldierGrids[key] = SOLDIER_GRID_BUILDERS[kind](frame));
-}
 
 /**
  * One soldier. Same shape as drawSkeleton — ground shadow, cached sprite,
@@ -13172,40 +13382,6 @@ function soldierGrid(kind, frame) {
  * looking, so the side its shield is drawn on is the side that stops arrows,
  * and a player works out to go round it by looking at it.
  */
-/**
- * One guard, drawn the way a soldier is, with its rank on it.
- *
- * The rank is not drawn here — it is baked into the grid by buildGuardGrid,
- * because the pips have to sit on the body and mirror with it when the guard
- * turns round. Drawing them on top afterwards would leave them on the wrong
- * shoulder half the time, and the sprite cache key carries the rank so a
- * promotion is a new cached canvas rather than a stale one.
- */
-/**
- * One guard's pixel grid, built once and kept.
- *
- * Memoised for the reason `_skeletonGrids` and `_soldierGrids` are, which
- * drawGuard should have done from the start and did not: the painted canvas is
- * already cached by `stamps`, and on a cache hit — which is almost every frame
- * — `stamps.get` returns it WITHOUT calling the painter. So the grid handed in
- * was built and thrown away, per guard, per frame.
- *
- * Measured before this landed: 9.1 us for a foot guard, 22.4 for the mounted
- * knight, and a wave-10 retinue of twelve rebuilding every frame came to
- * 122 us — 0.73% of a 16.7 ms frame, or 7.3 ms of work per second of play, all
- * of it discarded. Small, but it was bought for nothing.
- *
- * The table is bounded and tiny: four kinds by three frames by four ranks.
- */
-const _guardGrids = {};
-function guardGrid(kind, frame, rank, key) {
-  const hit = _guardGrids[key];
-  if (hit) return hit;
-  const built = GUARD_GRID_BUILDERS[kind](frame, rank);
-  _guardGrids[key] = built;
-  return built;
-}
-
 /**
  * The disc under an ally, in its team's colour.
  *
@@ -13230,43 +13406,155 @@ function drawTeamDisc(team, rx = 7) {
   ctx.stroke();
 }
 
-function drawGuard(gd) {
-  const cx = gd.x, cy = gd.y + CONFIG.hudHeight;
-  const flashOn = gd.hitFlash > 0;
-  const frame = animFrame3(gd.walkPhase);
-  const rank = gd.guard.rank;
-  const kind = gd.guard.kind;
-  const size = GUARD_SPRITES[kind];
-  const key = 'guard|' + kind + '|' + frame + '|' + rank;
-  const grid = guardGrid(kind, frame, rank, key);
+/** Seconds a guard's hit flash lasts; `damageGuard` sets it. */
+const GUARD_HIT_SECS = 0.15;
+/** Seconds a fallen guard stays on the ground, and the last part of it spent fading. */
+const GUARD_FALLEN_SECS = 2.2;
+const GUARD_FALLEN_FADE = 0.6;
 
+/** The trim the retinue wears: its hero's. */
+function retinueTrim() {
+  return SP_TRIM[selectedChar] ?? SP_TRIM.knightNormal;
+}
+
+/**
+ * Where a guard is relative to its blow: just struck, winding up for one that
+ * is due, or neither. `blowAt` is stamped on the frame a shot, swing or heal
+ * lands; the cooldowns say when the next is due.
+ */
+function guardBeat(gd) {
+  const rhythm = GUARD_RHYTHM[gd.guard.kind];
+  const since = gameTime - (gd.blowAt ?? -Infinity);
+  if (since < struckSecs(rhythm)) return struckBeat(since);
+  const q = gd.quarry;
+  if (!q) return QUIET;
+  const d = Math.hypot(q.x - gd.x, q.y - gd.y);
+  switch (rhythm) {
+    case 'draw': return d <= CONFIG.guardArcherReach ? telegraphBeat(gd.shotCD) : QUIET;
+    case 'swing': return d <= CONFIG.guardMeleeReach ? telegraphBeat(gd.swingCD) : QUIET;
+    case 'cast': return QUIET;
+  }
+  return QUIET;
+}
+
+/** The pose a living guard is drawn in this frame. */
+function guardPose(gd) {
+  return selectPose({
+    life: ALIVE,
+    hurt: gd.hitFlash > 0 ? struck(GUARD_HIT_SECS - gd.hitFlash) : UNHURT,
+    attack: guardAttack(GUARD_RHYTHM[gd.guard.kind], guardBeat(gd)),
+    motion: motionSince(gd.steppedAt ?? -Infinity, gameTime),
+    walkPhase: gd.walkPhase,
+    // Offset by the post, so a retinue at rest does not breathe in step.
+    clock: gameTime + gd.post,
+  });
+}
+
+/** One guard body in a pose: disc, mirrored sprite on its feet, optional flash. */
+function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
+  const size = GUARD_SPRITES[kind];
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(x, y);
   // Wider body, wider disc: a mounted knight on a foot soldier's disc looks
   // like it is standing beside its own marker.
-  drawTeamDisc(gd.team, size.w > GUARD_SPRITES.archer.w ? 12 : 7);
-  if (Math.cos(gd.facing) < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
-    ? spriteFlashCanvas(key, grid, size.w, size.h, '#ffffff')
-    : spriteCanvas(key, grid, size.w, size.h);
-  if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(sprite, -size.w / 2, -16);
+  drawTeamDisc(team, size.w > GUARD_SPRITES.archer.w ? 12 : 7);
+  if (Math.cos(facing) < 0) ctx.scale(-1, 1);
+  const body = guardCanvas(kind, pose, rank, retinueTrim(), flash ? WHITE_FLASH : TRUE_COLOURS);
+  if (flash) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
+}
+
+/** The figures from CONFIG that time a soldier's attacks, for garrison-pose. */
+const SOLDIER_TIMING = {
+  chargeSecs: CONFIG.soldierSpearChargeSecs, shotInterval: CONFIG.soldierArcherShotInterval,
+};
+
+/** What a frozen or netted soldier is doing: nothing, on a stopped clock. */
+const HELD_SOLDIER = {
+  charge: 0, sinceCharge: null, shotCD: Infinity, engagement: Engagement.APART,
+  motion: Motion.STILL, walkPhase: 0, clock: 0,
+};
+
+/**
+ * The pose a soldier is drawn in, from the numbers updateSoldiers keeps.
+ *
+ * `chargeCD` is set to the full gap when a charge begins and runs down through
+ * it, so the gap minus what is left is the time since the charge began.
+ */
+function soldierPoseOf(s) {
+  const hitAgo = s.hitFlash > 0 ? CONFIG.hitFlashSecs - s.hitFlash : null;
+  if (isPinned(s)) return soldierPose({ ...HELD_SOLDIER, kind: s.kind, hitAgo }, SOLDIER_TIMING);
+  const dist = Math.hypot(player.x - s.x, player.y - s.y);
+  const engagement = dist < CONFIG.soldierContactReach ? Engagement.CONTACT
+    : dist <= SOLDIER_STATS[s.kind].reach ? Engagement.IN_REACH : Engagement.APART;
+  return soldierPose({
+    kind: s.kind,
+    hitAgo,
+    charge: s.charge,
+    sinceCharge: s.chargeCD > 0 ? CONFIG.soldierSpearChargeGap - s.chargeCD : null,
+    shotCD: s.shotCD,
+    engagement,
+    motion: s.motion ?? Motion.STILL,
+    walkPhase: s.walkPhase,
+    clock: loopT,
+  }, SOLDIER_TIMING);
+}
+
+/** The ground shadow under a soldier, standing or fallen. */
+function drawSoldierShadow() {
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 9, 10, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+/** A soldier killed a moment ago, falling, then fading from the floor. */
+function drawFallenSoldier(f) {
+  ctx.save();
+  ctx.globalAlpha = fadeOut(f.secs, FALLEN_SOLDIER_SECS, FALLEN_SOLDIER_FADE_SECS);
+  ctx.translate(f.x, f.y + CONFIG.hudHeight);
+  drawSoldierShadow();
+  if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
+  ctx.restore();
+}
+
+/**
+ * One guard, in its pose, with its rank on it.
+ *
+ * The rank is baked into the grid (see render/guard-grids.ts) so the studs
+ * mirror with the body, and the cache key carries it, so a promotion is a new
+ * cached canvas rather than a stale one. Grids are memoized there, keyed on
+ * everything they vary by, because `stamps.get` skips the painter on a hit.
+ */
+function drawGuard(gd) {
+  // The white flash covers the first frames of the recoil only, so the recoil
+  // pose itself is seen.
+  const flash = gd.hitFlash > GUARD_HIT_SECS * 0.5;
+  paintGuardBody(gd.x, gd.y + CONFIG.hudHeight, gd.guard.kind, gd.guard.rank, gd.team, gd.facing, guardPose(gd), flash);
+}
+
+/** A fallen guard, falling then lying, fading before it is dropped. */
+function drawFallenGuard(f) {
+  const secsDown = f.secs;
+  const pose = selectPose({
+    life: down(secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
+  });
+  ctx.globalAlpha = fadeOut(secsDown, GUARD_FALLEN_SECS, GUARD_FALLEN_FADE);
+  paintGuardBody(f.x, f.y + CONFIG.hudHeight, f.kind, f.rank, f.team, f.facing, pose, false);
+  ctx.globalAlpha = 1;
 }
 
 function drawSoldier(s) {
   const cx = s.x, cy = s.y + CONFIG.hudHeight;
   const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
-  const frame = animFrame3(s.walkPhase);
-  const grid = soldierGrid(s.kind, frame);
   const knock = hitKnockOffset(s);
 
   ctx.save();
   ctx.translate(cx + knock.x, cy + knock.y);
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 9, 7, 2, 0, 0, Math.PI * 2); ctx.fill();
+  drawSoldierShadow();
 
   // A committed charge leans into its own heading, so a spearman mid-run does
   // not read the same as one walking.
@@ -13278,11 +13566,10 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
-    ? spriteFlashCanvas(`soldier|${s.kind}|${frame}`, grid, SOLDIER_SPRITE.w, SOLDIER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`soldier|${s.kind}|${frame}`, grid, SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '',
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(sprite, -SOLDIER_SPRITE.w / 2, -16);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -13297,7 +13584,7 @@ function drawHostileBolts() {
       // Lobbed bomb: a pulsing orb, not a directional dart — it threatens an
       // area once it lands, not a line, so it should not read as aimed.
       const pulse = 0.5 + 0.5 * Math.sin(loopT * 12);
-      ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight);
+      ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b));
       ctx.shadowColor = '#FF8020'; ctx.shadowBlur = 10 + 4 * pulse;
       ctx.fillStyle = '#FF8020';
       ctx.beginPath(); ctx.arc(0, 0, 5 + 1.5 * pulse, 0, Math.PI*2); ctx.fill();
@@ -13305,9 +13592,9 @@ function drawHostileBolts() {
       ctx.restore();
       continue;
     }
-    const ang = Math.atan2(b.vy, b.vx);
+    const ang = shotHeading(b);
     const col = b.freezeSecs > 0 ? '#40D0F0' : '#B040E0';
-    ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight); ctx.rotate(ang);
+    ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b)); ctx.rotate(ang);
     ctx.shadowColor = col; ctx.shadowBlur = 6;
     ctx.strokeStyle = col; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.stroke();
@@ -13624,80 +13911,39 @@ function drawFloaters() {
   ctx.globalAlpha = 1;
 }
 
-const CROW_KING_SPRITE = { w: 64, h: 44 };
-
-// One boss, no kind variants, so a plain palette object — not a
-// Record<Kind,X> table, there is no second row this would ever need.
-const CROW_KING_PALETTE = {
-  body: '#0A0A0A', bodyHi: '#2A0A0A', feather: '#1A1A1A',
-  wing: '#5A0808', wingHi: '#8A1010',
-  beak: '#3A0606', beakHi: '#6A1010',
-  crown: '#0A0A0A', crownRim: '#5A0808', crownHi: '#8A1010', jewel: '#FFB400',
-  edge: '#000000',
-};
-
-/** frame 'a'/'b' are the two flap extremes, 'mid' the level pass between
- * them — see animFrame3. Same simplification as the regular crow: crown,
- * beak, and body stay put, only the wing mass moves. */
-function buildCrowKingGrid(frame) {
-  const C = CROW_KING_PALETTE;
-  const g = makePixelGrid(CROW_KING_SPRITE.w, CROW_KING_SPRITE.h);
-
-  const wing = frame === 'a' ? { x: 30, y: 35, rx: 20, ry: 6, c: C.wing }    // lowered, spread below
-             : frame === 'b' ? { x: 30, y: 11, rx: 17, ry: 6, c: C.wingHi }  // raised, folded over the back
-             :                 { x: 28, y: 24, rx: 22, ry: 5, c: C.wing };   // level, spread to the sides
-  pixelEllipse(g, wing.x, wing.y, wing.rx, wing.ry, wing.c);
-  // Flight-feather splits, each cut to the wing's own height where it lands,
-  // so a slab of one colour reads as separate primaries at any flap extreme.
-  for (const i of [-2, -1, 1, 2]) {
-    const dx = (i * wing.rx) / 3;
-    const half = wing.ry * Math.sqrt(Math.max(0, 1 - (dx / wing.rx) ** 2));
-    pixelRect(g, Math.round(wing.x + dx), Math.round(wing.y - half), 1, Math.max(1, Math.round(half * 2)), C.feather);
-  }
-
-  // Crown — 5 spikes, tallest in the middle. The spikes are the body's own
-  // colour, so without a lit edge down each one and a jewel at each tip the
-  // whole crown is a single silhouette that pixelOutline only seams outside.
-  const spikeXs = [16, 24, 32, 40, 48], spikeHs = [5, 8, 11, 8, 5];
-  for (let i = 0; i < 5; i++) {
-    pixelTriangleUp(g, spikeXs[i], 9, 4, spikeHs[i], C.crown);
-    for (let d = 1; d < spikeHs[i]; d++) {
-      const w = Math.max(0, Math.round(4 - (4 * d) / (spikeHs[i] - 1)));
-      setPixel(g, spikeXs[i] - w, 9 - d, C.crownHi);
-    }
-    setPixel(g, spikeXs[i], Math.max(0, 9 - spikeHs[i] + 1), C.jewel);
-  }
-  pixelRect(g, 12, 8, 40, 2, C.crownRim);
-  for (const x of [20, 28, 36, 44]) setPixel(g, x, 8, C.jewel);
-
-  // Body, drawn over the wing root and crown base
-  pixelEllipse(g, 34, 24, 20, 13, C.body);
-  pixelEllipse(g, 27, 18, 9, 5, C.bodyHi);
-  // Neck ruff, and feather chevrons over the breast. The head is the same
-  // mass as the body without a collar to cut it off.
-  pixelCurve(g, [26, 12], [20, 24], [26, 34], C.bodyHi, 30);
-  pixelCurve(g, [27, 13], [21, 24], [27, 33], C.feather, 30);
-  for (const y of [25, 29, 33]) pixelCurve(g, [32, y], [39, y + 3], [46, y], C.feather, 20);
-
-  // Beak, pointing left — a sideways taper, apex at the tip, so a column
-  // loop rather than pixelTriangleUp's upward-apex shape. The gape line
-  // along its axis is what makes it two mandibles instead of one wedge.
-  for (let i = 0; i < 6; i++) {
-    const hw = Math.round((5 * i) / 5);
-    pixelRect(g, 4 + i, 22 - hw, 1, hw * 2 + 1, C.beak);
-    setPixel(g, 4 + i, 22 - hw, C.beakHi);
-  }
-  for (let i = 1; i < 6; i++) setPixel(g, 4 + i, 22, C.edge);
-
-  return pixelOutline(g, C.edge);
+/**
+ * The crow king's pose this frame. A screech and the half second gathering
+ * for it are what the player reads to step out of range, so they come from
+ * the boss's own timers; see `kingPose` in src/render/foes/crows.ts.
+ */
+function crowKingPoseOf(b) {
+  const hurt = b.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - b.hitFlash) : UNHURT;
+  // The stun first: it stops the timers the screech and the gather are read from.
+  const act = bossDazePhase() === 'stun' ? DAZED
+    : b.bstate === 'screech' ? screech(1 - b.stateTimer / CONFIG.bossScreechHalt)
+    : (b.bstate === 'orbit' || b.bstate === 'charge') && b.screchCD < KING_GATHER_SECS ? gather(1 - b.screchCD / KING_GATHER_SECS)
+    : FLY;
+  return kingPose({ life: ALIVE, hurt, act, wingPhase: b.wingPhase, clock: loopT });
 }
 
-const _crowKingGrids = {};
-function crowKingGrid(frame) {
-  return _crowKingGrids[frame] || (_crowKingGrids[frame] = buildCrowKingGrid(frame));
+/**
+ * The crow king falling out of the air while his death burst plays: he
+ * tumbles through his death frames onto the ground under where he died and
+ * fades with the sequence.
+ */
+function drawCrowKingFall(seq) {
+  const pose = kingPose({ life: { kind: 'down', secsDown: seq.timer }, hurt: UNHURT, act: FLY, wingPhase: 0, clock: loopT });
+  ctx.save();
+  ctx.globalAlpha = fadeOut(seq.timer, 1.2, 0.3);
+  ctx.translate(seq.bx, seq.by + CONFIG.hudHeight);
+  ctx.scale(-(boss.facing || 1), 1);
+  const body = birdCanvas(KING_ART, 'crowking', pose, TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
+  ctx.restore();
 }
 
 function drawBoss() {
+  if (bossDeathSeq && boss && POSED_BOSS_ART[boss.kind]) drawFallenBoss();
   if (bossDeathSeq) {
     for (const f of bossDeathSeq.fragments) {
       if (f.alpha <= 0) continue;
@@ -13705,6 +13951,8 @@ function drawBoss() {
       ctx.fillRect(f.x-f.w/2, f.y+CONFIG.hudHeight-f.h/2, f.w, f.h); ctx.restore();
     }
   }
+  if (boss && boss.kind === 'commander' && boss.bstate === 'dead') { drawCommander(); return; }
+  if (bossDeathSeq && boss && boss.kind === 'crowking') drawCrowKingFall(bossDeathSeq);
   if (!boss || boss.bstate === 'dead') return;
   if (boss.kind === 'dark_archer') { drawDarkArcher(); return; }
   if (boss.kind === 'dark_knight') { drawDarkKnight(); return; }
@@ -13714,7 +13962,6 @@ function drawBoss() {
   const fl = boss.hitFlash > 0;
   const bossPulse = 0.5 + 0.5 * Math.sin(loopT * 2);
   const bobY      = 1.2 * Math.sin(loopT * 1.2);   // reduced amplitude, slower bob
-  const wPhase    = boss.wingPhase;
   const bFacing   = boss.facing || 1;
 
   ctx.save(); ctx.translate(bx, by);
@@ -13757,30 +14004,30 @@ function drawBoss() {
     ctx.restore();
   }
 
-  if (fl) {
-    // Hit flash: simplified bright fill
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 28, 18, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
+  // 3. Pixel-art body, posed (see src/render/foes/crows.ts). The art faces
+  // +x; `facing` is 1 when he faces -x, so the sprite turns the other way to
+  // the corona and the shield, which are round and do not care. A hit shows
+  // as the recoil pose, its first moment as a flat white silhouette.
+  const bkPose = crowKingPoseOf(boss);
+  const bkFlash = fl && boss.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
+  const bkBody = birdCanvas(KING_ART, 'crowking', bkPose, bkFlash ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.save();
+  ctx.scale(-1, 1);
+  ctx.drawImage(bkBody.canvas, bkBody.dx, bkBody.dy + Math.round(bobY));
+
+  // 4. Eye: the same glow-stamp technique as the skeleton's, on the eye cell
+  // the pose puts it at, with an amber core.
+  const bkEye = KING_ART.eye('crowking', bkPose);
+  if (bkEye && !bkFlash) {
+    const eyeBlur = 10 + 5 * Math.sin(loopT * 8);
+    const eyeStamp = glowDotStamp('#FF1F1F', 2.5, eyeBlur * 0.4);
+    const ex = bkEye.x, ey = bkEye.y + Math.round(bobY);
+    ctx.drawImage(eyeStamp, ex - eyeStamp.width / 2, ey - eyeStamp.height / 2);
+    // 5. Eye core
+    ctx.fillStyle = '#FFB400';
+    ctx.fillRect(Math.floor(ex) - 1, Math.floor(ey), 2, 2);
   }
-
-  // 3. Pixel-art body (see buildCrowKingGrid). Same 3-baked-frame flap as
-  // the regular crow, scaled up, plus the crown and stacked eyes a boss needs.
-  const bkFrame = animFrame3(wPhase);
-  const bkGrid  = crowKingGrid(bkFrame);
-  const bkDx = -(CROW_KING_SPRITE.w) / 2, bkDy = -24 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas(`crowking|${bkFrame}`, bkGrid, CROW_KING_SPRITE.w, CROW_KING_SPRITE.h), bkDx, bkDy);
-
-  // 4. Eyes — two stacked, same glow-stamp technique as the skeleton's
-  const eyeBlur = 10 + 5 * Math.sin(loopT * 8);
-  const eyeStamp = glowDotStamp('#FF1F1F', 2.5, eyeBlur * 0.4);
-  ctx.drawImage(eyeStamp, bkDx + 13 - eyeStamp.width/2, bkDy + 20 - eyeStamp.height/2);
-  ctx.drawImage(eyeStamp, bkDx + 13 - eyeStamp.width/2, bkDy + 27 - eyeStamp.height/2);
-
-  // 5. Eye cores (1×1 amber dot in each eye)
-  ctx.fillStyle = '#FFB400';
-  ctx.fillRect(bkDx + 13, bkDy + 20, 1, 1);
-  ctx.fillRect(bkDx + 13, bkDy + 27, 1, 1);
+  ctx.restore();
 
   // 6. Daze stars — old-pixel-game "seeing stars", orbiting his head. Fewer
   // and slower as bossSpeedMod()'s same phase read recovers, so the visual
@@ -13804,320 +14051,142 @@ function drawBoss() {
   ctx.restore();
 }
 
-/**
- * Castle stage boss 1: a corrupted echo of the player's own Archer, reusing
- * that character's bow-arc-and-string drawing technique (see drawPlayer)
- * scaled up and aimed continuously at the player, plus the corona-pulse and
- * hit-flash techniques from the crow king. New geometry, not new drawing
- * tricks.
- */
-const DARK_ARCHER_SPRITE = { w: 40, h: 42 };
-const DARK_ARCHER_PALETTE = {
-  cloak: '#241030', cloakHi: '#3A1A4A', cloakSh: '#180A22',
-  body: '#382048', bodyHi: '#4A2C5E', bodySh: '#241432', strap: '#120818',
-  head: '#1A0E22', headHi: '#2C1838', hood: '#150A1C', hoodSh: '#0E0614',
-  rune: '#B040E0',
-  edge: '#0A0510',
+// ── Posed bosses ────────────────────────────────────────────────────────────
+//
+// The dark archer, the dark knight and the minotaur are drawn from a Pose, the
+// way a posed hero is: their art is in src/render/foes/, and their fight state
+// is read into an Attack by src/render/foes/boss-pose.ts. Their stride is kept
+// here, from the ground they cover, because the sim keeps no walk phase for
+// them; and the dark knight's cleave needs the moment a charge ended, which
+// the sim does not keep either.
+
+/** Each posed boss's art, by kind. */
+const POSED_BOSS_ART = {
+  dark_archer: DARK_ARCHER_ART, dark_knight: DARK_KNIGHT_ART, minotaur: MINOTAUR_ART,
 };
 
-/**
- * How far down each column of the cloak reaches, repeated across its width.
- * A 40px cloak cut off straight reads as a bucket; a hem torn into tongues
- * is the whole silhouette below the waist, and pixelOutline then seams every
- * tongue on its own.
- */
-const DARK_ARCHER_HEM = [41, 39, 40, 41, 37, 41, 40, 38, 41, 40];
+/** Pixels a posed boss covers in one stride cycle, by kind: about two of its own steps. */
+const BOSS_STRIDE_PX = { dark_archer: 56, dark_knight: 84, minotaur: 68 };
 
-/** No walk cycle, no wing-flap — like the heroes, one static frame plus a
- * live bob is enough. Bow/arm/bowstring stay live below, same reasoning as
- * the player Archer's own bow: real-time aim is gameplay information. */
-function buildDarkArcherGrid() {
-  const C = DARK_ARCHER_PALETTE;
-  const g = makePixelGrid(DARK_ARCHER_SPRITE.w, DARK_ARCHER_SPRITE.h);
+/** The drawn boss's stride and the last state it was seen in, render-side. */
+let bossGait = null, bossGaitOf = null, bossLastState = null;
+/** When the dark knight's last charge ended, on the loop clock. */
+let bossChargeEndedAt = -Infinity;
 
-  // Cloak — widens from the shoulders down to a hem torn into tongues
-  // (see DARK_ARCHER_HEM), with fold shadows down the drop of the cloth
-  for (let y = 14; y <= 41; y++) {
-    const halfW = Math.round(10 + 9 * ((y - 14) / 27));
-    for (let x = 20 - halfW; x < 20 + halfW; x++) {
-      if (y > DARK_ARCHER_HEM[((x % DARK_ARCHER_HEM.length) + DARK_ARCHER_HEM.length) % DARK_ARCHER_HEM.length]) continue;
-      setPixel(g, x, y, C.cloak);
-    }
+/** Brings the stride and the state log up to date. Called once per drawn frame. */
+function trackPosedBoss() {
+  if (bossGaitOf !== boss) {
+    bossGaitOf = boss; bossGait = null; bossLastState = boss.bstate; bossChargeEndedAt = -Infinity;
   }
-  for (const x of [7, 13, 27, 33]) pixelRect(g, x, 22, 1, 19, C.cloakSh);
-
-  // Body panel, under the hood: lit down one side, shaded down the other,
-  // with the quiver strap and belt that break up its middle
-  pixelRect(g, 10, 18, 20, 16, C.body);
-  pixelRect(g, 10, 18, 4, 16, C.bodyHi);
-  pixelRect(g, 26, 18, 4, 16, C.bodySh);
-  pixelCurve(g, [11, 20], [20, 25], [29, 31], C.strap, 30);
-  pixelRect(g, 10, 30, 20, 2, C.strap);
-  pixelRect(g, 18, 30, 4, 2, C.rune); // belt buckle, the one lit accent
-
-  // Head, with the hood's brim shadowing its top
-  pixelEllipse(g, 20, 10, 9, 9, C.head);
-  pixelEllipse(g, 20, 15, 5, 3, C.headHi);
-  pixelRect(g, 12, 8, 16, 2, C.hoodSh);
-
-  // Collar — the head is as wide as the shoulders, so the whole upper half
-  // is one silhouette until something cuts across it
-  pixelRect(g, 11, 17, 18, 2, C.cloakHi);
-  setPixel(g, 13, 18, C.rune); setPixel(g, 26, 18, C.rune); // cloak clasps
-
-  // Hood — peaked rather than a flat lid, drawn last so it sets the face back
-  for (let y = 0; y <= 7; y++) {
-    const halfW = Math.round(4 + 6 * (y / 7));
-    pixelRect(g, 20 - halfW, y, halfW * 2, 1, C.hood);
+  // On the sim clock, so frames drawn between two sim steps keep the walk.
+  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind], gameTime);
+  if (boss.bstate !== bossLastState) {
+    if (bossLastState === 'charge') bossChargeEndedAt = loopT;
+    bossLastState = boss.bstate;
   }
-  pixelRect(g, 11, 6, 18, 1, C.cloakHi); // lit brim
-
-  return pixelOutline(g, C.edge);
 }
 
-let _darkArcherGrid = null;
-function darkArcherGrid() { return _darkArcherGrid || (_darkArcherGrid = buildDarkArcherGrid()); }
-
-function drawDarkArcher() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const bobY = 1.2 * Math.sin(loopT * 1.2);
-  const aimAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
-
-  ctx.save(); ctx.translate(bx, by);
-
-  // Ground shadow
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.ellipse(0, 24, 20, 5, 0, 0, Math.PI*2); ctx.fill();
-
-  // Corona — dark magic aura
-  const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
-  ctx.shadowColor = '#B040E0'; ctx.shadowBlur = 20 + 8 * pulse;
-  ctx.fillStyle = `rgba(176,64,224,${(0.16 + 0.10*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, bobY, 30 + 4*pulse, 0, Math.PI*2); ctx.fill();
-  ctx.shadowBlur = 0;
-
-  if (boss.hitFlash > 0) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 16, 26, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
+/**
+ * The posed boss's attack this frame. A stunned boss is not attacking, whatever
+ * state the stun left him in, so a stun never freezes a draw or a raise on screen.
+ */
+function posedBossAttack() {
+  if (bossDazePhase() === 'stun') return NO_ATTACK;
+  switch (boss.kind) {
+    case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval, boss.volley);
+    case 'dark_knight':
+      return darkKnightAttack(boss.bstate, boss.stateTimer, CONFIG.darkKnightOrbitDuration, loopT - bossChargeEndedAt);
+    case 'minotaur': return minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
+    default: return NO_ATTACK;
   }
+}
 
-  // Pixel-art cloak/body/head (see buildDarkArcherGrid)
-  const daDx = -(DARK_ARCHER_SPRITE.w) / 2, daDy = -24 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas('darkarcher', darkArcherGrid(), DARK_ARCHER_SPRITE.w, DARK_ARCHER_SPRITE.h), daDx, daDy);
+/**
+ * The pose the posed boss is drawn in this frame, by the rule the heroes use,
+ * with one exception: the tell wins over a hit, as the crow king's screech
+ * does. A hit flash lasts long enough, and a beam lands often enough, that a
+ * recoil would otherwise hide the draw and the raise most of the time.
+ */
+function posedBossPose() {
+  const attack = posedBossAttack();
+  return selectPose({
+    life: boss.bstate === 'dead' && bossDeathSeq ? down(bossDeathSeq.timer) : ALIVE,
+    hurt: boss.hitFlash > 0 && attack.stage === 'none' ? struck(0) : UNHURT,
+    attack,
+    motion: bossGait ? bossGait.motion : Motion.STILL,
+    walkPhase: bossGait ? bossGait.phase : 0,
+    clock: loopT,
+  });
+}
 
-  // Eyes — same glow-stamp technique as the skeleton's
-  const eyeStamp = glowDotStamp('#B040E0', 1.4, 4);
-  ctx.drawImage(eyeStamp, daDx + 15 - eyeStamp.width/2, daDy + 9 - eyeStamp.height/2);
-  ctx.drawImage(eyeStamp, daDx + 21 - eyeStamp.width/2, daDy + 9 - eyeStamp.height/2);
+/**
+ * Which way the posed boss faces. The art faces +x; `boss.facing` is 1 when
+ * the player is to the LEFT, so it is turned over. A charge faces its line,
+ * and a whirlwind spins.
+ */
+function posedBossFacing() {
+  if (boss.kind === 'dark_knight' && boss.bstate === 'whirlwind') return spinFacing(loopT);
+  if (boss.kind === 'dark_knight' && boss.bstate === 'charge' && boss.chargeTarget) return boss.chargeTarget.x >= boss.x ? 1 : -1;
+  if (boss.kind === 'minotaur' && (boss.bstate === 'wind' || boss.bstate === 'charge')) return boss.chargeDX >= 0 ? 1 : -1;
+  return boss.facing === -1 ? 1 : -1;
+}
 
-  // Bow arm, drawn toward the player
-  const gx = Math.cos(aimAngle) * 16, gy = bobY + Math.sin(aimAngle) * 16;
-  ctx.strokeStyle = '#1A0E22'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, bobY - 2); ctx.lineTo(gx, gy); ctx.stroke();
+/** Draws a posed boss's body at the context's origin, facing +x, and the glow over its eyes. */
+function paintPosedBoss(art, pose, flashOn) {
+  const body = bossCanvas(art, pose, flashOn ? WHITE_FLASH : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
+  const eyes = art.rig(pose);
+  if (flashOn || eyes.eyes.length === 0) return;
+  const ex = eyes.eyes.reduce((s, e) => s + e.x, 0) / eyes.eyes.length + 0.5;
+  const ey = eyes.eyes.reduce((s, e) => s + e.y, 0) / eyes.eyes.length + 0.5;
+  const stamp = glowDotStamp(eyes.glow, 1.4, 4);
+  ctx.drawImage(stamp, ex - stamp.width / 2, ey - stamp.height / 2);
+}
 
-  // Bow
-  ctx.strokeStyle = '#0A0510'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(gx, gy, 14, aimAngle - Math.PI/2, aimAngle + Math.PI/2); ctx.stroke();
+/** The flicker every body's hit flash uses: on for alternate twentieths of a second. */
+const posedBossFlashOn = () => boss.hitFlash > 0 && Math.floor(boss.hitFlash * 20) % 2 === 0;
 
-  // Bowstring — glowing, permanently drawn taut
-  const topX = gx + Math.cos(aimAngle - Math.PI/2)*14, topY = gy + Math.sin(aimAngle - Math.PI/2)*14;
-  const botX = gx + Math.cos(aimAngle + Math.PI/2)*14, botY = gy + Math.sin(aimAngle + Math.PI/2)*14;
-  const nockX = gx - Math.cos(aimAngle) * 6, nockY = gy - Math.sin(aimAngle) * 6;
-  ctx.shadowColor = '#B040E0'; ctx.shadowBlur = 6;
-  ctx.strokeStyle = '#D080F0'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(nockX, nockY); ctx.lineTo(botX, botY); ctx.stroke();
-  ctx.shadowBlur = 0;
-
+/**
+ * A posed boss falling through its death frames, inside the death sequence:
+ * the burst plays over it, and it fades with the frozen crows.
+ */
+function drawFallenBoss() {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, bossDeathSeq.frozenAlpha);
+  ctx.translate(Math.round(bossDeathSeq.bx), Math.round(bossDeathSeq.by + CONFIG.hudHeight));
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(POSED_BOSS_ART[boss.kind], posedBossPose(), false);
   ctx.restore();
 }
 
 /**
- * Castle stage boss 2: a corrupted echo of the player's own Knight, reusing
- * that character's plate-armor silhouette and the world-to-local angle
- * remap it thrusts its spear with (see drawKnight), scaled up, plus the
- * corona-pulse and hit-flash techniques from the crow king.
+ * Castle stage boss 1: a corrupted echo of the player's own Archer, posed
+ * (see src/render/foes/dark-archer.ts). He draws before each volley and
+ * looses on it, so the shot is telegraphed by the body rather than by a bow
+ * that was always drawn.
  */
-const MINOTAUR_SPRITE = { w: 26, h: 34 };
-const MINOTAUR_PALETTE = {
-  hide:    '#6B4A32',
-  hideHi:  '#8A6242',
-  hideDk:  '#43301F',
-  muscle:  '#7A563A',
-  horn:    '#E8DCC2',
-  hornDk:  '#A89777',
-  hoof:    '#2A1E14',
-  eye:     '#FF3010',
-  ring:    '#C8A040',
-};
+function drawDarkArcher() {
+  trackPosedBoss();
+  const pose = posedBossPose();
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
-/**
- * A hero's build wearing a bull's head, drawn at the same 1x pixel scale as
- * every other sprite and simply taller: 26x34 against a hero's 20x24, which is
- * the 50% ceiling asked for and still leaves room to slip past in a 64px
- * corridor.
- *
- * Deliberately humanoid. The threat is that it is the same kind of thing you
- * are, and bigger, not that it is a monster filling the passage.
- */
-function buildMinotaurGrid(frame) {
-  const C = MINOTAUR_PALETTE;
-  const g = makePixelGrid(MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h);
-  const swing = frame === 'a' ? 3 : frame === 'b' ? -3 : 0;
+  // Ground shadow, under the soles.
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath(); ctx.ellipse(0, 17, 20, 5, 0, 0, Math.PI*2); ctx.fill();
 
-  /**
-   * A two-pixel limb. A quadratic sampled once per few pixels of its length
-   * leaves a dotted line, and at 26x34 a dotted line reads as damage rather
-   * than as a leg; the sample count here is well over the curve's length, so
-   * every step lands on a cell adjacent to the last.
-   */
-  const limb = (p0, p1, p2, c) => {
-    pixelCurve(g, p0, p1, p2, c, 24);
-    pixelCurve(g, [p0[0] + 1, p0[1]], [p1[0] + 1, p1[1]], [p2[0] + 1, p2[1]], c, 24);
-  };
+  // Corona: dark magic round the body, in the colour his eyes burn.
+  const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
+  const fire = DARK_ARCHER_ART.rig(pose).glow;
+  ctx.shadowColor = fire; ctx.shadowBlur = 20 + 8 * pulse;
+  ctx.fillStyle = fire; ctx.globalAlpha = 0.14 + 0.08 * pulse;
+  ctx.beginPath(); ctx.arc(0, -14, 36 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
 
-  // Legs, digitigrade-ish, ending in hooves over a fetlock band. The stride
-  // is a third of the arms' swing: at the full swing the two feet land on
-  // the same column, which was invisible while the legs were dotted lines
-  // and reads as one leg the moment they are solid.
-  // Hooves sit a column apart at every stride: this sprite skips the
-  // pixelOutline pass, so two adjacent hooves in one colour fuse into a
-  // single bar with nothing to seam them.
-  const stride = swing / 3;
-  limb([9, 22], [9 + stride * 0.4, 27], [9 + stride, 31], C.muscle);
-  limb([16, 22], [16 - stride * 0.4, 27], [16 - stride, 31], C.muscle);
-  pixelRect(g, 9 + stride, 30, 2, 1, C.hideDk);
-  pixelRect(g, 16 - stride, 30, 2, 1, C.hideDk);
-  pixelRect(g, 8 + stride, 31, 4, 3, C.hoof);
-  pixelRect(g, 15 - stride, 31, 4, 3, C.hoof);
-
-  // Torso: broad chest tapering to the waist
-  pixelRect(g, 7, 12, 12, 8, C.hide);
-  pixelRect(g, 8, 20, 10, 3, C.hideDk);
-  pixelRect(g, 9, 13, 8, 4, C.hideHi);
-  // Pectoral shading, one ab line under it, and the belt over the waist
-  pixelRect(g, 12, 13, 1, 6, C.hideDk);
-  pixelRect(g, 9, 18, 8, 1, C.hideDk);
-  pixelRect(g, 8, 20, 10, 1, C.ring);
-
-  // Arms, swinging opposite the legs, each with a shoulder cap
-  limb([5, 13], [2, 17 + swing], [2, 21 + swing], C.muscle);
-  limb([19, 13], [22, 17 - swing], [22, 21 - swing], C.muscle);
-  pixelRect(g, 5, 12, 3, 2, C.hideHi);
-  pixelRect(g, 18, 12, 3, 2, C.hideHi);
-  pixelRect(g, 1, 21 + swing, 4, 3, C.hideDk);
-  pixelRect(g, 21, 21 - swing, 4, 3, C.hideDk);
-
-  // Neck
-  pixelRect(g, 11, 10, 4, 3, C.hideDk);
-
-  // Bull skull: broad muzzle, heavy brow, and the eyes under it — the one
-  // palette entry this sprite declared and never used
-  pixelEllipse(g, 13, 6, 6, 5, C.hide);
-  pixelRect(g, 10, 7, 7, 4, C.hideHi);       // muzzle plate
-  pixelRect(g, 11, 10, 5, 1, C.hideDk);      // mouth line
-  setPixel(g, 11, 8, C.hideDk); setPixel(g, 15, 8, C.hideDk);   // nostrils
-  pixelRect(g, 8, 3, 11, 2, C.hideDk);       // brow ridge
-  setPixel(g, 10, 5, C.eye); setPixel(g, 16, 5, C.eye);
-
-  // Horns, sweeping out and up — two cells thick and densely sampled, for
-  // the same reason the limbs are
-  for (const dy of [0, 1]) {
-    pixelCurve(g, [7, 4 + dy], [3, 2 + dy], [1, 0 + dy], C.horn, 16);
-    pixelCurve(g, [19, 4 + dy], [23, 2 + dy], [25, 0 + dy], C.horn, 16);
-  }
-  setPixel(g, 1, 0, C.hornDk); setPixel(g, 25, 0, C.hornDk);
-  setPixel(g, 2, 1, C.hornDk); setPixel(g, 24, 1, C.hornDk);
-  // Nose ring, the one bit of gear
-  pixelEllipse(g, 13, 12, 2, 1, C.ring);
-
-  return g;
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(DARK_ARCHER_ART, pose, posedBossFlashOn());
+  ctx.restore();
 }
-
-let _minotaurGrids = {};
-function minotaurGrid(frame) {
-  return _minotaurGrids[frame] || (_minotaurGrids[frame] = buildMinotaurGrid(frame));
-}
-
-const DARK_KNIGHT_SPRITE = { w: 40, h: 70 };
-const DARK_KNIGHT_PALETTE = {
-  leg: '#141018', legHi: '#2A2430',
-  torso: '#241820', torsoHi: '#3A2030',
-  pauldron: '#1A1018', pauldronHi: '#3A2838',
-  helm: '#1A1018', helmHi: '#3A2838',
-  visor: '#B040E0', crest: '#5A1030', crestHi: '#8A1A48',
-  rivet: '#6A5A70',
-  edge: '#0A0510',
-};
-
-/** No walk cycle — like the heroes, one static frame plus a live bob. The
- * whirlwind visual and the spear (rotates with aim, extends on a charge)
- * stay live below, same reasoning as the player Knight's own spear. */
-function buildDarkKnightGrid() {
-  const C = DARK_KNIGHT_PALETTE;
-  const g = makePixelGrid(DARK_KNIGHT_SPRITE.w, DARK_KNIGHT_SPRITE.h);
-
-  // Great helm — rect body with a domed top
-  pixelRect(g, 10, 10, 20, 18, C.helm);
-  pixelEllipse(g, 20, 10, 10, 7, C.helm);
-  pixelRect(g, 10, 8, 20, 3, C.helmHi);
-  for (const x of [12, 17, 23, 28]) setPixel(g, x, 9, C.rivet);
-
-  // Crest — a plume standing on the dome, and it has to go down *after* the
-  // helm: drawn before it, the dome swallowed everything but its top two
-  // rows, which is why this boss had no crest to speak of.
-  pixelTriangleUp(g, 20, 6, 5, 7, C.crest);
-  pixelRect(g, 19, 1, 2, 5, C.crestHi);
-
-  // Visor — a nasal bar splits the eye slit and the breath slit below is
-  // barred into a grille, the same read as the player Knight's helm. That
-  // resemblance is the point: this boss is his echo.
-  pixelRect(g, 12, 16, 16, 3, C.visor);
-  pixelRect(g, 19, 16, 2, 3, C.helm);
-  pixelRect(g, 14, 21, 11, 3, C.visor);
-  for (const x of [17, 20, 23]) pixelRect(g, x, 21, 1, 3, C.helm);
-  pixelRect(g, 12, 26, 16, 2, C.pauldronHi); // gorget under the helm
-
-  // Pauldrons, banded into lames and spiked on the outer edge
-  pixelTriangleUp(g, 3, 29, 3, 6, C.pauldron);
-  pixelTriangleUp(g, 36, 29, 3, 6, C.pauldron);
-  pixelRect(g, 0, 28, 8, 11, C.pauldron);
-  pixelRect(g, 32, 28, 8, 11, C.pauldron);
-  pixelRect(g, 0, 28, 8, 3, C.pauldronHi);
-  pixelRect(g, 32, 28, 8, 3, C.pauldronHi);
-  pixelRect(g, 0, 34, 8, 1, C.helmHi);
-  pixelRect(g, 32, 34, 8, 1, C.helmHi);
-
-  // Torso — a centre ridge, a belt, and lames stepped down the belly. Left
-  // plain it is twenty-six unbroken rows of one colour, the flattest run of
-  // pixels in the file.
-  pixelRect(g, 5, 28, 30, 26, C.torso);
-  pixelRect(g, 8, 30, 10, 9, C.torsoHi);
-  pixelRect(g, 19, 28, 2, 13, C.torsoHi);
-  pixelRect(g, 5, 41, 30, 2, C.helm);
-  pixelRect(g, 17, 41, 6, 2, C.crest);
-  for (const y of [45, 48, 51]) pixelRect(g, 5, y, 30, 1, C.helm);
-
-  // Legs, with a knee cop, a greave band and a sabaton wider than the shin
-  pixelRect(g, 7, 52, 11, 16, C.leg);
-  pixelRect(g, 22, 52, 11, 16, C.leg);
-  pixelRect(g, 7, 52, 11, 3, C.legHi);
-  pixelRect(g, 22, 52, 11, 3, C.legHi);
-  pixelRect(g, 8, 58, 9, 2, C.legHi);
-  pixelRect(g, 23, 58, 9, 2, C.legHi);
-  pixelRect(g, 7, 64, 11, 1, C.pauldronHi);
-  pixelRect(g, 22, 64, 11, 1, C.pauldronHi);
-  pixelRect(g, 6, 66, 13, 3, C.helm);
-  pixelRect(g, 21, 66, 13, 3, C.helm);
-  pixelRect(g, 6, 66, 13, 1, C.pauldronHi);
-  pixelRect(g, 21, 66, 13, 1, C.pauldronHi);
-
-  return pixelOutline(g, C.edge);
-}
-
-let _darkKnightGrid = null;
-function darkKnightGrid() { return _darkKnightGrid || (_darkKnightGrid = buildDarkKnightGrid()); }
 
 /**
  * Every baked pixel-art grid this module owns, in one place.
@@ -14126,33 +14195,43 @@ function darkKnightGrid() { return _darkKnightGrid || (_darkKnightGrid = buildDa
  * a canvas, so listing the builders here is what lets the headless tests read
  * the art itself — dimensions, palette, silhouette — with no DOM and no frame
  * loop, the same way devHooks exposes the simulation. A row carries the
- * sprite box the draw code passes to spriteCanvas, the exact kinds and frames
+ * sprite box the draw code passes to posedCanvas, the exact kinds and frames
  * its builder is ever called with, and one uniform way to build one; the
  * builders' own signatures differ, and the difference stops here.
  *
  * The heroes are not rows: their grids live in src/render/character-grids.ts,
  * which is plain TypeScript and imported by its own test directly.
  */
+/** Every pose's key, for a posed sprite's row: its frames are its poses. */
+const POSE_KEYS = ALL_POSES.map(poseKey);
+/** The pose a key names. Only a test asks by key, and an unknown one is a mistake in the test. */
+function poseOfKey(key) {
+  const pose = ALL_POSES.find((p) => poseKey(p) === key);
+  if (!pose) throw new Error(`no pose keyed "${key}"; the keys are ${POSE_KEYS.join(', ')}`);
+  return pose;
+}
+
 const SPRITE_GRIDS = {
-  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: ANIM_FRAMES, build: buildCrowGrid },
-  skeleton:   { sprite: SKELETON_SPRITE,    kinds: ['normal', 'fire', 'ice'], frames: ANIM_FRAMES, build: buildSkeletonGrid },
-  rat:        { sprite: RAT_SPRITE,         kinds: ['rat'],                   frames: ANIM_FRAMES, build: buildRatGrid },
-  crowking:   { sprite: CROW_KING_SPRITE,   kinds: ['crowking'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildCrowKingGrid(frame) },
-  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildMinotaurGrid(frame) },
-  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['dark_archer'],           frames: ['still'],   build: () => buildDarkArcherGrid() },
-  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: ['dark_knight'],           frames: ['still'],   build: () => buildDarkKnightGrid() },
+  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key)) },
+  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind) },
+  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind) },
+  crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key)) },
+  // The posed bosses: one kind each, and a pose key for a frame.
+  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: POSE_KEYS,   build: (_kind, key) => MINOTAUR_ART.grid(poseOfKey(key)) },
+  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['darkarcher'],            frames: POSE_KEYS,   build: (_kind, key) => DARK_ARCHER_ART.grid(poseOfKey(key)) },
+  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: ['darkknight'],            frames: POSE_KEYS,   build: (_kind, key) => DARK_KNIGHT_ART.grid(poseOfKey(key)) },
 };
 
+/**
+ * Castle stage boss 2: a corrupted echo of the player's own Knight, posed
+ * (see src/render/foes/dark-knight.ts). He raises the blade at the end of
+ * the lead-in, carries it overhead down the charge and cleaves where it ends;
+ * in a whirlwind he spins with it held out.
+ */
 function drawDarkKnight() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const bobY = 1.2 * Math.sin(loopT * 1.2);
-  const facing = boss.facing || 1;
-  const charging = boss.bstate === 'charge';
-  const aimAngle = charging && boss.chargeTarget
-    ? Math.atan2(boss.chargeTarget.y - boss.y, boss.chargeTarget.x - boss.x)
-    : Math.atan2(player.y - boss.y, player.x - boss.x);
-
-  ctx.save(); ctx.translate(bx, by); ctx.scale(facing, 1);
+  trackPosedBoss();
+  const pose = posedBossPose();
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
   // Whirlwind visual (behind the body) — same three-rotating-arcs technique
   // as the player's own whirlwind (see drawKnight), in the dark knight's own
@@ -14175,38 +14254,20 @@ function drawDarkKnight() {
     }
   }
 
-  // Ground shadow
+  // Ground shadow, under the soles.
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.ellipse(0, 26, 22, 6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 24, 24, 6, 0, 0, Math.PI*2); ctx.fill();
 
   // Corona — dark magic aura, redder than the archer's
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
   ctx.shadowColor = '#FF1F1F'; ctx.shadowBlur = 20 + 8 * pulse;
-  ctx.fillStyle = `rgba(140,20,20,${(0.18 + 0.12*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, bobY, 32 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = `rgba(140,20,20,${(0.16 + 0.10*pulse).toFixed(2)})`;
+  ctx.beginPath(); ctx.arc(0, -26, 48 + 4*pulse, 0, Math.PI*2); ctx.fill();
   ctx.shadowBlur = 0;
 
-  if (boss.hitFlash > 0) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 20, 28, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
-  }
-
-  // Pixel-art armor (see buildDarkKnightGrid)
-  const dkDx = -(DARK_KNIGHT_SPRITE.w) / 2, dkDy = -44 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas('darkknight', darkKnightGrid(), DARK_KNIGHT_SPRITE.w, DARK_KNIGHT_SPRITE.h), dkDx, dkDy);
-
-  // Spear — extends forward on a charge
-  ctx.save();
-  ctx.rotate(mirrorAngle(aimAngle, facing));
-  ctx.translate(charging ? 14 : 0, 0);
-  ctx.strokeStyle = '#2A2018'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(30, 0); ctx.stroke();
-  ctx.fillStyle = '#B0B0C0';
-  ctx.beginPath(); ctx.moveTo(30, 0); ctx.lineTo(22, -5); ctx.lineTo(22, 5); ctx.closePath(); ctx.fill();
-  ctx.restore();
-
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(DARK_KNIGHT_ART, pose, posedBossFlashOn());
   ctx.restore();
 }
 
@@ -14217,60 +14278,70 @@ function drawDarkKnight() {
  * progress that never comes. The stun ring is the only feedback a hit gives,
  * so it has to be unmistakable.
  */
-const _commanderGrids = {};
-function commanderGrid(frame) {
-  return _commanderGrids[frame] || (_commanderGrids[frame] = buildCommanderGrid(frame));
-}
 
 /**
  * The commander. Same ground shadow and hit flash every other body uses, plus
  * a dust streak behind a committed charge so the one dangerous state is
  * visible from across the room.
  */
+function commanderPoseOf(b) {
+  return commanderPose({
+    hitAgo: b.hitFlash > 0 ? Math.max(0, CONFIG.hitFlashSecs - b.hitFlash) : null,
+    charge: b.charge,
+    reinSecs: b.reinSecs || 0,
+    chargeCD: b.chargeCD,
+    downSecs: b.bstate === 'dead' && bossDeathSeq ? bossDeathSeq.timer : null,
+    motion: b.motion ?? Motion.MOVING,
+    wingPhase: b.wingPhase,
+    clock: loopT,
+  });
+}
+
 function drawCommander() {
   const b = boss;
   const cx = b.x, cy = b.y + CONFIG.hudHeight;
-  const flashOn = b.hitFlash > 0;
-  const frame = animFrame3(b.wingPhase);
-  const grid = commanderGrid(frame);
+  const dead = b.bstate === 'dead';
+  const flashOn = b.hitFlash > 0 && !dead;
 
   ctx.save();
   ctx.translate(cx + (b.knockX || 0), cy + (b.knockY || 0));
+  // He goes down in the saddle, then fades with the rest of the death sequence.
+  if (dead && bossDeathSeq) ctx.globalAlpha = Math.max(0, bossDeathSeq.frozenAlpha);
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(0, 13, 15, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 13, 21, 4, 0, 0, Math.PI * 2); ctx.fill();
 
-  if (b.charge > 0) {
+  // A commander killed mid-charge keeps his charge timer, so the streak is
+  // skipped once he is dead; it restores the death fade rather than writing 1.
+  if (b.charge > 0 && !dead) {
+    ctx.save();
     ctx.globalAlpha = 0.4;
     ctx.fillStyle = COMMANDER_PALETTE.cloth;
     for (let i = 1; i <= 3; i++) {
       ctx.fillRect(-Math.cos(b.chargeAngle) * (10 + i * 9) - 3, -6 + i, 6, 3);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
-    ? spriteFlashCanvas(`commander|${frame}`, grid, COMMANDER_SPRITE.w, COMMANDER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`commander|${frame}`, grid, COMMANDER_SPRITE.w, COMMANDER_SPRITE.h);
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '',
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
-  ctx.drawImage(sprite, -COMMANDER_SPRITE.w / 2, -16);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
 
 function drawMinotaur() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const flashOn = boss.hitFlash > 0 && Math.floor(boss.hitFlash * 20) % 2 === 0;
+  trackPosedBoss();
+  const pose = posedBossPose();
   const stunned = bossDazePhase() === 'stun';
-  const frame = animFrame3(boss.wingPhase);
-  const grid = minotaurGrid(frame);
 
-  ctx.save(); ctx.translate(bx, by);
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
   // Ground shadow, wider than a hero's because he is
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 16, 13, 3.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 15, 24, 5, 0, 0, Math.PI*2); ctx.fill();
 
   // Windup tell: dust kicking back and a red glow building at the horns
   if (boss.bstate === 'wind') {
@@ -14278,7 +14349,7 @@ function drawMinotaur() {
     ctx.globalAlpha = 0.30 + 0.35 * t;
     ctx.shadowColor = '#FF3010'; ctx.shadowBlur = 8 + 14 * t;
     ctx.strokeStyle = '#FF3010'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 15 + 6 * t, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -22, 26 + 8 * t, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0; ctx.globalAlpha = 1;
     // The line he is about to run down, so the tell is directional, not just loud
     ctx.globalAlpha = 0.25 + 0.3 * t;
@@ -14294,37 +14365,29 @@ function drawMinotaur() {
     ctx.strokeStyle = '#C8A040'; ctx.lineWidth = 2;
     for (let k = 1; k <= 3; k++) {
       ctx.beginPath();
-      ctx.moveTo(-boss.chargeDX * 10 * k, -boss.chargeDY * 10 * k - 6 + k * 4);
-      ctx.lineTo(-boss.chargeDX * 26 * k, -boss.chargeDY * 26 * k - 6 + k * 4);
+      ctx.moveTo(-boss.chargeDX * 14 * k, -boss.chargeDY * 14 * k - 14 + k * 6);
+      ctx.lineTo(-boss.chargeDX * 36 * k, -boss.chargeDY * 36 * k - 14 + k * 6);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
 
-  const dx = -MINOTAUR_SPRITE.w / 2, dy = -MINOTAUR_SPRITE.h + 16;
-  const cvs = flashOn
-    ? spriteFlashCanvas(`minotaur|${frame}`, grid, MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h, '#ffffff')
-    : spriteCanvas(`minotaur|${frame}`, grid, MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h);
-  ctx.save(); ctx.scale(boss.facing, 1);
-  ctx.drawImage(cvs, boss.facing === 1 ? dx : dx, dy);
+  ctx.save(); ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(MINOTAUR_ART, pose, posedBossFlashOn());
   ctx.restore();
-
-  // Eyes, stamped over the skull
-  const eye = glowDotStamp(MINOTAUR_PALETTE.eye, 1, 4);
-  ctx.drawImage(eye, dx + 10 - eye.width/2, dy + 6 - eye.height/2);
-  ctx.drawImage(eye, dx + 16 - eye.width/2, dy + 6 - eye.height/2);
 
   // Stunned: the one thing a hit actually does, so it reads loudly
   if (stunned) {
     const p = 0.5 + 0.5 * Math.sin(loopT * 12);
+    const ringY = -MINOTAUR_ART.originRow - 8;   // over the top of his box, so clear of the horns
     ctx.shadowColor = '#FFD040'; ctx.shadowBlur = 10 + 6 * p;
     ctx.strokeStyle = `rgba(255,208,64,${(0.65 + 0.3*p).toFixed(2)})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -22, 12, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, ringY, 12, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
     for (let k = 0; k < 3; k++) {
       const a = loopT * 5 + (k / 3) * Math.PI * 2;
       ctx.fillStyle = '#FFD040';
-      ctx.fillRect(Math.cos(a) * 12 - 1, -22 + Math.sin(a) * 5 - 1, 2, 2);
+      ctx.fillRect(Math.cos(a) * 12 - 1, ringY + Math.sin(a) * 5 - 1, 2, 2);
     }
   }
 
@@ -14815,7 +14878,7 @@ const EDGE_TICK_MAX = 8;
 
 /** A boss ticks in its own eye colour, like every other threat marker. */
 function bossTickColor() {
-  return boss.kind === 'minotaur' ? MINOTAUR_PALETTE.eye : '#B040E0';
+  return boss.kind === 'minotaur' ? MINOTAUR_ART.rig({ kind: 'idle', frame: 0 }).glow : '#B040E0';
 }
 
 function drawEdgeTicks() {
@@ -15349,8 +15412,76 @@ function _archerPreviewAct(t) {
   return { walking: true, draw: 0, recoil: 0, aim: 0 };
 }
 
+/**
+ * The ranger's shop window: run in, plant, and empty a magazine of four
+ * volleys at the crossbow's own rate, then run on. Forward only, for the
+ * reason the archer's routine gives.
+ *
+ * `draw` is the brace before each volley and `recoil` the kick after it, the
+ * same two fields the archer's routine fills, so the pose rule reads both.
+ */
+function _rangerPreviewAct(t) {
+  const u = t % 4.2;
+  if (u < 1.4) return { walking: true, draw: 0, recoil: 0, aim: 0 };
+  // Brought up and braced.
+  if (u < 1.9) return { walking: false, draw: Math.max(0.02, (u - 1.4) / 0.5), recoil: 0, aim: 0 };
+  // Four volleys, a kick and a re-brace each.
+  if (u < 2.9) {
+    const k = ((u - 1.9) % 0.25) / 0.25;
+    return k < 0.5 ? { walking: false, draw: 0, recoil: 1 - k * 2, aim: 0 } : { walking: false, draw: 1, recoil: 0, aim: 0 };
+  }
+  return { walking: true, draw: 0, recoil: 0, aim: 0 };
+}
+
+/**
+ * The sapper's shop window: walk in, plant, throw one charge overhand, stand a
+ * beat with a fresh one in hand, walk on. The throw is the one pose play shows
+ * only half of, since a charge leaves on the press: here the cock and the arm
+ * coming over are seen too, on the wind-up's three thirds.
+ */
+function _sapperPreviewAct(t) {
+  const u = t % 4.4;
+  if (u < 1.8) return { walking: true, draw: 0, recoil: 0, aim: 0 };
+  // Cocked, over the top, released: a third of the wind-up each.
+  if (u < 2.55) return { walking: false, draw: (u - 1.8) / 0.75, recoil: 0, aim: 0 };
+  // The follow-through.
+  if (u < 2.85) return { walking: false, draw: 0, recoil: 1 - (u - 2.55) / 0.3, aim: 0 };
+  if (u < 3.8) return { walking: false, draw: 0, recoil: 0, aim: 0 };
+  return { walking: true, draw: 0, recoil: 0, aim: 0 };
+}
+
+/**
+ * The knight's shop window: walk in, a quick thrust, then hold the charge
+ * behind the shield and lunge out of it, before walking on. Each step is a
+ * pose the game computes through `knightAttack`, the same rule play uses.
+ */
+function _knightPreviewAct(t) {
+  const u = t % 6.0;
+  const act = (walking, attack, thrust) => ({ walking, draw: 0, recoil: 0, aim: 0, attack, thrust });
+  if (u < 1.6) return act(true, NO_ATTACK, 0);
+  if (u < 2.0) return act(false, NO_ATTACK, 0);
+  // A thrust over the swing's own duration.
+  if (u < 2.35) {
+    const thrust = (u - 2.0) / 0.35;
+    return act(false, knightAttack(CHARGE_READY, thrust), thrust);
+  }
+  if (u < 2.8) return act(false, NO_ATTACK, 0);
+  // The charge held for a second and a half, then the lunge it lets go.
+  if (u < 4.3) return act(false, knightAttack(holdingCharge((u - 2.8) / 1.5), 0), 0);
+  if (u < 4.9) return act(false, knightAttack(DASHING, 0), 0);
+  return act(true, NO_ATTACK, 0);
+}
+
+/**
+ * The knight's spear in the panel, shortened from the 80 px it reaches in play:
+ * the panel draws at several times the game's scale, and a full spear runs
+ * out of the card and across the next one.
+ */
+const KNIGHT_PREVIEW_REACH = 38;
+const KNIGHT_PREVIEW_THRUST = 8;
+
 /** What each panel is doing in its window. Absent means "just walk". */
-const PREVIEW_ACTS = { archer: _archerPreviewAct };
+const PREVIEW_ACTS = { archer: _archerPreviewAct, ranger: _rangerPreviewAct, sapper: _sapperPreviewAct, knight: _knightPreviewAct };
 
 function _drawCharPreview(cx, cy, panel, t, scale) {
   const act = PREVIEW_ACTS[panel.char] ? PREVIEW_ACTS[panel.char](t) : null;
@@ -15358,13 +15489,25 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // took four seconds a cycle, which read as a stuck sprite rather than a walk.
   // A hero mid-routine holds his stride still while he is planted.
   const walking = !act || act.walking;
-  const { grid, sprite, key } = panel.preview(walking ? animFrame3(t * 10) : 'mid');
+  // Posed heroes read the routine as a pose; the rest read the stride frame.
+  const pose = selectPose({
+    life: ALIVE, hurt: UNHURT,
+    // A routine that knows its own attack says so; the archer's is read off its draw.
+    attack: !act ? NO_ATTACK : act.attack ? act.attack
+      : act.draw > 0 ? windup(act.draw) : act.recoil > 0 ? release(0) : NO_ATTACK,
+    motion: walking ? Motion.MOVING : Motion.STILL,
+    walkPhase: t * 10, clock: t,
+  });
+  const { grid, sprite, key, originRow = SPRITE_ORIGIN_ROW } = panel.preview(walking ? animFrame3(t * 10) : 'mid', pose);
   const bob = Math.round(1.5 * Math.sin(t * 2));
   ctx.save(); ctx.translate(cx, cy + bob);
-  ctx.drawImage(
-    spriteCanvas(`preview|${key}`, grid, sprite.w, sprite.h, scale),
-    -(sprite.w * scale) / 2, -(sprite.h * scale) / 2,
-  );
+  // A weapon held behind the body (the knight's spear, out from behind his
+  // shield) goes down first; every other weapon is painted over the body.
+  if (panel.weaponLayer === 'under') _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose);
+  const body = posedCanvas({
+    key: `preview|${key}`, grid, sprite, origin: { col: sprite.w / 2, row: sprite.h / 2 }, tint: TRUE_COLOURS, scale,
+  });
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   // A live weapon on a baked body. A weapon that has to move leaves the grid
   // for a painter, and without this the hero stands in the shop window empty
   // handed — which is exactly what happened to the archer when the bow came
@@ -15373,16 +15516,20 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // The panel carries its own painter rather than this function branching on
   // the character: a hero whose weapon comes out of the grid is a new row in
   // CHAR_PANELS, not another arm on a chain here.
-  if (panel.paintWeapon) {
-    ctx.save();
-    ctx.translate(0, -(sprite.h * scale) / 2 + SPRITE_ORIGIN_ROW * scale);
-    ctx.scale(scale, scale);
-    // No routine means no aim to follow, and forward is the only safe default:
-    // a hero must face the side he is aiming at, and this surface does not
-    // mirror the body. See docs/character-rebuild-playbook.md.
-    panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0 });
-    ctx.restore();
-  }
+  if (panel.weaponLayer !== 'under') _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose);
+  ctx.restore();
+}
+
+/** The panel's live weapon, at the body's origin and the panel's scale. */
+function _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose) {
+  if (!panel.paintWeapon) return;
+  ctx.save();
+  ctx.translate(0, -(sprite.h * scale) / 2 + originRow * scale);
+  ctx.scale(scale, scale);
+  // No routine means no aim to follow, and forward is the only safe default:
+  // a hero must face the side he is aiming at, and this surface does not
+  // mirror the body. See docs/character-rebuild-playbook.md.
+  panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0, pose });
   ctx.restore();
 }
 
@@ -16616,16 +16763,9 @@ function render(t) {
     drawUltimateCast(); drawDetCord(); drawLeapFx(); drawFullAutoTrail();
     drawPickups(); drawFires(); drawEarthshatter(); drawVortex(); drawArrowRain();
     drawParticles(); drawShockRings();
-    // Anything alive is drawn only where the player can see it right now.
-    // litAt is unconditionally true off the maze, so this is the same list of
-    // draws it has always been on forest and castle.
-    // The ice overlay goes on at the call site rather than inside each of the
-    // three draw functions: it is the same rime over whatever was just drawn,
-    // and one copy beats three that could drift.
     trace.mark('bodies');
-    for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
-    for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
-    for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
+    drawFoes();
+    for (const f of fallenGuards) if (litAt(f.x, f.y)) drawFallenGuard(f);
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
     drawChargeArc(); drawUltimateAura(); drawPlayer();
@@ -16879,7 +17019,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -16887,14 +17027,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
@@ -17356,6 +17496,8 @@ export const devHooks = {
   sapperShot() { trySapperShot(); },
   sapperBarrageCD: () => sapperBarrageCD,
   sapperShotCD: () => sapperShotCD,
+  // The pose the sapper is drawn in this frame, so a test can see a throw.
+  sapperPose: () => sapperPose(),
   barrageBombs: () => barrageBombs,
   sapperShots: () => sapperShots,
   // The blink runs off a keydown edge rather than the held `keys` map, so a
@@ -17649,6 +17791,12 @@ export const devHooks = {
    *  carries — shields, i-frames, Slipstream — is exercised rather than
    *  bypassed by writing playerHP directly. */
   hurtHero(n = 1) { damagePlayer(n); return playerHP; },
+  /** The pose key each living guard is drawn in this frame, in field order. */
+  guardPoses: () => guards.map((gd) => poseKey(guardPose(gd))),
+  /** The guards who have fallen and are still on the ground, drawn falling. */
+  fallenGuards: () => fallenGuards,
+  /** Kills guard i through the real damage path, so its fall is the game's own. */
+  downGuard(i = 0) { const body = guards[i]; if (body) damageGuard(i, body.guard.hp); return fallenGuards.length; },
   /** Wounds every guard by n, never below 1, so the priest has work to do. */
   hurtGuards(n = 1) {
     for (const body of guards) body.guard.hp = Math.max(1, body.guard.hp - n);
@@ -17674,9 +17822,42 @@ export const devHooks = {
   },
   player: () => player,
   crows: () => crows,
-  crowGrid: (kind, frame) => crowGrid(kind, frame),
   streakBannerY: () => STREAK_BANNER_Y,
   skeletons: () => skeletons,
+  /** Killed skeletons and rats still on the floor, falling or lying. */
+  skeletonRemains: () => skeletonRemains,
+  /** The pose key a skeleton or rat is drawn in this frame. */
+  skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
+  /** The pose key a garrison soldier is drawn in this frame. */
+  soldierPoseKey: (s) => poseKey(soldierPoseOf(s)),
+  /** What the crow king is drawn doing this frame. */
+  crowKingPoseKey: () => poseKey(crowKingPoseOf(boss)),
+  /** The pose key a crow is drawn in this frame. */
+  crowPoseKey: (c) => poseKey(crowPoseOf(c)),
+  /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
+  bossPoseKey: () => poseKey(posedBossPose()),
+  /** The pose key the commander is drawn in this frame. */
+  commanderPoseKey: () => poseKey(commanderPoseOf(boss)),
+  /** Shot crows still falling or lying, drawn only. */
+  crowFalls: () => crowFalls,
+  /** Killed soldiers still on the ground, drawn only. */
+  fallenSoldiers: () => fallenSoldiers,
+  /**
+   * Runs one draw function into `target` in place of the game's context, so a
+   * test can read the drawing commands. Only the draws a test asks for are
+   * listed, by name.
+   */
+  paintInto(target, name) {
+    const draws = {
+      commander: drawCommander, crowFalls: drawCrowFalls, arrows: drawArrows, hostileBolts: drawHostileBolts,
+      sapperShots: drawSapperShots, heldMarkers: drawHeldMarkers, player: drawPlayer,
+      foes: drawFoes, particles: drawParticles,
+      frozenPlayer: drawPlayerFrozenOverlay, poisonedPlayer: drawPlayerPoisonOverlay,
+    };
+    const held = ctx;
+    ctx = target;
+    try { draws[name](); } finally { ctx = held; }
+  },
   mouse: () => mouse,
   /** Where the reticle is drawn, in canvas pixels. */
   reticleAt: () => reticleAt(),

@@ -32,6 +32,7 @@
  */
 
 import { glowDotStamp } from './stamps';
+import { BOW_FRAME } from './archer-bow';
 
 // ── Palette ──────────────────────────────────────────────────────────────────
 // The archer's own, plus the colours the live dynamite already uses. A charge
@@ -336,18 +337,14 @@ function strokeSegment(
 // ── Power shot: the draw and the loose ───────────────────────────────────────
 
 /**
- * The nock's position, mirrored from `archer-bow.ts`.
+ * Where the nock and the grip are, from `archer-bow.ts`'s own frame.
  *
- * That file owns the bow and does not export its geometry, and this one may not
- * edit it, so the three numbers live here too — deliberately named for what
- * they mirror. They agree because the bow is painted in a horizontally mirrored
- * frame with a mirrored aim, and mirroring both cancels: a point at
- * `cos(local) * d` in that frame lands at `cos(world) * d` here. If the bow's
- * `HAND_Y`, `GRIP` or `PULL` ever move, these move with them.
+ * The bow is painted in a horizontally mirrored frame with a mirrored aim, and
+ * mirroring both cancels: a point at `cos(local) * d` in that frame lands at
+ * `cos(world) * d` here. Only the shoulder the bow leaves from has to be
+ * un-mirrored, which the caller does by handing it over in world space.
  */
-const BOW_HAND_Y = -7;
-const BOW_GRIP = 11;
-const BOW_PULL = 10.4;
+const nockReach = (draw: number): number => BOW_FRAME.reach - BOW_FRAME.curl - draw * BOW_FRAME.pull;
 
 /** Everything the draw and the loose need. */
 export interface PowerDrawPose {
@@ -355,6 +352,11 @@ export interface PowerDrawPose {
   readonly x: number;
   /** World y *in canvas space* — `player.y + CONFIG.hudHeight`. */
   readonly y: number;
+  /**
+   * The bow shoulder, from the body's origin in world space: the pose's
+   * `ARCHER_ART.rig` shoulder with its x multiplied by the body's facing.
+   */
+  readonly shoulder: { readonly x: number; readonly y: number };
   /** World aim angle, unmirrored: `player.aimAngle`. */
   readonly aim: number;
   /** 0..1, how far the string is back. `archerDrawFrac()`, and 0 when idle. */
@@ -428,8 +430,8 @@ function paintGathering(
 ): void {
   // The nock, exactly where the bow painter puts it: out at the grip, back by
   // the pull. Landing anywhere else would put the glow beside the string.
-  const reach = BOW_GRIP - p.draw * BOW_PULL;
-  const nx = p.x + cos * reach, ny = p.y + BOW_HAND_Y + sin * reach;
+  const reach = nockReach(p.draw);
+  const nx = p.x + p.shoulder.x + cos * reach, ny = p.y + p.shoulder.y + sin * reach;
 
   // One path and one stroke for all six rays — six strokes is five more state
   // changes than a held effect needs, sixty times a second.
@@ -512,7 +514,7 @@ function paintLoose(
   // `e.power`, so the exit ramps from a quarter to full on the same line. A
   // snap on its own curve would contradict the shake it lands with.
   const amp = p.recoil * (0.25 + 0.75 * p.power);
-  const gx = p.x + cos * BOW_GRIP, gy = p.y + BOW_HAND_Y + sin * BOW_GRIP;
+  const gx = p.x + p.shoulder.x + cos * BOW_FRAME.reach, gy = p.y + p.shoulder.y + sin * BOW_FRAME.reach;
 
   // A lance along the aim: one long line down the shot's own path and two short
   // flanks splaying off it. Directional, because the one thing the release has

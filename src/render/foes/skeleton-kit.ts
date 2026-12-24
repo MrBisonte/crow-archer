@@ -1,0 +1,117 @@
+/**
+ * What the skeleton and the rat share: the painting primitives the other
+ * characters lack (`../paint-kit.ts` has the rest, the grid cache with them), the canvas blit, and the pose a contact
+ * attacker is in.
+ *
+ * The rat is a skeleton in the simulation (`spawnSkeleton('rat')`): it walks
+ * the same path, touches the player the same way and dies the same way. So
+ * the two posed foes read one runtime state through one set of rules, and
+ * only their drawings differ (`./skeletons.ts`, `./rats.ts`).
+ */
+
+import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-grid';
+import { lineCells, type Cell } from '../paint-kit';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
+import { fadeOut } from '../fade';
+import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
+
+/** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
+export function turnLeft(rows: readonly string[]): string[] {
+  const w = Math.max(...rows.map((r) => r.length));
+  const out: string[] = [];
+  for (let x = w - 1; x >= 0; x--) out.push(rows.map((r) => r[x] ?? '.').join(''));
+  return out;
+}
+
+/**
+ * A straight rod from `a` to `b`, two cells thick: the lit tone along its
+ * upper-left edge and `dark` along the lower-right.
+ *
+ * Two cells is the floor here for the reason `THIN` is in the aura module:
+ * the canvas only ever scales down, and a one-cell line arrives as dashes. A
+ * square brush rather than a horizontal run keeps it two thick at any angle.
+ */
+export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): void {
+  const pts = lineCells(a, b);
+  for (const p of pts) pixelRect(g, p.x, p.y, 2, 2, dark);
+  for (const p of pts) setPixel(g, p.x, p.y, lit);
+}
+
+/** A fresh grid of the given size. */
+export const blank = (s: { readonly w: number; readonly h: number }): PixelGrid => makePixelGrid(s.w, s.h);
+
+/** A posed foe's drawing: its frame, the cell on its origin, and its grids. */
+export interface FoeArt<K extends string> {
+  /** The first part of every cache key it makes. */
+  readonly name: string;
+  readonly sprite: { readonly w: number; readonly h: number };
+  /**
+   * The grid column drawn on the body's origin. Not always the frame's
+   * centre: a frame can carry more room on the side a weapon swings to.
+   */
+  readonly originCol: number;
+  /** The grid row drawn on the body's origin. */
+  readonly originRow: number;
+  /**
+   * Ground one full walk cycle covers, in pixels. The walk phase is derived
+   * from distance walked, so a faster body's legs turn over faster.
+   */
+  readonly strideCyclePx: number;
+  /** The body in `pose`. Memoized. */
+  grid(pose: Pose, kind: K): PixelGrid;
+  /** Where the glowing eyes sit in `pose`, in pixels from the origin, facing +x. */
+  eyes(pose: Pose, kind: K): readonly Cell[];
+}
+
+/** The cached canvas for a posed foe, and where to draw it relative to the origin. */
+export function foeCanvas<K extends string>(
+  art: FoeArt<K>, pose: Pose, kind: K, tint: Tint,
+): Placed {
+  return posedCanvas({
+    key: `${art.name}|${kind}|${poseKey(pose)}`, grid: art.grid(pose, kind), sprite: art.sprite,
+    origin: { col: art.originCol, row: art.originRow }, tint,
+  });
+}
+
+/** Converts a grid cell to pixels from the origin, for a sprite with its origin on `originCol`, `originRow`. */
+export const fromOrigin = (c: Cell, originCol: number, originRow: number): Cell => ({ x: c.x - originCol, y: c.y - originRow });
+
+// ── The contact attack ─────────────────────────────────────────────────────
+
+/**
+ * Seconds one swing takes while a foe stays in reach: three wind-up frames,
+ * then the release frame for `RELEASE_POSE_SECS`.
+ *
+ * The damage itself is the simulation's and is not timed by this: a skeleton
+ * hurts on contact and the player's invulnerability window spaces the blows.
+ * The swing only has to read as the thing doing it.
+ */
+export const SWING_SECS = 0.56;
+
+/** Seconds of a swing spent winding up, before the strike. */
+const WIND_SECS = SWING_SECS - RELEASE_POSE_SECS;
+
+/** The attack a foe that has been in reach for `secsInReach` seconds is in. Swings repeat. */
+export function swingAttack(secsInReach: number): Attack {
+  if (!(secsInReach > 0)) return NO_ATTACK;
+  const t = secsInReach % SWING_SECS;
+  return t < WIND_SECS ? windup(t / WIND_SECS) : release(t - WIND_SECS);
+}
+
+// ── Remains ────────────────────────────────────────────────────────────────
+
+/**
+ * Seconds a killed foe's remains stay on the floor, counted from the kill.
+ *
+ * Long enough to read the fall and the heap it ends in; short enough that a
+ * cleared wave does not leave the castle floor carpeted.
+ */
+export const REMAINS_SECS = 2.4;
+
+/** Seconds at the end of `REMAINS_SECS` over which the remains fade out. */
+export const REMAINS_FADE_SECS = 0.5;
+
+/** How opaque remains are `secsDown` seconds after the kill: solid, then a fade, then gone. */
+export function remainsAlpha(secsDown: number): number {
+  return fadeOut(secsDown, REMAINS_SECS, REMAINS_FADE_SECS);
+}

@@ -29,6 +29,10 @@ import { HIT_FX_SECS } from '../render/hit-fx';
 import { ONE_SECOND, aimAt, clearArena, press, stepPast } from './arena-testkit';
 import { boot, devHooks as g } from './game.js';
 import { ANIM_FRAMES, type PixelGrid } from '../render/pixel-grid';
+import { ALL_POSES, poseKey, type Pose } from '../render/pose';
+import { SKELETON_ART } from '../render/foes/skeletons';
+import { MINOTAUR_SHIN_ROW } from '../render/foes/minotaur';
+import { RAT_ART } from '../render/foes/rats';
 import { variationProfile, type VariationProfile } from '../render/sound-variation';
 import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
 import {
@@ -2809,31 +2813,30 @@ describe('walk cycles keep their limbs apart', () => {
   // one thick limb. Each sprite's gap is checked the way its own silhouette
   // convention makes it visible.
 
-  it('stands the skeleton on two legs in every frame', () => {
-    for (const kind of ['normal', 'fire', 'ice'])
-      for (const frame of ANIM_FRAMES) {
-        // Row 19 is below the pelvis, where only legs can be. This sprite is
-        // outlined, so the gap between the legs is a seam pixel rather than
-        // emptiness: the two legs are two columns that match each other and
-        // do not match what lies between them.
-        const row = gridOf('skeleton', kind, frame)[19] ?? [];
-        expect(row[5]).toBe(row[6]);
-        expect(row[8]).toBe(row[9]);
-        expect(row[7]).not.toBe(row[6]);
+  it('hands out the posed skeleton and rat, every pose of every kind', () => {
+    // Their legs, frames and falls are checked where they are drawn, in
+    // src/render/foes/skeletons.test.ts and rats.test.ts. What this file
+    // owns is that the table the draw code reads is that art and not a copy.
+    const poses = ALL_POSES.map(poseKey);
+    for (const name of ['skeleton', 'rat'] as const) {
+      const row = SPRITES.find((s) => s.name === name)!;
+      expect(row.frames).toEqual(poses);
+      const art = name === 'skeleton' ? SKELETON_ART : RAT_ART;
+      for (const kind of row.kinds) {
+        expect(gridOf(name, kind, 'walk2')).toBe(art.grid({ kind: 'walk', frame: 2 }, kind as never));
       }
+    }
+    expect(SPRITES.find((s) => s.name === 'skeleton')!.kinds).toEqual(['normal', 'fire', 'ice']);
   });
 
-  it('stands the minotaur on two hooves in every frame', () => {
-    // No outline pass on this one, so two touching hooves fuse into a single
-    // bar with nothing to seam them and the gap has to be real emptiness.
-    for (const frame of ANIM_FRAMES)
-      expect(filledRuns(gridOf('minotaur', 'minotaur', frame), 32)).toBe(2);
+  it('stands the minotaur on two hooves in every walk and idle frame', () => {
+    // MINOTAUR_SHIN_ROW crosses both shins; src/render/foes/bosses.test.ts
+    // holds the gap. This one checks the table the draw code reads hands out
+    // the same posed grids.
+    for (const frame of ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5', 'idle0', 'idle1', 'idle2', 'idle3'])
+      expect(filledRuns(gridOf('minotaur', 'minotaur', frame), MINOTAUR_SHIN_ROW), frame).toBe(2);
   });
 
-  it('gives the rat all four legs in every frame', () => {
-    for (const frame of ANIM_FRAMES)
-      expect(filledRuns(gridOf('rat', 'rat', frame), 8)).toBe(4);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2853,7 +2856,7 @@ interface CharPanel {
   damage: number;
   skills: { main: string; secondary: string; shift: string; passive: string };
   statBars: ReadonlyArray<{ label: string; pips: number }>;
-  preview: (frame: 'a' | 'mid' | 'b') => { grid: PixelGrid; sprite: { w: number; h: number }; key: string };
+  preview: (frame: 'a' | 'mid' | 'b', pose: Pose) => { grid: PixelGrid; sprite: { w: number; h: number }; key: string };
 }
 
 const charPanels = (): readonly CharPanel[] => g.charPanels() as readonly CharPanel[];
@@ -2905,10 +2908,16 @@ describe('character-select panel data', () => {
     }
   });
 
+  /**
+   * The walk pose shown beside each stride frame. A posed hero reads the
+   * pose, a three-frame hero the stride frame; the panel is handed both.
+   */
+  const STRIDE_POSES: Record<number, Pose> = [{ kind: 'walk', frame: 0 }, { kind: 'walk', frame: 2 }, { kind: 'walk', frame: 4 }];
+
   it('gives every panel a portrait out of its own row', () => {
     for (const p of charPanels()) {
-      for (const frame of ANIM_FRAMES) {
-        const shown = p.preview(frame);
+      for (const [i, frame] of ANIM_FRAMES.entries()) {
+        const shown = p.preview(frame, STRIDE_POSES[i]!);
         expect(shown.key, `${p.char}|${frame}`).toBeTruthy();
         expect(gridSize(shown.grid), `${p.char}|${frame}`)
           .toEqual({ w: shown.sprite.w, h: shown.sprite.h });
@@ -2925,8 +2934,8 @@ describe('character-select panel data', () => {
     // Pinning the wizard's legs to one frame still leaves his robe swaying,
     // so a whole-grid check goes green on the bug it exists to catch.
     for (const p of charPanels()) {
-      const feet = ANIM_FRAMES.map((f) => {
-        const { grid } = p.preview(f);
+      const feet = ANIM_FRAMES.map((f, i) => {
+        const { grid } = p.preview(f, STRIDE_POSES[i]!);
         return JSON.stringify(grid.slice(grid.length - 4));
       });
       expect(new Set(feet).size, `${p.char} plants the same feet every frame`).toBe(3);
@@ -2939,7 +2948,7 @@ describe('character-select panel data', () => {
     // was drawn first. Three grids behind one key is a hero frozen mid-step,
     // and nothing else in the suite would see it.
     for (const p of charPanels()) {
-      const keys = new Set(ANIM_FRAMES.map((f) => p.preview(f).key));
+      const keys = new Set(ANIM_FRAMES.map((f, i) => p.preview(f, STRIDE_POSES[i]!).key));
       expect(keys.size, `${p.char} reuses a cache key across frames`).toBe(3);
     }
   });
@@ -5686,6 +5695,65 @@ describe('the retinue in the field', () => {
     // The body and the record leave together. A retinue that disagreed with
     // the field would promote a guard nobody can see.
     expect(siegeState().guards.length).toBe(g.guards().length);
+    // And it is drawn falling where it stood, rather than blinking out.
+    expect(g.fallenGuards()).toHaveLength(1);
+  });
+
+  it('a guard that falls stays on the ground for a moment, then is cleared', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    const body = bodies()[0]!;
+    const { kind, rank } = body.guard;
+    const before = g.guards().length;
+    g.downGuard(0);
+    expect(g.guards()).toHaveLength(before - 1);
+    expect(g.fallenGuards()).toEqual([expect.objectContaining({ x: body.x, y: body.y, kind, rank })]);
+    g.healHero();
+    stepPast(ONE_SECOND);
+    expect(g.fallenGuards(), 'gone before the fall could be seen').toHaveLength(1);
+    g.healHero();
+    stepPast(2 * ONE_SECOND);
+    expect(g.fallenGuards()).toHaveLength(0);
+  });
+
+  it('a new siege starts with nobody lying on the field', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    g.downGuard(0);
+    expect(g.fallenGuards()).toHaveLength(1);
+    g.go('playing');
+    g.stepSim(1);
+    expect(g.fallenGuards()).toHaveLength(0);
+  });
+
+  it('a guard is drawn striking on the frame its blow lands, and walking while it moves', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    const index = bodies().findIndex((b) => b.guard.kind === 'foot_soldier' || b.guard.kind === 'knight');
+    expect(index, 'the pinned retinue opens with a melee guard').toBeGreaterThanOrEqual(0);
+    const body = bodies()[index]! as GuardBody & { blowAt?: number };
+    g.spawnSkeleton('normal');
+    const sk = g.skeletons()[g.skeletons().length - 1];
+    sk.hp = 50; sk.maxHp = 50;
+    // Placed out of reach first, so the guard has to walk to it.
+    sk.x = body.x + 80; sk.y = body.y;
+    let walked = false;
+    // The skeleton hits back, and a fresh hit outranks an attack in the pose
+    // contract. The flash is pinned off after every frame so the pose read is
+    // the attack's alone; the precedence itself is covered in pose.test.ts.
+    const guarded = body as GuardBody & { hitFlash: number };
+    for (let f = 0; f < 240 && body.blowAt === undefined; f++) {
+      g.stepSim(1);
+      g.healHero();
+      guarded.hitFlash = 0;
+      if (body.blowAt === undefined && (g.guardPoses()[index] as string).startsWith('walk')) walked = true;
+    }
+    expect(walked, 'never drawn walking on the way').toBe(true);
+    expect(body.blowAt, 'never struck').toBeDefined();
+    expect(g.guardPoses()[index]).toMatch(/^attack[23]$/);
   });
 });
 

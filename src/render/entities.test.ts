@@ -9,6 +9,8 @@ import {
   type ShotVisual,
 } from './entities';
 import { stamps } from './stamps';
+import { CROW_FADE_SECS, CROW_FALL_SECS, crowFallAlpha } from './foes/crows';
+import { ALIVE, down, type Life } from './pose';
 import { TICK_HZ } from '../sim/tick';
 import { SATCHEL_ARM_FUSE_TICKS } from '../sim/weapons';
 
@@ -263,41 +265,58 @@ describe('drawPickup', () => {
 });
 
 describe('drawCrow', () => {
-  const crow = (wingPhase: number, loopT = 0): Recorder => {
+  const crow = (wingPhase: number, loopT = 0, life: Life = ALIVE): Recorder => {
     const rec = fakeContext();
-    drawCrow(rec.ctx, { x: 200, y: 90, wingPhase }, loopT, 32);
+    drawCrow(rec.ctx, { x: 200, y: 90, wingPhase, life }, loopT, 32);
     return rec;
   };
+  /** The sprite canvas the crow's body was blitted from: the first drawImage. */
+  const body = (rec: Recorder): unknown => callsOf(rec, 'drawImage')[0]?.[0];
 
   it('draws without falling over and hands the context back', () => {
     expect(() => crow(1.2, 4.4)).not.toThrow();
     expectContextHandedBack(crow(1.2, 4.4));
+    expectContextHandedBack(crow(0, 0, down(0.5)));
   });
 
   it('draws below the HUD', () => {
     expect(callsOf(crow(0), 'translate')[0]).toEqual([200, 122]);
   });
 
-  it('flaps: a different wing phase puts the wings somewhere else', () => {
-    expect(callsOf(crow(0.4), 'ellipse')).not.toEqual(callsOf(crow(2.9), 'ellipse'));
+  it('flaps: a different wing phase blits a different frame', () => {
+    expect(body(crow(0.4))).not.toBe(body(crow(2.9)));
   });
 
-  it('counter-phases the two wings, so it reads as flapping and not as bouncing', () => {
-    const wings = callsOf(crow(1), 'ellipse');
-    expect(wings.length).toBeGreaterThanOrEqual(7);
-    expect(wings[3]).toBeDefined();
-    expect(wings[3]).not.toEqual(wings[5]);
+  it('faces the way the flock flies, which is -x', () => {
+    expect(callsOf(crow(1), 'scale')).toEqual([[-1, 1]]);
+  });
+
+  it('a shot crow falls: no shadow, no eye, a death frame', () => {
+    const falling = crow(0, 0, down(0.5));
+    expect(callsOf(falling, 'ellipse')).toEqual([]);
+    expect(callsOf(falling, 'drawImage')).toHaveLength(1);
+    expect(body(falling)).not.toBe(body(crow(0)));
+  });
+
+  it('fades a shot crow out at the end of its fall, as single player does', () => {
+    expect(setsOf(crow(0), 'globalAlpha')).toEqual([]);
+    expect(setsOf(crow(0, 0, down(0.1)), 'globalAlpha')).toEqual([crowFallAlpha(0.1)]);
+    const fading = CROW_FALL_SECS - CROW_FADE_SECS / 2;
+    expect(setsOf(crow(0, 0, down(fading)), 'globalAlpha')).toEqual([crowFallAlpha(fading)]);
+    expect(crowFallAlpha(fading)).toBeLessThan(1);
   });
 
   it('never blurs live, because a whole flock of them would cost the frame', () => {
     expect(setsOf(crow(1, 2), 'shadowBlur')).toEqual([0]);
-    expect(callsOf(crow(1, 2), 'drawImage')).toHaveLength(1);
+    // The body, then the baked eye.
+    expect(callsOf(crow(1, 2), 'drawImage')).toHaveLength(2);
   });
 
-  it('reuses one baked eye across the flock rather than baking one per bird', () => {
-    const before = stamps.size;
+  it('reuses one baked eye and one canvas per frame across the flock', () => {
     crow(0.1);
-    crow(2.2);
-    expect(stamps.size - before).toBeLessThanOrEqual(1);
+    const before = stamps.size;
+    crow(0.1, 3);
+    crow(0.1 + Math.PI * 2, 7);
+    expect(stamps.size).toBe(before);
   });
 });
