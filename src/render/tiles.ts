@@ -8,13 +8,9 @@ import { TILE, type TileId, type TileMap } from '../sim/tilemap';
 import { BASTION_THEME } from './bastion-tiles';
 import { CASTLE_THEME } from './castle-tiles';
 import { CAVERN_THEME } from './cavern-tiles';
-import {
-  GRASS, WATER_BODY, paintAsh, paintFlowers, paintForestGround, paintForestRock, paintForestTree, paintMeadow, paintOak,
-  paintPath, paintSapling, paintTallGrass, paintTallGrassFront, paintWater,
-} from './forest-tiles';
+import { FOREST_THEME } from './forest-tiles';
 import { MAZE_THEME } from './maze-tiles';
-import { setPixel, pixelRect, pixelTriangleUp } from './pixel-grid';
-import { TILE_GRID, paintTile, waterSpans, type AnimatedPalette, type TilePainters, type TileSite, type TileTheme } from './tile-kit';
+import { TILE_GRID, paintTile, waterSpans, type AnimatedPalette, type TileSite, type TileTheme } from './tile-kit';
 
 /** Grid geometry the renderer needs. Injected so render code has no global config. */
 export interface TileLayout {
@@ -22,94 +18,14 @@ export interface TileLayout {
   hudHeight: number;
 }
 
-/** Adding a tile type means adding a painter here, not editing a loop. */
-export const TILE_PAINTERS: TilePainters = {
-  [TILE.EMPTY]: (grid, { seed }) => paintForestGround(grid, seed),
-  [TILE.ROCK]: (grid, { seed }) => paintForestRock(grid, seed),
-  // The body is the flat colour the live overlay (AnimatedTileOverlay) starts
-  // from; it covers the cells of waterSpans and no others, so the bank painted
-  // here shows around it. Multiplayer has no overlay, so there
-  // this is the whole pond.
-  [TILE.WATER]: (grid, { seed, at }) => paintWater(grid, seed, at),
-  [TILE.TREE]: (grid, { seed }) => paintForestTree(grid, seed),
-  [TILE.OAK]: (grid, { at }) => paintOak(grid, at),
-  [TILE.PATH]: (grid, { seed, at }) => paintPath(grid, seed, at),
-  [TILE.MEADOW]: (grid, { seed, at }) => paintMeadow(grid, seed, at),
-  [TILE.FLOWERS]: (grid, { seed, at }) => paintFlowers(grid, seed, at),
-  [TILE.TALL_GRASS]: (grid, { seed, at }) => paintTallGrass(grid, seed, at),
-  [TILE.ASH]: (grid, { seed, at }) => paintAsh(grid, seed, at),
-  [TILE.SAPLING]: (grid, { seed, at }) => paintSapling(grid, seed, at),
-  [TILE.HUT]: (grid, { at }) => {
-    const hutAbove = at(-1, 0) === TILE.HUT, hutLeft = at(0, -1) === TILE.HUT;
-    // Ground beneath, then the outer wall, clay and stone
-    pixelRect(grid, 0, 0, 16, 16, GRASS);
-    pixelRect(grid, 1, 1, 14, 14, '#b89060');
-    // Stone brick rows, 3 mortar lines
-    for (let my = 0; my < 3; my++) pixelRect(grid, 1, 4 + my * 4, 14, 1, '#7a5c38');
-    // Offset vertical mortar per row, for a brick pattern
-    for (let my = 0; my < 4; my++) pixelRect(grid, my % 2 === 0 ? 5 : 9, 1 + my * 4, 1, 4, '#7a5c38');
-    // Roof: top row of the hut cluster only, dark terracotta peak
-    if (!hutAbove) {
-      pixelTriangleUp(grid, 8, 4, 8, 5, '#7a3010');
-      pixelRect(grid, 6, 1, 4, 1, '#c06030'); // ridge highlight
-    }
-    // Door: bottom-left tile of the cluster only, centred
-    if (!hutLeft && hutAbove) {
-      pixelRect(grid, 5, 7, 6, 9, '#3a1f08');   // door frame
-      pixelRect(grid, 6, 8, 4, 8, '#5c3215');   // door fill
-      setPixel(grid, 9, 12, '#c8a030');         // knob
-    }
-    // Small window on the other tiles
-    if (hutAbove && hutLeft) {
-      pixelRect(grid, 4, 5, 8, 6, '#3a1f08');
-      pixelRect(grid, 5, 6, 6, 4, '#7ab8d8');
-      pixelRect(grid, 7, 6, 1, 4, '#3a1f08');   // cross pane
-      pixelRect(grid, 5, 8, 6, 1, '#3a1f08');
-    }
-    pixelRect(grid, 0, 0, 16, 1, '#5a3a18');
-    pixelRect(grid, 0, 0, 1, 16, '#5a3a18');
-  },
-};
-
-const FOREST_PALETTE: AnimatedPalette = {
-  waterBase: [WATER_BODY, '#2356a0'],
-  waterRipple: ['#2d62b0', '#1a3e7a'],
-  treeFlicker: (a) => `rgba(80,200,80,${a.toFixed(2)})`,
-};
-
-const FOREST_THEME: TileTheme = {
-  tiles: TILE_PAINTERS,
-  // The front blades of tall grass, over a walker's feet.
-  tops: { [TILE.TALL_GRASS]: (grid, { seed }) => paintTallGrassFront(grid, seed) },
-  live: FOREST_PALETTE,
-};
-
 /** Each map's art, one row per MapKind. */
-const THEMES: Record<MapKind, TileTheme> = {
+export const TILE_THEMES: Record<MapKind, TileTheme> = {
   forest: FOREST_THEME,
   castle: CASTLE_THEME,
   maze: MAZE_THEME,
   cavern: CAVERN_THEME,
   bastion: BASTION_THEME,
 };
-
-/** One part of every map's theme, as a table by map. */
-const partOf = <K extends keyof TileTheme>(part: K): Record<MapKind, TileTheme[K]> => ({
-  forest: THEMES.forest[part],
-  castle: THEMES.castle[part],
-  maze: THEMES.maze[part],
-  cavern: THEMES.cavern[part],
-  bastion: THEMES.bastion[part],
-});
-
-/** Which painter table draws each map's tiles. */
-export const TILE_THEMES = partOf('tiles');
-
-/** What each map draws in front of the bodies (StaticTileLayer.tops). */
-export const TILE_TOP_THEMES = partOf('tops');
-
-/** Each map's live colours. */
-export const ANIMATED_THEMES = partOf('live');
 
 /**
  * Offscreen canvas holding the static art of every tile. Repaints only what a
@@ -126,23 +42,16 @@ export class StaticTileLayer {
   private layout: TileLayout;
   private g: CanvasRenderingContext2D | null;
   private topG: CanvasRenderingContext2D | null;
-  private painters: TilePainters;
-  private topPainters: TilePainters;
+  private theme: TileTheme;
   /** Tiles to paint before the next draw, as row * cols + col. */
   private readonly stale = new Set<number>();
   /** Where the map had huts when it was laid, as row * cols + col. */
   private huts: ReadonlySet<number> = new Set();
 
-  constructor(
-    map: TileMap,
-    layout: TileLayout,
-    painters: TilePainters = TILE_PAINTERS,
-    topPainters: TilePainters = {},
-  ) {
+  constructor(map: TileMap, layout: TileLayout, theme: TileTheme = FOREST_THEME) {
     this.map = map;
     this.layout = layout;
-    this.painters = painters;
-    this.topPainters = topPainters;
+    this.theme = theme;
     this.canvas = document.createElement('canvas');
     this.canvas.width = map.cols * layout.tileSize;
     this.canvas.height = map.rows * layout.tileSize;
@@ -172,25 +81,11 @@ export class StaticTileLayer {
   }
 
   /**
-   * Switches which art draws this map's tiles, for a layer built once at
-   * startup rather than per match, single player's own tileLayer. A repaint
-   * is not optional here: without one the canvas keeps showing the old theme
-   * until the next unrelated tile change happens to touch it.
+   * Switches which art draws this map's tiles, and paints nothing: the caller
+   * is about to reset the TileMap, and that repaints everything.
    */
-  setPainters(painters: TilePainters, topPainters: TilePainters = {}): void {
-    this.usePainters(painters, topPainters);
-    this.repaintAll();
-  }
-
-  /**
-   * The same swap without the repaint, for a caller that is about to cause
-   * one anyway. Regenerating a map resets the TileMap right after choosing a
-   * theme, and that reset repaints everything; going through setPainters
-   * there would paint all 693 tiles twice for one map.
-   */
-  usePainters(painters: TilePainters, topPainters: TilePainters = {}): void {
-    this.painters = painters;
-    this.topPainters = topPainters;
+  useTheme(theme: TileTheme): void {
+    this.theme = theme;
   }
 
   private markWindow(r: number, c: number): void {
@@ -216,9 +111,9 @@ export class StaticTileLayer {
     const tile = this.map.get(r, c);
     if (tile === undefined) return;
     const site: TileSite = { seed: r * 97 + c * 31, row: r, col: c, at: (dr, dc) => this.seenFrom(tile, r + dr, c + dc) };
-    const painter = this.painters[tile];
+    const painter = this.theme.tiles[tile];
     if (painter && this.g) paintTile(this.g, x, y, ts, painter, site);
-    const top = this.topPainters[tile];
+    const top = this.theme.tops[tile];
     if (top && this.topG) paintTile(this.topG, x, y, ts, top, site);
   }
 
@@ -276,7 +171,7 @@ export class AnimatedTileOverlay {
   private layout: TileLayout;
   private palette: AnimatedPalette;
 
-  constructor(map: TileMap, layout: TileLayout, palette: AnimatedPalette = FOREST_PALETTE) {
+  constructor(map: TileMap, layout: TileLayout, palette: AnimatedPalette = FOREST_THEME.live) {
     this.map = map;
     this.layout = layout;
     this.palette = palette;

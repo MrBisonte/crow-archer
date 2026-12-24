@@ -28,7 +28,7 @@ import {
 } from '../net/entity-state';
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
-import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
+import { StaticTileLayer, TILE_THEMES } from '../render/tiles';
 import { bodyPoseOf, drawCharacter, headroom, weaponHeight, type CharacterVisual } from '../render/characters';
 import { drawnHeading, liftAt } from '../render/shot-lift';
 import { ALIVE, NO_ATTACK, down, release, type Attack, type Motion, type Pose } from '../render/pose';
@@ -265,7 +265,6 @@ export class MatchView {
       this.#terrain.map,
       { tileSize: TILE_SIZE, hudHeight: HUD_HEIGHT },
       TILE_THEMES[options.mapKind],
-      TILE_TOP_THEMES[options.mapKind],
     );
     this.#tiles.repaintAll();
     const mine = options.starts.find((s) => s.id === options.you);

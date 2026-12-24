@@ -11,15 +11,15 @@
  */
 
 import { TILE } from '../sim/tilemap';
+import { FOREST_THEME } from './forest-tiles';
 import { memoBy } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  furrows, groundedArt, inReach, isRampart, mapNoise, raggedPatch, rampartGear, rampartSides, scatterMarks, SHADOW, sketch, sootOver,
+  furrows, groundedArt, inReach, isRampart, mapNoise, raggedPatch, rampartGear, rampartSides, scatterMarks, SHADOW, sketch,
   stainedGround, stalks, stalksFront, stamp, stampQuarter, towerLook, wander, type CellField, type MarkPainter, type RampartSides,
 } from './bastion-parts';
 import {
-  hash01, latticeSeed, line, paintPool, pick, TILE_GRID, trunk, type AnimatedPalette, type PoolTones, type TilePainter,
-  type TilePainters, type TileSite, type TileTheme, type Tones,
+  hash01, latticeSeed, pick, TILE_GRID, type TilePainter, type TilePainters, type TileSite, type TileTheme,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -45,7 +45,6 @@ const SHINGLE = { hi: '#6d7a85', light: '#566370', mid: '#455059', dark: '#333c4
 const CLOTH = { hi: '#d0a03c', mid: '#a67a28', dark: '#6f4f1b' } as const;
 const IRON = { light: '#8c9094', mid: '#5f6367', dark: '#33363a' } as const;
 const SEDGE = { back: '#4b4636', body: '#6b6449', lit: '#8a8261', head: '#a9a489' } as const;
-const SOOT = { soot: '#24201c', deep: '#191613', ash: '#5b5a57' } as const;
 
 /** The letters the sketches below are written in. */
 const INK: Readonly<Record<string, string>> = {
@@ -378,49 +377,6 @@ export const COVER: readonly PixelGrid[] = [
   ],
 ].map((rows) => sketch(rows, INK));
 
-/** What is left of a stake that burned. */
-const STUB = sketch(['.c..', 'cj..', 'cjc.', 'cjj.'], { c: '#4a4038', j: '#120f0c' });
-
-/** Burnt ground: the snow is gone from it, and some of it holds a charred stub. */
-function ash(grid: PixelGrid, site: TileSite): void {
-  stainedGround(grid, site, MUD);
-  sootOver(grid, site, SOOT);
-  if (pick(site.seed, 168, 2) === 0) stamp(grid, STUB, 6, 6, MUD.shadow);
-}
-
-/** New growth on burnt ground: a spruce shoot, a third of a tree's height. */
-const SHOOT = sketch(['..G..', '.gGg.', '..Gg.', '.GGgg', '..b..', '.%%%.'], { G: '#5d7a56', g: '#3e5740', b: LOG.mid });
-
-function sapling(grid: PixelGrid, site: TileSite): void {
-  stainedGround(grid, site, MUD);
-  sootOver(grid, site, SOOT);
-  stamp(grid, SHOOT, 5 + pick(site.seed, 170, 2), 7, '#120f0c');
-}
-
-/** A pool under rotten ice. The generator places none. */
-const POOL: PoolTones = { body: '#2c3f4a', mud: '#332b21', wet: '#8b9ba6', stone: MUD.stone, growth: SEDGE.body };
-
-const BARK: Tones = { dark: LOG.deep, mid: LOG.dark, light: LOG.mid, hi: LOG.light };
-
-/** Limbs of the big bare tree as [x0, y0, x1, y1]. */
-const LIMBS: readonly (readonly [number, number, number, number])[] = [
-  [15, 17, 6, 9], [6, 9, 2, 8], [8, 11, 7, 3], [15, 14, 13, 3], [13, 7, 17, 1], [17, 16, 25, 8], [25, 8, 30, 8], [22, 11, 24, 3], [17, 12, 20, 5],
-];
-
-/** A great bare oak with snow along its limbs, two tiles a side. The generator places none. */
-const bigTree = memoBy(() => 'tree', () => {
-  const g = makePixelGrid(N * 2, N * 2);
-  pixelEllipse(g, 17, 28.5, 11, 2.8, SHADOW);
-  for (const [x0, y0, x1, y1] of LIMBS) {
-    line(g, x0, y0 + 1, x1, y1 + 1, LOG.deep);
-    line(g, x0, y0, x1, y1, LOG.mid);
-    line(g, (x0 + x1) / 2, (y0 + y1) / 2 - 1, x1, y1 - 1, SNOW.mid);
-  }
-  trunk(g, 13, 13, 6, 16, BARK);
-  pixelRect(g, 14, 14, 1, 13, BARK.hi);
-  return g;
-});
-
 // ---------------------------------------------------------------------------
 // The tower
 // ---------------------------------------------------------------------------
@@ -525,6 +481,7 @@ export const TOWER = memoBy(String, (look: number) => {
 const { standing, walked } = groundedArt({ bed, open: openGround, plain: MUD.base });
 
 const TILES: TilePainters = {
+  ...FOREST_THEME.tiles,
   [TILE.EMPTY]: walked,
   [TILE.MEADOW]: walked,
   [TILE.PATH]: walked,
@@ -536,22 +493,12 @@ const TILES: TilePainters = {
   },
   [TILE.TREE]: standing((grid, { seed }) => stamp(grid, COVER[pick(seed, 14, COVER.length)]!, 0, 0, MUD.shadow)),
   [TILE.HUT]: standing((grid, site) => stampQuarter(grid, TOWER(towerLook(site, TOWER_LOOKS)), site.at, TILE.HUT, MUD.shadow)),
-  [TILE.OAK]: standing((grid, site) => stampQuarter(grid, bigTree(), site.at, TILE.OAK, MUD.shadow)),
-  [TILE.ASH]: ash,
-  [TILE.SAPLING]: sapling,
-  [TILE.WATER]: (grid, site) => paintPool(grid, site.seed, site.at, POOL, (g) => pixelRect(g, 0, 0, N, N, MUD.base)),
 };
 
-/** The flicker over cover is cold light on snow. */
-const LIVE: AnimatedPalette = {
-  waterBase: [POOL.body, '#33485a'],
-  waterRipple: ['#4d6473', '#22323b'],
-  treeFlicker: (a) => `rgba(200,215,225,${a.toFixed(2)})`,
-};
-
-/** The timber fort in the thaw. */
+/** The timber fort in the thaw. It holds no water, no great tree and nothing burnt, so those kinds are the forest's. */
 export const BASTION_THEME: TileTheme = {
   tiles: TILES,
   tops: { [TILE.TALL_GRASS]: (grid, { seed }) => stalksFront(grid, seed, SEDGE) },
-  live: LIVE,
+  // The flicker over cover is cold light on snow.
+  live: { ...FOREST_THEME.live, treeFlicker: (a) => `rgba(200,215,225,${a.toFixed(2)})` },
 };

@@ -5,14 +5,7 @@ import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId, TileMap } from '../sim/tilemap';
 import { makePixelGrid, pixelRect } from './pixel-grid';
 import { FRONT_ROWS, TILE_GRID, paintTile, waterSpans, type TileAt, type TilePainter } from './tile-kit';
-import {
-  ANIMATED_THEMES,
-  AnimatedTileOverlay,
-  StaticTileLayer,
-  TILE_PAINTERS,
-  TILE_THEMES,
-  TILE_TOP_THEMES,
-} from './tiles';
+import { AnimatedTileOverlay, StaticTileLayer, TILE_THEMES } from './tiles';
 
 /** Every map there is, read off the rules table rather than typed out again. */
 const EVERY_MAP = Object.keys(MAP_RULES) as MapKind[];
@@ -61,16 +54,12 @@ const paintAt = (rec: Recorder, painter: TilePainter, seed: number, at: TileAt =
   paintTile(rec.ctx, x, x, ts, painter, { seed, row: 0, col: 0, at });
 
 describe('TILE_THEMES', () => {
-  it("has 'forest' as exactly today's TILE_PAINTERS, so every unthemed caller is unaffected", () => {
-    expect(TILE_THEMES.forest).toBe(TILE_PAINTERS);
-  });
-
   // Every tile, every theme, not just the two hand-listed ones: a map whose
   // table is missing a row draws nothing at all where that tile stands, and
   // StaticTileLayer's `if (!painter) return` makes that a silent hole rather
   // than a crash.
   it.each(EVERY_MAP)('gives %s a painter for exactly the tile kinds there are', (kind) => {
-    expect(new Set(Object.keys(TILE_THEMES[kind]).map(Number))).toEqual(new Set(EVERY_TILE));
+    expect(new Set(Object.keys(TILE_THEMES[kind].tiles).map(Number))).toEqual(new Set(EVERY_TILE));
   });
 
   // The stage has to be legible or it is just a slower tree. Every theme draws
@@ -78,7 +67,7 @@ describe('TILE_THEMES', () => {
   it.each(EVERY_MAP)('draws %s\'s sapling as neither its ash nor its tree', (kind) => {
     const paint = (tile: number): string[] => {
       const rec = fakeContext();
-      paintAt(rec, TILE_THEMES[kind][tile as TileId]!, 5);
+      paintAt(rec, TILE_THEMES[kind].tiles[tile as TileId]!, 5);
       return stylesOf(rec);
     };
     expect(paint(TILE.SAPLING)).not.toEqual(paint(TILE.ASH));
@@ -86,7 +75,7 @@ describe('TILE_THEMES', () => {
   });
 
   it.each(EVERY_MAP)('gives %s an animated palette to go with those painters', (kind) => {
-    const palette = ANIMATED_THEMES[kind];
+    const palette = TILE_THEMES[kind].live;
     expect(palette.waterBase).toHaveLength(2);
     expect(palette.waterRipple).toHaveLength(2);
     expect(palette.treeFlicker(0.5)).toBeTypeOf('string');
@@ -108,7 +97,7 @@ describe('StaticTileLayer', () => {
 
   afterAll(() => { Reflect.deleteProperty(globalThis, 'document'); });
 
-  it('defaults to TILE_PAINTERS when no theme is given', () => {
+  it('takes the forest when no theme is given', () => {
     const map = new TileMap(2, 2);
     expect(() => new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 })).not.toThrow();
   });
@@ -118,18 +107,12 @@ describe('StaticTileLayer', () => {
     expect(() => new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, TILE_THEMES.castle)).not.toThrow();
   });
 
-  it('switches theme and repaints without throwing, for a layer built once at startup', () => {
-    const map = new TileMap(2, 2);
-    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 });
-    expect(() => layer.setPainters(TILE_THEMES.castle)).not.toThrow();
-  });
-
   it('swaps theme without painting anything, for a caller about to repaint anyway', () => {
     const map = new TileMap(2, 2);
     const rec = fakeContext();
     const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 });
     Reflect.set(layer, 'g', rec.ctx);
-    layer.usePainters(TILE_THEMES.castle);
+    layer.useTheme(TILE_THEMES.castle);
     expect(rec.log).toHaveLength(0);
     // and the swap still took, so the next repaint uses the new art
     layer.repaintAll();
@@ -161,7 +144,7 @@ describe('StaticTileLayer', () => {
       for (const [dr, dc] of [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as const)
         seen[`${dr},${dc}`] = at(dr, dc);
     };
-    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { [TILE.FLOWERS]: spy });
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { ...TILE_THEMES.forest, tiles: { [TILE.FLOWERS]: spy } });
     layer.repaintAll();
     expect(seen).toEqual({
       '-1,-1': TILE.ROCK, '-1,0': TILE.WATER, '-1,1': TILE.TREE,
@@ -170,7 +153,7 @@ describe('StaticTileLayer', () => {
     });
     const corner: Record<string, TileId | undefined> = {};
     const edgeSpy: TilePainter = (_grid, { at }) => { corner.up = at(-1, 0); corner.left = at(0, -1); };
-    new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { [TILE.ROCK]: edgeSpy }).repaintAll();
+    new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { ...TILE_THEMES.forest, tiles: { [TILE.ROCK]: edgeSpy } }).repaintAll();
     expect(corner).toEqual({ up: undefined, left: undefined });
   });
 
@@ -179,7 +162,7 @@ describe('StaticTileLayer', () => {
     const ground = fakeContext();
     const tops = fakeContext();
     const marker: TilePainter = (grid) => { pixelRect(grid, 1, 2, 3, 4, '#112233'); };
-    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, {}, { [TILE.TALL_GRASS]: marker });
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, { ...TILE_THEMES.forest, tiles: {}, tops: { [TILE.TALL_GRASS]: marker } });
     Reflect.set(layer, 'g', ground.ctx);
     Reflect.set(layer, 'topG', tops.ctx);
     map.set(1, 1, TILE.TALL_GRASS);
@@ -290,7 +273,7 @@ describe('AnimatedTileOverlay', () => {
     const map = new TileMap(2, 2);
     map.set(0, 0, TILE.WATER);
     const overlay = new AnimatedTileOverlay(map, { tileSize: 32, hudHeight: 0 });
-    overlay.setPalette(ANIMATED_THEMES.castle);
+    overlay.setPalette(TILE_THEMES.castle.live);
     const rec = fakeContext();
     expect(() => overlay.draw(rec.ctx, 0, true)).not.toThrow();
   });
@@ -301,7 +284,7 @@ describe('AnimatedTileOverlay', () => {
   it.each(EVERY_MAP)("paints %s's water and tree flicker in that theme's own colours", (kind) => {
     const map = new TileMap(2, 2);
     const overlay = new AnimatedTileOverlay(map, { tileSize: 32, hudHeight: 0 });
-    overlay.setPalette(ANIMATED_THEMES[kind]);
+    overlay.setPalette(TILE_THEMES[kind].live);
     // After the overlay exists, so onChange rebuilds its coordinate lists. Set
     // first and they stay empty, and every assertion below passes for the
     // wrong reason: the water styles are assigned outside the loop that reads
@@ -311,12 +294,12 @@ describe('AnimatedTileOverlay', () => {
     const rec = fakeContext();
     overlay.draw(rec.ctx, 0, true);
     const styles = stylesOf(rec);
-    expect(styles).toContain(ANIMATED_THEMES[kind].waterBase[0]);
-    expect(styles).toContain(ANIMATED_THEMES[kind].waterRipple[0]);
+    expect(styles).toContain(TILE_THEMES[kind].live.waterBase[0]);
+    expect(styles).toContain(TILE_THEMES[kind].live.waterRipple[0]);
     // The flicker's alpha is driven by the frame phase, so match the colour it
     // is an alpha of rather than pinning a number this test would have to
     // recompute the animation to know.
-    const flicker = ANIMATED_THEMES[kind].treeFlicker(0);
+    const flicker = TILE_THEMES[kind].live.treeFlicker(0);
     const rgb = flicker.slice(0, flicker.lastIndexOf(',') + 1);
     expect(styles.some((s) => s.startsWith(rgb)), `nothing drew in ${rgb}…)`).toBe(true);
   });
@@ -443,10 +426,10 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
   // its bank anywhere but around them leaves a square of flat colour, or hides
   // the bank under the water.
   it('paints open water exactly where the live pass covers it', () => {
-    const body = ANIMATED_THEMES[kind].waterBase[0];
+    const body = TILE_THEMES[kind].live.waterBase[0];
     for (const at of NEIGHBOURHOODS) {
       const grid = makePixelGrid(TILE_GRID, TILE_GRID), spans = waterSpans(at);
-      TILE_THEMES[kind][TILE.WATER]!(grid, { seed: 12, row: 4, col: 6, at });
+      TILE_THEMES[kind].tiles[TILE.WATER]!(grid, { seed: 12, row: 4, col: 6, at });
       grid.forEach((row, y) => row.forEach((c, x) =>
         expect(c === body, `cell ${x},${y}`).toBe(x >= spans[y]![0] && x < spans[y]![1])));
     }
@@ -458,7 +441,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
     for (const seed of SEEDS.map((s) => s * 131 + 7))
       for (const at of NEIGHBOURHOODS) {
         const rec = fakeContext();
-        paintAt(rec, TILE_THEMES[kind][tile]!, seed, at);
+        paintAt(rec, TILE_THEMES[kind].tiles[tile]!, seed, at);
         expect(rectsOf(rec).length, `seed ${seed}`).toBeLessThan(80);
       }
   });
@@ -468,7 +451,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
       for (const at of NEIGHBOURHOODS) {
         const draw = (): Recorder => {
           const rec = fakeContext();
-          paintAt(rec, TILE_THEMES[kind][tile]!, seed, at, 48, 16);
+          paintAt(rec, TILE_THEMES[kind].tiles[tile]!, seed, at, 48, 16);
           return rec;
         };
         const rec = draw();
@@ -483,7 +466,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
 
   // A top draws after the bodies, so one that climbs hides whoever stands there.
   it('draws in front of a body only over the lower rows of a tile that is walked on', () => {
-    for (const [tile, top] of Object.entries(TILE_TOP_THEMES[kind])) {
+    for (const [tile, top] of Object.entries(TILE_THEMES[kind].tops)) {
       expect(tilePassable(Number(tile) as TileId), `tile ${tile}`).toBe(true);
       for (const seed of SEEDS) {
         const grid = makePixelGrid(TILE_GRID, TILE_GRID);
@@ -498,7 +481,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
     for (const seed of SEEDS)
       for (const at of NEIGHBOURHOODS) {
         const grid = makePixelGrid(TILE_GRID, TILE_GRID);
-        TILE_THEMES[kind][tile]!(grid, { seed, row: 3, col: 5, at });
+        TILE_THEMES[kind].tiles[tile]!(grid, { seed, row: 3, col: 5, at });
         expect(grid.flat().filter((c) => c === null), `seed ${seed}`).toEqual([]);
       }
   });
@@ -508,13 +491,12 @@ describe('forest tiles', () => {
   it('has a painter for every tile the forest generator emits, and for what a run burns and grows', () => {
     const needed = new Set([...forestEmits(), TILE.ASH, TILE.SAPLING]);
     for (const tile of [TILE.PATH, TILE.MEADOW, TILE.FLOWERS, TILE.TALL_GRASS, TILE.OAK]) expect(needed).toContain(tile);
-    for (const tile of needed) expect(TILE_PAINTERS[tile], `tile ${tile}`).toBeTypeOf('function');
-    expect(new Set(Object.keys(TILE_PAINTERS).map(Number))).toEqual(new Set(EVERY_TILE));
+    for (const tile of needed) expect(TILE_THEMES.forest.tiles[tile], `tile ${tile}`).toBeTypeOf('function');
   });
 
   it('paints open water in the colour the live pass starts from', () => {
     const rec = fakeContext();
-    paintAt(rec, TILE_PAINTERS[TILE.WATER]!, 3);
-    expect(stylesOf(rec)).toEqual([ANIMATED_THEMES.forest.waterBase[0]]);
+    paintAt(rec, TILE_THEMES.forest.tiles[TILE.WATER]!, 3);
+    expect(stylesOf(rec)).toEqual([TILE_THEMES.forest.live.waterBase[0]]);
   });
 });

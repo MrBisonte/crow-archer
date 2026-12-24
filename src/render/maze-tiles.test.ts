@@ -143,16 +143,6 @@ describe('the maze theme', () => {
     expect(rowLuma(above, 0)).toBeLessThan(rowLuma(lit, 0) * 0.7);
     expect(luma(left[9]![0]!)).toBeLessThan(luma(lit[9]![0]!) * 0.9);
   });
-
-  it.each([TILE.HUT, TILE.OAK])('builds the 2x2 object %i from four quarters no seed can change', (tile) => {
-    const quarter = (dr: number, dc: number, seed: number): PixelGrid => {
-      const at: TileAt = (r, c) => (r + dr >= 0 && r + dr < 2 && c + dc >= 0 && c + dc < 2 ? tile : TILE.EMPTY);
-      return painted(MAZE_THEME.tiles[tile]!, { seed, row: 4 + dr, col: 4 + dc, at });
-    };
-    const four = [[0, 0], [0, 1], [1, 0], [1, 1]] as const;
-    expect(new Set(four.map(([r, c]) => JSON.stringify(quarter(r, c, 1)))).size).toBe(4);
-    for (const [r, c] of four) expect(quarter(r, c, 1)).toEqual(quarter(r, c, 999));
-  });
 });
 
 describe('what the fronts of the walls carry', () => {

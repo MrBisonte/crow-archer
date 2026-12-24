@@ -12,10 +12,10 @@
  */
 
 import { isGrass, TILE, type TileId } from '../sim/tilemap';
-import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
+import { pixelEllipse, pixelRect, pixelTriangleUp, setPixel, type PixelGrid } from './pixel-grid';
 import {
   breakBorder, canopy, hash01, line, paintBigQuarter, paintPool, pick, shadedBlob, trunk, tuft, wholeBig, FRONT_ROWS, TILE_GRID,
-  type Border, type PoolTones, type TileAt, type Tones,
+  type Border, type PoolTones, type TileAt, type TilePainters, type TileTheme, type Tones,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -472,3 +472,68 @@ export function paintForestRock(grid: PixelGrid, seed: number): void {
     setPixel(grid, 3, 12, MOSS.lit);
   }
 }
+
+// ---------------------------------------------------------------------------
+// The theme
+// ---------------------------------------------------------------------------
+
+/** Adding a tile type means adding a painter here, not editing a loop. */
+const TILES: TilePainters = {
+  [TILE.EMPTY]: (grid, { seed }) => paintForestGround(grid, seed),
+  [TILE.ROCK]: (grid, { seed }) => paintForestRock(grid, seed),
+  // The body is the flat colour the live overlay (AnimatedTileOverlay) starts
+  // from; it covers the cells of waterSpans and no others, so the bank painted
+  // here shows around it. Multiplayer has no overlay, so there
+  // this is the whole pond.
+  [TILE.WATER]: (grid, { seed, at }) => paintWater(grid, seed, at),
+  [TILE.TREE]: (grid, { seed }) => paintForestTree(grid, seed),
+  [TILE.OAK]: (grid, { at }) => paintOak(grid, at),
+  [TILE.PATH]: (grid, { seed, at }) => paintPath(grid, seed, at),
+  [TILE.MEADOW]: (grid, { seed, at }) => paintMeadow(grid, seed, at),
+  [TILE.FLOWERS]: (grid, { seed, at }) => paintFlowers(grid, seed, at),
+  [TILE.TALL_GRASS]: (grid, { seed, at }) => paintTallGrass(grid, seed, at),
+  [TILE.ASH]: (grid, { seed, at }) => paintAsh(grid, seed, at),
+  [TILE.SAPLING]: (grid, { seed, at }) => paintSapling(grid, seed, at),
+  [TILE.HUT]: (grid, { at }) => {
+    const hutAbove = at(-1, 0) === TILE.HUT, hutLeft = at(0, -1) === TILE.HUT;
+    // Ground beneath, then the outer wall, clay and stone
+    pixelRect(grid, 0, 0, 16, 16, GRASS);
+    pixelRect(grid, 1, 1, 14, 14, '#b89060');
+    // Stone brick rows, 3 mortar lines
+    for (let my = 0; my < 3; my++) pixelRect(grid, 1, 4 + my * 4, 14, 1, '#7a5c38');
+    // Offset vertical mortar per row, for a brick pattern
+    for (let my = 0; my < 4; my++) pixelRect(grid, my % 2 === 0 ? 5 : 9, 1 + my * 4, 1, 4, '#7a5c38');
+    // Roof: top row of the hut cluster only, dark terracotta peak
+    if (!hutAbove) {
+      pixelTriangleUp(grid, 8, 4, 8, 5, '#7a3010');
+      pixelRect(grid, 6, 1, 4, 1, '#c06030'); // ridge highlight
+    }
+    // Door: bottom-left tile of the cluster only, centred
+    if (!hutLeft && hutAbove) {
+      pixelRect(grid, 5, 7, 6, 9, '#3a1f08');   // door frame
+      pixelRect(grid, 6, 8, 4, 8, '#5c3215');   // door fill
+      setPixel(grid, 9, 12, '#c8a030');         // knob
+    }
+    // Small window on the other tiles
+    if (hutAbove && hutLeft) {
+      pixelRect(grid, 4, 5, 8, 6, '#3a1f08');
+      pixelRect(grid, 5, 6, 6, 4, '#7ab8d8');
+      pixelRect(grid, 7, 6, 1, 4, '#3a1f08');   // cross pane
+      pixelRect(grid, 5, 8, 6, 1, '#3a1f08');
+    }
+    pixelRect(grid, 0, 0, 16, 1, '#5a3a18');
+    pixelRect(grid, 0, 0, 1, 16, '#5a3a18');
+  },
+};
+
+/** The forest. A map that never holds a kind borrows its painter from here. */
+export const FOREST_THEME: TileTheme = {
+  tiles: TILES,
+  // The front blades of tall grass, over a walker's feet.
+  tops: { [TILE.TALL_GRASS]: (grid, { seed }) => paintTallGrassFront(grid, seed) },
+  live: {
+    waterBase: [WATER_BODY, '#2356a0'],
+    waterRipple: ['#2d62b0', '#1a3e7a'],
+    treeFlicker: (a) => `rgba(80,200,80,${a.toFixed(2)})`,
+  },
+};

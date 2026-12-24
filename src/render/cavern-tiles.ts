@@ -7,6 +7,7 @@
  */
 
 import { isGrass, TILE } from '../sim/tilemap';
+import { FOREST_THEME } from './forest-tiles';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
   blockSeed, distanceTo, hash01, pick, remembered, roundBanks, smoothNoise, standsAlone, wholeBig, type TilePainter, type TilePainters,
@@ -694,48 +695,25 @@ const paintGiant: TilePainter = (grid, site) => {
   layQuarter(grid, GIANTS[pick(blockSeed(site, TILE.OAK), 230, GIANTS.length)]!(), site.at, TILE.OAK);
 };
 
-/** A beehive hut of dry stone, moss on its crown and a low dark doorway. */
-const HUT_WHOLE = wholeBig((g) => {
-  pixelEllipse(g, 17, 28, 15, 3.4, CAST_SHADE);
-  for (let r = 0; r < 24; r++) {
-    const w = domeHalf(r, 24, 14);
-    for (let x = -w; x < w; x++) {
-      const stone = plateAt(x + 40, r, 6, 4, 240);
-      const side = x === -w || r === 0 ? 5 : x > w - 2 ? 0 : x > w * 0.45 ? 2 : x < -w * 0.3 ? 4 : 3;
-      setPixel(g, 16 + x, 5 + r, stone.joint < 0.9 ? FRONT[1] : FRONT[side]!);
-      if (r < 8 && smoothNoise(x + 60, r, 5, 241) > 0.5) setPixel(g, 16 + x, 5 + r, x < 0 ? MOSS.tip : MOSS.lit);
-    }
-  }
-  pixelEllipse(g, 14, 22, 4.5, 6, FRONT[5]);
-  pixelEllipse(g, 14, 22.5, 3.5, 5.5, FRONT[0]);
-  pixelRect(g, 9, 28, 10, 2, FRONT[1]);
-});
-
-const paintHut: TilePainter = (grid, site) => {
-  layFloor(grid, site);
-  layQuarter(grid, HUT_WHOLE(), site.at, TILE.HUT);
-};
-
 // ---------------------------------------------------------------------------
 // The theme
 // ---------------------------------------------------------------------------
 
-const TILES: TilePainters = thrifty({
+const TILES: TilePainters = { ...FOREST_THEME.tiles, ...thrifty({
   [TILE.EMPTY]: paintFloor,
   [TILE.ROCK]: paintRock,
   [TILE.WATER]: paintPool,
   [TILE.TREE]: paintFungus,
   [TILE.ASH]: paintAsh,
-  [TILE.HUT]: paintHut,
   [TILE.SAPLING]: paintBuds,
   [TILE.PATH]: paintRill,
   [TILE.MEADOW]: paintMoss,
   [TILE.FLOWERS]: paintScatter,
   [TILE.TALL_GRASS]: paintReeds,
   [TILE.OAK]: paintGiant,
-}, groundTones(Object.values(FLOOR), Object.values(MOSS), Object.values(DUST)));
+}, groundTones(Object.values(FLOOR), Object.values(MOSS), Object.values(DUST))) };
 
-/** The living cave. */
+/** The living cave. It holds no hut, so that kind is the forest's. */
 export const CAVERN_THEME: TileTheme = {
   tiles: TILES,
   tops: { [TILE.TALL_GRASS]: paintReedFront },

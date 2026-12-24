@@ -226,7 +226,7 @@ export function sketch(rows: readonly string[], ink: Readonly<Record<string, str
 }
 
 // ---------------------------------------------------------------------------
-// Tall grass and soot
+// Tall grass
 // ---------------------------------------------------------------------------
 
 /** The tones of a clump of stalks. */
@@ -261,24 +261,6 @@ export function stalksFront(grid: PixelGrid, seed: number, t: StalkTones): void 
     pixelRect(grid, x + 1, N - h + 2, 1, h - 2, t.back);
     setPixel(grid, x + 1, N - h, t.head);
   }
-}
-
-/** The tones of soot on burnt ground, and of the ash flecks over it. */
-export interface SootTones {
-  readonly soot: string;
-  readonly deep: string;
-  readonly ash: string;
-}
-
-/** Soot over ground already painted, thin toward the tile's edges so the ground shows between burnt tiles. */
-export function sootOver(grid: PixelGrid, site: TileSite, t: SootTones): void {
-  const soot = mapNoise(site, 5, 12);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const edge = Math.min(x, y, N - 1 - x, N - 1 - y);
-      if (soot(x, y) + edge * 0.12 > 0.42) setPixel(grid, x, y, soot(x, y) > 0.6 ? t.deep : t.soot);
-    }
-  for (let i = 0; i < 3; i++) pixelRect(grid, 2 + pick(site.seed, 160 + i, 11), 3 + pick(site.seed, 164 + i, 10), 2, 1, t.ash);
 }
 
 // ---------------------------------------------------------------------------

@@ -10,20 +10,20 @@
  *
  * `MazeTerrain` places walls, floor and the ground kinds, and the maze is
  * indestructible, so TREE, HUT, OAK, WATER, ASH and SAPLING never appear in a
- * run. They are drawn all the same, because the table is total.
+ * run. The table is total all the same, and takes the forest's for those.
  */
 
 import { TILE } from '../sim/tilemap';
 import {
-  armsOf, capField, capRim, contact, coursed, eachCap, fadeRim, flagstones, footShade, lineReach, patchDepth, runOf, standsOut, thrifty,
+  armsOf, capField, capRim, contact, coursed, eachCap, fadeRim, flagstones, lineReach, patchDepth, runOf, standsOut, thrifty,
   wallReach, type Coursed, type Courses, type Flags, type Rim,
 } from './maze-parts';
+import { FOREST_THEME } from './forest-tiles';
 import { stamp, type Palette } from './paint-kit';
-import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
+import { pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  CAP_ROWS, dim, FRONT_ROWS, hash01, latticeSeed, line, paintBigQuarter, paintPool, pick, remembered, shade, shadedBlob, showsFront,
-  smoothNoise, TILE_GRID, wholeBig, type AnimatedPalette, type Field, type PoolTones, type TilePainter, type TilePainters,
-  type TileSite, type TileTheme, type Tones,
+  CAP_ROWS, FRONT_ROWS, hash01, latticeSeed, pick, remembered, shade, showsFront, smoothNoise, TILE_GRID, type Field, type TilePainter,
+  type TilePainters, type TileSite, type TileTheme, type Tones,
 } from './tile-kit';
 
 const N = TILE_GRID;
@@ -437,94 +437,16 @@ const paintWall: TilePainter = (grid, site) => {
 };
 
 // ---------------------------------------------------------------------------
-// Kinds the generator leaves out of the maze
-// ---------------------------------------------------------------------------
-
-/** An iron fire basket on a brick foot; the live pass flickers over its coals. */
-const paintBasket: TilePainter = (grid, site) => {
-  // Bare ground, not flagstones: the two together are over the fill budget.
-  pixelRect(grid, 0, 0, N, N, FLOOR.stones[0]);
-  for (let i = 0; i < 4; i++) pixelRect(grid, pick(site.seed, 170 + i, 12), 1 + i * 4, 4, 1, FLOOR.joint);
-  footShade(grid, 8, 14, 6, 2);
-  stamp(grid, [
-    '..I.I..I.i..', '..IoOYOOoi..', '.HIYOOYOIii.', '.HoIOoIOiIi.', '..IIIIIIii..', '...i.HI.i...',
-    '...hBBBBB...', '...BbbBbb...', '..hBBBBBBb..', '..Bbbhbbbd..',
-  ], 2, 3, { ...WALL_BITS, o: '#8a3a14', O: '#c8641e', Y: '#eaa63c' });
-};
-
-const POOL: PoolTones = {
-  body: '#18201a', mud: BRICK.light, wet: BRICK.joint, stone: BRICK.hi, growth: MOSS.lit,
-};
-
-/** The stump of a tree whose roots broke the vault, seen from above its spread. */
-const wholeStump = wholeBig((g) => {
-  pixelRect(g, 0, 0, N * 2, N * 2, FLOOR.stones[0]);
-  for (let i = 0; i < 9; i++) pixelRect(g, pick(i, 1, 28), pick(i, 2, 31), 4, 1, FLOOR.joint);
-  pixelEllipse(g, 17, 25, 14, 5, FLOOR.joint);
-  for (const [x, y] of [[2, 20], [5, 29], [13, 30], [22, 30], [30, 25], [29, 17]] as const)
-    for (let w = 0; w < 3; w++) line(g, 15 + w, 18 + w, x, y + w - 1, [ROOT.lit, ROOT.body, ROOT.dark][w]!);
-  shadedBlob(g, 16, 16, 10, 9, { dark: ROOT.dark, mid: ROOT.body, light: '#70553a', hi: ROOT.lit });
-  pixelEllipse(g, 15, 11, 7, 4, '#9a7a54');
-  pixelEllipse(g, 15, 11, 5, 2.8, '#7c5f41');
-  pixelEllipse(g, 15, 11, 2.5, 1.4, '#5a432d');
-  pixelRect(g, 20, 14, 4, 2, MOSS.lit);
-  pixelRect(g, 8, 19, 5, 2, MOSS.body);
-});
-
-/** A brick kiln, long cold: a domed vault with one mouth. */
-const wholeKiln = wholeBig((g) => {
-  pixelRect(g, 0, 0, N * 2, N * 2, FLOOR.stones[0]);
-  pixelRect(g, 1, 28, 31, 3, FLOOR.joint);
-  for (let y = 2; y < 30; y++) {
-    const half = y < 14 ? Math.round(14 * Math.sqrt(1 - ((14 - y) / 13) ** 2)) : 14;
-    for (let x = 16 - half; x < 16 + half; x++) {
-      const b = coursed(FRONT_BOND, x, y);
-      const tones = y < 11 ? TOP : BRICK;
-      const c = b.joint ? tones.joint : b.v === 1 ? tones.light : tones.mid;
-      setPixel(g, x, y, x > 25 ? shade(c, 0.7) : x === 16 - half ? tones.hi : c);
-    }
-  }
-  pixelEllipse(g, 16, 23, 6, 7, BRICK.hi);
-  pixelEllipse(g, 16.5, 23.5, 5, 6, '#0f0a08');
-  pixelRect(g, 11, 29, 11, 1, '#0f0a08');
-  for (const x of [13, 16, 19]) pixelRect(g, x, 26, 2, 3, '#3a2c20');
-});
-
-/** Paving under a layer of soot. Nothing burns in the maze; the table is total. */
-const paintSoot: TilePainter = (grid, site) => {
-  paintStones(grid, site);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) dim(grid, x, y, 0.62);
-  for (let i = 0; i < 4; i++) pixelRect(grid, pick(site.seed, 180 + i, 13), pick(site.seed, 184 + i, 15), 3, 1, '#2a2623');
-};
-
-const paintShoot: TilePainter = (grid, site) => {
-  paintSoot(grid, site);
-  weed(grid, 8, 13, 6, site.seed);
-  weed(grid, 5, 14, 3, site.seed + 1);
-};
-
-// ---------------------------------------------------------------------------
 
 const TILES: TilePainters = {
+  ...FOREST_THEME.tiles,
   [TILE.EMPTY]: thrifty(paintFloor),
   [TILE.ROCK]: thrifty(paintWall),
-  [TILE.WATER]: thrifty((grid, site) => paintPool(grid, site.seed, site.at, POOL, (g) => paintFloor(g, site))),
-  [TILE.TREE]: thrifty(paintBasket),
-  [TILE.ASH]: thrifty(paintSoot),
-  [TILE.HUT]: thrifty((grid, { at }) => paintBigQuarter(grid, wholeKiln(), at, TILE.HUT)),
-  [TILE.SAPLING]: thrifty(paintShoot),
   [TILE.PATH]: thrifty(paintGutter),
   [TILE.MEADOW]: thrifty(paintMeadow),
   [TILE.FLOWERS]: thrifty(paintScraps),
   [TILE.TALL_GRASS]: thrifty(paintWeeds),
-  [TILE.OAK]: thrifty((grid, { at }) => paintBigQuarter(grid, wholeStump(), at)),
-};
-
-const LIVE: AnimatedPalette = {
-  waterBase: [POOL.body, '#1f2820'],
-  waterRipple: ['#333f2c', '#121812'],
-  treeFlicker: (a) => `rgba(240,150,50,${a.toFixed(2)})`,
 };
 
 /** The brick warren, complete. */
-export const MAZE_THEME: TileTheme = { tiles: TILES, tops: { [TILE.TALL_GRASS]: paintWeedsFront }, live: LIVE };
+export const MAZE_THEME: TileTheme = { tiles: TILES, tops: { [TILE.TALL_GRASS]: paintWeedsFront }, live: FOREST_THEME.live };

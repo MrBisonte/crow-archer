@@ -54,8 +54,7 @@ const YARD: readonly (readonly TileId[])[] = [
   [R, M, H, H, R, R, TILE.TALL_GRASS, G],
   [R, M, G, TILE.FLOWERS, R, R, G, R],
   [R, TILE.TREE, G, M, G, G, R, G],
-  [R, G, TILE.WATER, G, TILE.OAK, TILE.OAK, G, G],
-  [R, TILE.ASH, TILE.SAPLING, G, TILE.OAK, TILE.OAK, R, R],
+  [R, G, G, G, G, G, R, R],
 ];
 
 describe('the bastion theme', () => {

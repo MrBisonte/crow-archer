@@ -241,17 +241,6 @@ export function lineReach(arms: Arms, x: number, y: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Shade under standing things
-// ---------------------------------------------------------------------------
-
-/** A flat oval shadow on whatever floor is already painted. */
-export function footShade(grid: PixelGrid, cx: number, cy: number, rx: number, ry: number): void {
-  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
-    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++)
-      if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1) dim(grid, x, y, 0.5);
-}
-
-// ---------------------------------------------------------------------------
 // Spacing and the map's edge
 // ---------------------------------------------------------------------------
 

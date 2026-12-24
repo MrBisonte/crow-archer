@@ -33,7 +33,7 @@ const ratio = (a: string, b: string): number => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-/** The forest's open floor, from TILE_PAINTERS. */
+/** The forest's open floor, from FOREST_THEME. */
 const FOREST_FLOOR = '#1a2a1a';
 
 describe('a crow reads against the forest floor', () => {

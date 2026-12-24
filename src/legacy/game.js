@@ -62,7 +62,7 @@ import {
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
-import { StaticTileLayer, AnimatedTileOverlay, ANIMATED_THEMES, TILE_THEMES, TILE_TOP_THEMES, makeVignette } from '../render/tiles';
+import { StaticTileLayer, AnimatedTileOverlay, TILE_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
@@ -17871,7 +17871,7 @@ export function boot() {
   rawCtx = canvas.getContext('2d');
   ctx = rawCtx;
 
-  tileLayer      = new StaticTileLayer(tileMap, tileLayout, TILE_THEMES.forest, TILE_TOP_THEMES.forest);
+  tileLayer      = new StaticTileLayer(tileMap, tileLayout, TILE_THEMES.forest);
   tileOverlay    = new AnimatedTileOverlay(tileMap, tileLayout);
   vignetteCanvas = makeVignette(CONFIG.canvasW, CONFIG.canvasH, CONFIG.hudHeight);
 
@@ -17914,8 +17914,8 @@ export function boot() {
   events.on(e => {
     switch (e.type) {
       case 'MAP_GENERATED':
-        tileLayer.usePainters(TILE_THEMES[e.kind], TILE_TOP_THEMES[e.kind]);
-        tileOverlay.setPalette(ANIMATED_THEMES[e.kind]);
+        tileLayer.useTheme(TILE_THEMES[e.kind]);
+        tileOverlay.setPalette(TILE_THEMES[e.kind].live);
         break;
     }
   });

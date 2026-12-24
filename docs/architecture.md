@@ -120,7 +120,7 @@ character.
 | Class | Kind type | Values today | Tables keyed on it | Cross-cuts |
 |---|---|---|---|---|
 | Character | `CharacterKind` | `archer \| wizard \| knight \| ranger \| sapper` | `PRIMARY`, `SILHOUETTES`, `PAINTERS`, `CHARACTER_STATS`, `CHARACTER_KEYS` | sim, render, net, ui |
-| Map | `MapKind` | `forest \| castle \| maze \| cavern \| bastion` | `MAP_GEN`, `MAP_RULES`, `TILE_THEMES`, `ANIMATED_THEMES`, `MAP_KEYS` | sim, render, net, ui |
+| Map | `MapKind` | `forest \| castle \| maze \| cavern \| bastion` | `MAP_GEN`, `MAP_RULES`, `TILE_THEMES`, `MAP_KEYS` | sim, render, net, ui |
 | Pickup (multiplayer) | `PickupKind` | `shield \| fire` | `EFFECTS` | sim |
 | Skeleton (single-player) | plain string | `normal \| fire \| ice \| rat` | `SKELETON_PALETTES` | `src/legacy/game.js` only |
 | Boss | plain string, **HP tabled, behavior branched** | `crowking \| dark_archer \| dark_knight \| minotaur \| commander` | `BOSS_HP_KEY` (HP), `BOSS_ON_HIT`, `BOSS_HUNTS_WHILE_EXPLORING` (see [Boss: the deliberate exception](#boss-the-deliberate-exception)) | `src/legacy/game.js` only |
@@ -153,7 +153,7 @@ flowchart LR
         g3["? generator"]:::newKind
     end
 
-    subgraph THEME["TILE_THEMES / ANIMATED_THEMES (one row per tag)"]
+    subgraph THEME["TILE_THEMES (one row per tag)"]
         tf["forest painters"]
         tc["castle painters"]
         tm["maze painters"]
@@ -176,7 +176,7 @@ flowchart LR
     next -.-> t3
 
     gf & gc & gm & gv & gb & g3 --> Terrain["Terrain.fromSeed(seed, mapKind)\nsrc/sim/arena-map.ts"]
-    tf & tc & tm & tv & tb & t3 --> TileLayer["StaticTileLayer(painters)\nsrc/render/tiles.ts"]
+    tf & tc & tm & tv & tb & t3 --> TileLayer["StaticTileLayer(theme)\nsrc/render/tiles.ts"]
     Terrain --> Sim["sim: passability, spawn points"]
     TileLayer --> Render["render: what a tile looks like"]
 ```
@@ -322,8 +322,7 @@ class CavernTerrain  // cellular automata, then joined into one region
 class BastionTerrain // fixed layout, seeded scatter, reserved skeleton
 
 // src/render/tiles.ts
-const TILE_THEMES: Record<MapKind, Partial<Record<TileId, TilePainter>>>
-const ANIMATED_THEMES: Record<MapKind, AnimatedPalette>
+const TILE_THEMES: Record<MapKind, TileTheme>   // tiles, tops, live
 
 // src/ui/lobby-controller.ts
 const MAP_KEYS: Record<MapKind, string>
