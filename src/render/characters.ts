@@ -23,6 +23,8 @@ import { animFrame3, type PixelGrid } from './pixel-grid';
 import { paintArcherBow } from './archer-bow';
 import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
 import { ARCHER_ART } from './heroes/archer';
+import { RANGER_ART } from './heroes/ranger';
+import { paintRangerCrossbow } from './ranger-crossbow';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
@@ -30,7 +32,6 @@ import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
   SPRITE_ORIGIN_ROW,
   WIZARD_SPRITE, buildWizardGrid,
-  RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
 } from './character-grids';
@@ -161,9 +162,9 @@ const SILHOUETTES: Record<CharacterKind, Silhouette> = {
   archer: { shadowY: 9, shadowRX: 10, shadowRY: 2.5, haloY: -12, haloR: 24 },
   wizard: { shadowY: 11, shadowRX: 9, shadowRY: 2.5, haloY: 0, haloR: 16 },
   knight: { shadowY: 14, shadowRX: 13, shadowRY: 4, haloY: -6, haloR: 23 },
-  // Same build as the archer: both are light, ranged fighters, and nothing
-  // asked the ranger to stand taller or cast a wider shadow.
-  ranger: { shadowY: 9, shadowRX: 9, shadowRY: 2.5, haloY: -1, haloR: 16 },
+  // Posed at the archer's height on the same feet, so the halo matches his;
+  // the shadow stays a column narrower under the lighter build.
+  ranger: { shadowY: 9, shadowRX: 9, shadowRY: 2.5, haloY: -12, haloR: 24 },
   // Broader than the archer and shorter than the knight: the sapper is built
   // heavy but is not wearing plate, so the shadow widens and the halo does not.
   sapper: { shadowY: 10, shadowRX: 11, shadowRY: 3, haloY: -1, haloR: 17 },
@@ -205,7 +206,7 @@ interface Pose {
  * keep their three-frame stride until their art is rebuilt on it; a rebuilt
  * hero adds its row here.
  */
-const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART };
+const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
@@ -394,54 +395,19 @@ function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Same cloak-and-tunic build as the archer, in a cooler, unbelted colourway,
- * with a hood in place of the flat hat and a crossbow in place of the bow.
- * Close up they read as the same kind of fighter; at a glance across the
- * arena the silhouette is what has to tell them apart, not the palette.
+ * Posed: the body is one of the ranger's drawn poses (see heroes/ranger.ts),
+ * and the crossbow arm leaves the shoulder that pose puts it at. The wire
+ * carries nothing about a bolt leaving, so a networked crossbow is always
+ * shown loaded.
  */
 function paintRanger(ctx: CanvasRenderingContext2D, p: Pose): void {
-  // Stride is 3 baked frames off walk phase (see buildRangerGrid), and the
-  // body bobs with it the way the archer's does.
-  const frame = animFrame3(p.walk);
-  paintBakedBody(ctx, p, `ranger|${frame}`, RANGER_SPRITE, buildRangerGrid(frame, p.trim), walkBob(p.walk));
-  paintCrossbow(ctx, p);
-}
-
-/**
- * A crossbow held level: a stock along the aim and limbs crosswise to it,
- * rather than the archer's bow curved along the aim. Crosswise limbs are the
- * one shape that reads as "crossbow" instead of "bow" at this size.
- */
-function paintCrossbow(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const gx = Math.cos(p.aim) * 8;
-  const gy = Math.sin(p.aim) * 8;
-  ctx.strokeStyle = shade(p, '#5A3A10');
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, -1);
-  ctx.lineTo(gx, gy);
-  ctx.stroke();
-  const perp = p.aim + Math.PI / 2;
-  const bx = Math.cos(perp) * 6;
-  const by = Math.sin(perp) * 6;
-  ctx.strokeStyle = shade(p, '#3A2008');
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(gx - bx, gy - by);
-  ctx.lineTo(gx + bx, gy + by);
-  ctx.stroke();
-  // String, drawn taut to a point ahead of the stock, in the team colour, the
-  // same idea as the archer's bowstring.
-  ctx.shadowColor = p.trim;
-  ctx.shadowBlur = 3;
-  ctx.strokeStyle = p.trim;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(gx - bx, gy - by);
-  ctx.lineTo(gx + Math.cos(p.aim) * 3, gy + Math.sin(p.aim) * 3);
-  ctx.lineTo(gx + bx, gy + by);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+  const look = lookFor('ranger');
+  const { canvas, dx, dy } = heroCanvas(RANGER_ART, p.body, p.trim, look, p.tint);
+  ctx.drawImage(canvas, dx, dy);
+  paintRangerCrossbow(ctx, {
+    aim: p.aim, load: 'loaded', trim: p.trim,
+    wash: (x) => shade(p, x), rig: RANGER_ART.rig(p.body, look),
+  });
 }
 
 // ---------------------------------------------------------------------------

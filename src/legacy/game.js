@@ -81,13 +81,15 @@ import {
 import {
   ARCHER_SPRITE,
   WIZARD_SPRITE, buildWizardGrid,
-  RANGER_SPRITE, buildRangerGrid,
+  RANGER_SPRITE,
   KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
   SPRITE_ORIGIN_ROW,
 } from '../render/character-grids';
 import { paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
+import { RANGER_ART, RANGER_ORIGIN_ROW } from '../render/heroes/ranger';
+import { paintRangerCrossbow } from '../render/ranger-crossbow';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { lookFor } from '../render/heroes/looks';
 import {
@@ -1731,7 +1733,16 @@ const CHAR_PANELS = [
               passive: 'Bloodlust: 3 hits stack +30% damage/speed' } },
   { char:'ranger', key:'X', color:'#FFCC00', bg:'rgba(255,204,0,0.10)',  dim:'#7a5a00',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.easy,
-    preview: (frame) => ({ grid: buildRangerGrid(frame, SP_TRIM.ranger), sprite: RANGER_SPRITE, key: `ranger|${frame}` }),
+    // Posed, as the archer is: the panel shows the routine's pose, and the
+    // crossbow leaves the shoulder that pose puts it at.
+    preview: (frame, pose) => ({
+      grid: RANGER_ART.grid(pose, SP_TRIM.ranger, lookFor('ranger')), sprite: RANGER_SPRITE,
+      key: `ranger|${lookFor('ranger')}|${poseKey(pose)}`, originRow: RANGER_ORIGIN_ROW,
+    }),
+    paintWeapon: (c, v) => paintRangerCrossbow(c, {
+      aim: v.aim, load: v.act && v.act.recoil > 0 ? 'spent' : 'loaded',
+      trim: SP_TRIM.ranger, wash: (colour) => colour, rig: RANGER_ART.rig(v.pose, lookFor('ranger')),
+    }),
     hook: 'Fast skirmisher', range: 3, damage: 2,
     skills: { main: 'Crossbow burst of three weaker bolts',
               secondary: 'Satchel charge: throw, then click to arm',
@@ -12123,24 +12134,22 @@ function drawRanger() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the crossbow are plotted on one cell lattice.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
   // 1. Ground shadow
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 9, 9, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 9, 10, 2.5, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art cloak/tunic/head/hood (see buildRangerGrid). The cloak's
-  // walk sway is 3 baked frames off player.walkPhase, same technique as the
-  // crow's flap and skeleton's stride, instead of a live per-frame offset.
-  const rFrame = animFrame3(player.walkPhase || 0);
-  const rGrid  = buildRangerGrid(rFrame, SP_TRIM.ranger);
-  const rDx = -(RANGER_SPRITE.w) / 2, rDy = -22;
-  const rCanvas = flashOn
-    ? spriteFlashCanvas(`ranger|${rFrame}`, rGrid, RANGER_SPRITE.w, RANGER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`ranger|${SP_TRIM.ranger}|${rFrame}`, rGrid, RANGER_SPRITE.w, RANGER_SPRITE.h);
+  // 2. The body in this frame's pose (see src/render/heroes/ranger.ts), picked
+  // by the one rule a match uses too.
+  const rPose = rangerPose();
+  const rLook = lookFor('ranger');
+  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger, rLook,
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   // Momentum's afterimage, under the body. The SAME cached canvas the body
   // uses, so a ghost costs one drawImage and no grid build at all -- which is
   // what keeps a per-frame effect off the profile.
@@ -12151,59 +12160,61 @@ function drawRanger() {
       // Oldest faintest, and all of them faint: this reads at the edge of
       // vision while he runs and must never compete with the body.
       ctx.globalAlpha = 0.08 + 0.10 * ((gi + 1) / rangerGhosts.length);
-      ctx.drawImage(rCanvas, (gh.x - px) * f + rDx, (gh.y + CONFIG.hudHeight - py) + rDy);
+      ctx.drawImage(body.canvas, Math.round((gh.x - px) * f) + body.dx, Math.round(gh.y + CONFIG.hudHeight - py) + body.dy);
     }
     ctx.globalAlpha = bodyAlpha;
   }
-  ctx.drawImage(rCanvas, rDx, rDy);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -1, 16 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
   const hasArrows = hasShaft();
   if (hasArrows) {
-    // 6. Crossbow arm
-    const gx = Math.cos(localAngle) * 8, gy = Math.sin(localAngle) * 8;
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#D9B98A'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(gx, gy); ctx.stroke();
-
-    // 7. Stock, along the aim line
-    ctx.strokeStyle = '#5A3A1A'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx + Math.cos(localAngle)*9, gy + Math.sin(localAngle)*9);
-    ctx.stroke();
-
-    // 8. Limb — a crosswise bar near the front of the stock, not a curved arc
-    const limbX = gx + Math.cos(localAngle)*6, limbY = gy + Math.sin(localAngle)*6;
-    const perpA = localAngle + Math.PI/2;
-    const limbTop = { x: limbX + Math.cos(perpA)*6, y: limbY + Math.sin(perpA)*6 };
-    const limbBot = { x: limbX - Math.cos(perpA)*6, y: limbY - Math.sin(perpA)*6 };
-    ctx.strokeStyle = '#8A6028'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(limbTop.x, limbTop.y); ctx.lineTo(limbBot.x, limbBot.y); ctx.stroke();
-
-    // 9. String — straight, offset in front of the limb rather than through it
-    const so = 1.5;
-    const strTop = { x: limbTop.x + Math.cos(localAngle)*so, y: limbTop.y + Math.sin(localAngle)*so };
-    const strBot = { x: limbBot.x + Math.cos(localAngle)*so, y: limbBot.y + Math.sin(localAngle)*so };
-    ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = 4;
-    ctx.strokeStyle = '#FFCC00'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(strTop.x, strTop.y); ctx.lineTo(strBot.x, strBot.y); ctx.stroke();
-    ctx.shadowBlur = 0;
+    // 3. The crossbow and its arm, one painter shared with a match and the
+    // select screen. Spent from a volley until the reload beat ends.
+    paintRangerCrossbow(ctx, {
+      aim: localAngle,
+      load: crossbowReload > 0 ? 'spent' : 'loaded',
+      trim: SP_TRIM.ranger,
+      wash: (colour) => (flashOn ? '#ffffff' : colour),
+      rig: RANGER_ART.rig(rPose, rLook),
+    });
   } else {
     drawPitchfork(localAngle);
   }
   ctx.restore();
 
   if (!hasArrows) drawPitchforkIndicators(px, py);
+}
+
+/**
+ * The pose the ranger is drawn in this frame, from the state the run keeps.
+ *
+ * The attack is his two held or fired tools: the net's draw is the wind-up,
+ * and a crossbow volley or a net leaving his hand is the release. Single
+ * player has no fall to draw, so the ranger here is always alive.
+ */
+function rangerPose() {
+  const sinceVolley = CONFIG.crossbowShotSecs - crossbowShotCD;
+  const sinceNet = CONFIG.netCooldown - rangerNetCD;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: rangerNet.on ? windup(rangerNetFrac())
+      : crossbowShotCD > 0 ? release(sinceVolley)
+      : rangerNetCD > 0 ? release(sinceNet) : NO_ATTACK,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 function drawSapper() {
@@ -15386,8 +15397,29 @@ function _archerPreviewAct(t) {
   return { walking: true, draw: 0, recoil: 0, aim: 0 };
 }
 
+/**
+ * The ranger's shop window: run in, plant, and empty a magazine of four
+ * volleys at the crossbow's own rate, then run on. Forward only, for the
+ * reason the archer's routine gives.
+ *
+ * `draw` is the brace before each volley and `recoil` the kick after it, the
+ * same two fields the archer's routine fills, so the pose rule reads both.
+ */
+function _rangerPreviewAct(t) {
+  const u = t % 4.2;
+  if (u < 1.4) return { walking: true, draw: 0, recoil: 0, aim: 0 };
+  // Brought up and braced.
+  if (u < 1.9) return { walking: false, draw: Math.max(0.02, (u - 1.4) / 0.5), recoil: 0, aim: 0 };
+  // Four volleys, a kick and a re-brace each.
+  if (u < 2.9) {
+    const k = ((u - 1.9) % 0.25) / 0.25;
+    return k < 0.5 ? { walking: false, draw: 0, recoil: 1 - k * 2, aim: 0 } : { walking: false, draw: 1, recoil: 0, aim: 0 };
+  }
+  return { walking: true, draw: 0, recoil: 0, aim: 0 };
+}
+
 /** What each panel is doing in its window. Absent means "just walk". */
-const PREVIEW_ACTS = { archer: _archerPreviewAct };
+const PREVIEW_ACTS = { archer: _archerPreviewAct, ranger: _rangerPreviewAct };
 
 function _drawCharPreview(cx, cy, panel, t, scale) {
   const act = PREVIEW_ACTS[panel.char] ? PREVIEW_ACTS[panel.char](t) : null;
