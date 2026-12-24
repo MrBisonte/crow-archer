@@ -26,7 +26,7 @@
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import type { Look } from './heroes/looks';
+import { lookFor, type Look } from './heroes/looks';
 import { along, limb, lineCells, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const COMMANDER_SPRITE = { w: 52, h: 52 } as const;
@@ -743,12 +743,23 @@ function buildCommander(pose: Pose, look: Look): PixelGrid {
   return selectiveOutline(g, INK);
 }
 
-/** The commander, as posed art. He carries no team trim: the argument is not read. */
+/** One memoized builder per look, so no cache key needs the look. */
+const GRIDS: Record<Look, (pose: Pose, trim: string) => PixelGrid> = {
+  a: memoGrids((pose) => buildCommander(pose, 'a')),
+  b: memoGrids((pose) => buildCommander(pose, 'b')),
+};
+
+/** The commander in one look. He carries no team trim. */
+export function commanderGrid(pose: Pose, look: Look): PixelGrid {
+  return GRIDS[look](pose, '');
+}
+
+/** The commander, as posed art, in the look the page was opened with. The trim is not read. */
 export const COMMANDER_ART: HeroArt<null> = {
   name: 'commander',
   sprite: COMMANDER_SPRITE,
   originRow: COMMANDER_ORIGIN_ROW,
-  grid: memoGrids((pose, _trim, look) => buildCommander(pose, look)),
+  grid: (pose) => commanderGrid(pose, lookFor('commander')),
   rig: () => null,
 };
 

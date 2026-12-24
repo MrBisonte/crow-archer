@@ -1,5 +1,5 @@
 /**
- * The sapper, in profile facing +x, in every pose and in two looks.
+ * The sapper, in profile facing +x, in every pose.
  *
  * 32x44 cells, 1.4x the 24x32 he shipped at. The feet stand on the same ground
  * point as before: row 42 is eight rows under the origin row, as row 30 was
@@ -9,15 +9,9 @@
  * the same two-column throw in the walk. He stands wider, on a heavier leg and
  * a heavier boot, because he is the one carrying the powder.
  *
- * The two looks differ in design, not only in colour:
- *
- * - **A, the miner.** An ochre hard hat with a brass lamp on the front and
- *   goggles pushed up on the side, soot on the face and on a blue work shirt,
- *   canvas trousers, and a satchel of dynamite on the back hip. The team trim
- *   is the satchel strap across the chest.
- * - **B, the engineer.** A knit cap, a full ginger beard, a cream shirt under a
- *   long leather apron to the knee, a coil of fuse cord on the back and leather
- *   gauntlets. The team trim is the apron's waist tie and its two tails.
+ * He is an engineer: a knit cap, a full ginger beard, a cream shirt under a
+ * long leather apron to the knee, a coil of fuse cord on the back and leather
+ * gauntlets. The team trim is the apron's waist tie and its two tails.
  *
  * The charge in his hand is not baked where it follows the aim. In a walk, an
  * idle and a recoil, `src/render/sapper-charge.ts` draws the throwing arm and
@@ -31,7 +25,6 @@ import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } 
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -44,12 +37,11 @@ const GROUND = 42;
 /** The colour a palette letter with no entry paints, so a test can find it by name. */
 export const MISSING_LETTER = '#FF00FF';
 
-// ── Palettes ───────────────────────────────────────────────────────────────
+// ── The palette ─────────────────────────────────────────────────────────────
 //
 // One letter per tone, four tones a material, lit from the upper left the way
-// the forest tiles are. The two looks share the letters by role, so every part
-// is drawn once and coloured twice. `*` and `#` are the team trim and its
-// shade, filled in per call from the trim the caller hands over.
+// the forest tiles are. `*` and `#` are the team trim and its shade, filled in
+// per call from the trim the caller hands over.
 
 type Palette = Readonly<Record<string, string>>;
 
@@ -59,45 +51,21 @@ const DYNAMITE = { R: '#E85038', r: '#A82C1E', f: '#EADCB8', F2: '#8A7A5A' };
 const LEATHER = { L: '#A87648', l: '#845830', m: '#603C1C', M: '#3E240E' };
 const EYE = { e: '#1E1410', w: '#F0E8D8' };
 
-const PALETTES: Record<Look, Palette> = {
-  a: {
-    ...IRON, ...BRASS, ...DYNAMITE, ...LEATHER, ...EYE,
-    // Hard hat: a painted ochre, the one warm light value above the shoulders.
-    H: '#E0AE4E', h: '#B88430', j: '#82581E', J: '#4E3414',
-    // The lamp's lens, lit, and the glow round it.
-    Y: '#FFF8D0', y: '#FFD860',
-    // Goggles pushed up: smoked glass with a glint.
-    O: '#D8E2E4', o: '#3E4C54',
-    // Skin, a little grey with the soot, and the soot itself.
-    S: '#E8BE94', s: '#C8946A', k: '#9A6A48', K: '#5E3C28', z: '#6E5A50',
-    // Short dark hair under the hat, and stubble.
-    D: '#3A2A1E', d: '#7A6050',
-    // Work shirt: a faded blue, kept clear of both team trims.
-    T: '#94A2B6', t: '#707E94', u: '#525E72', U: '#363E4E', '%': '#3E4048',
-    // Canvas trousers.
-    P: '#927452', p: '#6E563A', v: '#503E28', V: '#322614',
-    // Work boots with a capped toe.
-    B: '#6A5040', b: '#46342A', N: '#2A1E16', Z: '#16100C',
-    // The satchel: canvas, a shade off the trousers so the two never merge.
-    C: '#CDBE90', c: '#A49668', x: '#766C48', X: '#4C462E',
-  },
-  b: {
-    ...IRON, ...BRASS, ...DYNAMITE, ...LEATHER, ...EYE,
-    // Knit cap: a dark slate, ribbed.
-    H: '#6A8890', h: '#4E6A74', j: '#36505A', J: '#22343C',
-    Y: '#FFF8D0', y: '#FFD860', O: '#D8E2E4', o: '#3E4C54',
-    // Ruddy skin.
-    S: '#F2C498', s: '#D49C6E', k: '#AA704A', K: '#6E4430', z: '#8A5A3E',
-    // A full ginger beard and the brows over the eye.
-    D: '#C27A3C', d: '#96562A', E: '#E09A52', W: '#6A3818',
-    // Cream linen shirt, sleeves rolled.
-    T: '#F0E4C6', t: '#D2C29E', u: '#AA9A7A', U: '#7C6E54', '%': '#AA9A7A',
-    // Charcoal trousers.
-    P: '#666A74', p: '#4C505A', v: '#363A44', V: '#22242C',
-    B: '#70503A', b: '#4E3626', N: '#30201A', Z: '#1A120C',
-    // The fuse cord: tarred hemp, coiled.
-    C: '#DCC474', c: '#AE9248', x: '#725E28', X: '#4A3C14',
-  },
+const PALETTE: Palette = {
+  ...IRON, ...BRASS, ...DYNAMITE, ...LEATHER, ...EYE,
+  // Knit cap: a dark slate, ribbed.
+  H: '#6A8890', h: '#4E6A74', j: '#36505A', J: '#22343C',
+  // Ruddy skin.
+  S: '#F2C498', s: '#D49C6E', k: '#AA704A', K: '#6E4430', z: '#8A5A3E',
+  // A full ginger beard and the brows over the eye.
+  D: '#C27A3C', d: '#96562A', E: '#E09A52', W: '#6A3818',
+  // Cream linen shirt, sleeves rolled.
+  T: '#F0E4C6', t: '#D2C29E', u: '#AA9A7A', U: '#7C6E54',
+  // Charcoal trousers.
+  P: '#666A74', p: '#4C505A', v: '#363A44', V: '#22242C',
+  B: '#70503A', b: '#4E3626', N: '#30201A', Z: '#1A120C',
+  // The fuse cord: tarred hemp, coiled.
+  C: '#DCC474', c: '#AE9248', x: '#725E28', X: '#4A3C14',
 };
 
 /** The trim and a shade of it, so a strap or a tail can turn a fold. */
@@ -127,54 +95,14 @@ function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal:
   });
 }
 
-// ── Heads ────────────────────────────────────────────────────────────────────
+// ── The head ─────────────────────────────────────────────────────────────────
 //
 // 16 columns, facing +x. The face is the right-hand part: one eye, a nose off
-// the front edge, and more rows of skin than of shadow under the brim, so it
+// the front edge, and more rows of skin than of shadow under the cap, so it
 // reads as a face and not as an empty hat.
 
-/** Look A: a domed hard hat with a lamp on the front and goggles on the side. */
-const HEAD_A = [
-  '.....hhhhh......',
-  '...hhHHHHHhh....',
-  '..hHHHHHHHHHh.gg',
-  '.hHHHHHHHHHHhgYY',
-  '.hHHHHHHHHHHhgYY',
-  '.hHnnnnHHHHhhqgq',
-  '.hnOOonhhhhhhh..',
-  '.hnOoonhhhhhhj..',
-  'JjjnnnjjjjjjjjjJ',
-  '..JDDDkkJJJJJJ..',
-  '..DDDksSSSSSs...',
-  '..DDksSSSSweSs..',
-  '..DDksSSSSSSSSS.',
-  '...DkzsSSSSSkSs.',
-  '....kdddsSSddd..',
-  '.....kddddddd...',
-];
-
-/** Look A after the fall: the hat is off, so the hair shows. */
-const HEAD_A_BARE = [
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '....DDDDDDD.....',
-  '...DDDDDDDDD....',
-  '..DDDDDDDDDDD...',
-  '..DDDDDDkkkSS...',
-  '..DDDksSSSSSs...',
-  '..DDksSSSSweSs..',
-  '..DDksSSSSSSSSS.',
-  '...DkzsSSSSSkSs.',
-  '....kdddsSSddd..',
-  '.....kddddddd...',
-];
-
-/** Look B: a ribbed knit cap rolled at the cuff, a heavy brow and a full beard. */
-const HEAD_B = [
+/** A ribbed knit cap rolled at the cuff, a heavy brow and a full beard. */
+const HEAD_ROWS = [
   '......hhhh......',
   '....hhHHHHhh....',
   '...hHHHHHHHHh...',
@@ -195,55 +123,21 @@ const HEAD_B = [
   '.......WddW.....',
 ];
 
-/** Each look's head, and where its eye is within it. */
-const HEADS: Record<Look, { readonly rows: readonly string[]; readonly eye: Cell }> = {
-  a: { rows: HEAD_A, eye: { x: 10, y: 11 } },
-  b: { rows: HEAD_B, eye: { x: 9, y: 10 } },
-};
+/** The head, and where its eye is within it. */
+const HEAD: { readonly rows: readonly string[]; readonly eye: Cell } = { rows: HEAD_ROWS, eye: { x: 9, y: 10 } };
 
 /** The eye shut, for a blink and for a death. Overwrites the eye cells. */
 const EYE_SHUT = ['kk'];
 /** The eye squeezed against a blow: the lid a dark line. */
 const EYE_WINCE = ['KK'];
 
-/** Look A's lamp, dimmed for one idle frame: a flame that gutters. */
-const LAMP_DIM = ['yy', 'yy'];
-/** Look A's hat after the fall, crown down with its brim up and the lamp on its side. */
-const HAT_FALLEN = [
-  '.....gq.',
-  'JjjjjgYY',
-  '.jhhhgYY',
-  '.hHHhhq.',
-  '.hHHhhh.',
-  '..hhhj..',
-];
-
-/** Where the lamp's lens sits in HEAD_A. */
-const LAMP_AT: Cell = { x: 14, y: 3 };
-
-// ── Torsos ───────────────────────────────────────────────────────────────────
+// ── The torso ────────────────────────────────────────────────────────────────
 //
 // 13 columns by 14 rows, the back on the left and the chest on the right. The
-// lit tones run down the back, which is the side the light is on.
+// lit tones run down the back, which is the side the light is on. The apron
+// bib covers the chest.
 
-const TORSO_A = [
-  '....tttttt...',
-  '..TTtttttttu.',
-  '.TTTttttttuuu',
-  '.TTtttttttuuu',
-  '.TTttttt%tuuu',
-  '.Tttttttttuuu',
-  '.Ttttt%tttuuu',
-  '.utttttttuuuu',
-  '.uutttttttuu.',
-  '.LLllllllGgm.',
-  '.lmlllllmgqm.',
-  '.PPppppppppvv',
-  'PPPpppppppvvv',
-  'Pppppppppvvv.',
-];
-
-const TORSO_B = [
+const TORSO = [
   '....TTTTt....',
   '..TTTttttLl..',
   '.TTTtttLLLLl.',
@@ -333,9 +227,6 @@ type ThrowArm =
   | { readonly kind: 'live' }
   | { readonly kind: 'baked'; readonly elbow: Cell; readonly hand: Cell; readonly grip: Grip };
 
-/** Look A's lamp: burning, or guttering for a frame. */
-type Lamp = 'lit' | 'dim';
-
 /** Everything that moves between poses, as numbers. The painters below read only this. */
 interface Figure {
   /** Rows the whole upper body sits lower than standing. */
@@ -351,16 +242,13 @@ interface Figure {
   readonly arm: ThrowArm;
   /** Columns the apron hem and the trailing gear lag behind their rest line. */
   readonly sway: number;
-  /** Rows the satchel or the coil sits below its rest, lagging the body. */
+  /** Rows the coil sits below its rest, lagging the body. */
   readonly gear: number;
   /** Rows the chest rises on a breath. */
   readonly breath: number;
   readonly eye: 'open' | 'shut' | 'wince';
   /** Columns the head sits back of the shoulders, for a recoil. */
   readonly headBack: number;
-  /** Rows look A's hat jumps off the head on a blow. */
-  readonly hatPop: number;
-  readonly lamp: Lamp;
 }
 
 /** Hip row, standing. */
@@ -389,7 +277,7 @@ const WALK_LIFT_BACK = [0, 2, 1, 0, 0, 0] as const;
 const WALK_LIFT_FRONT = [0, 0, 0, 0, 2, 1] as const;
 const WALK_DROP = [1, 0, 0, 1, 0, 0] as const;
 
-const STANDING = { lean: 0, breath: 0, eye: 'open', headBack: 0, hatPop: 0, lamp: 'lit' } as const;
+const STANDING = { lean: 0, breath: 0, eye: 'open', headBack: 0 } as const;
 const LIVE: ThrowArm = { kind: 'live' };
 
 function walkFigure(f: WalkFrame): Figure {
@@ -415,11 +303,10 @@ const IDLE_FRONT = 20;
 
 function idleFigure(f: IdleFrame): Figure {
   // In, held, out, rest. The shoulders rise a row on the in-breath; the apron
-  // and the gear settle a beat after them; the eye shuts on the last frame and
-  // look A's lamp gutters on the third.
+  // and the gear settle a beat after them; the eye shuts on the last frame.
   const breath = f === 1 || f === 2 ? 1 : 0;
   return {
-    ...STANDING, drop: 0, breath, eye: f === 3 ? 'shut' : 'open', lamp: f === 2 ? 'dim' : 'lit',
+    ...STANDING, drop: 0, breath, eye: f === 3 ? 'shut' : 'open',
     back: { hip: { x: HIP_BACK, y: HIP_Y }, ankle: { x: IDLE_BACK, y: ANKLE_Y }, knee: 0 },
     front: { hip: { x: HIP_FRONT, y: HIP_Y }, ankle: { x: IDLE_FRONT, y: ANKLE_Y }, knee: 0 },
     hand: { x: 1, y: 10 }, elbow: { x: 0, y: 5 },
@@ -456,9 +343,9 @@ function attackFigure(f: AttackFrame): Figure {
   };
 }
 
-/** The recoil: head snapped back, shoulders behind the hips, the front foot off the ground, the hat jumping. */
+/** The recoil: head snapped back, shoulders behind the hips, the front foot off the ground. */
 const HIT_FIGURE: Figure = {
-  drop: 0, lean: -2, breath: 0, eye: 'wince', headBack: 1, hatPop: 2, lamp: 'lit',
+  drop: 0, lean: -2, breath: 0, eye: 'wince', headBack: 1,
   back: { hip: { x: HIP_BACK, y: HIP_Y }, ankle: { x: 10, y: ANKLE_Y }, knee: 0 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y }, ankle: { x: 22, y: ANKLE_Y - 2 }, knee: 2 },
   hand: { x: -5, y: 5 }, elbow: { x: -2, y: 3 },
@@ -468,7 +355,7 @@ const HIT_FIGURE: Figure = {
 
 /** The first death frame: the knees go, the body sags, the eyes shut, the charge slips. */
 const BUCKLE_FIGURE: Figure = {
-  drop: 4, lean: -1, breath: 0, eye: 'shut', headBack: 1, hatPop: 0, lamp: 'dim',
+  drop: 4, lean: -1, breath: 0, eye: 'shut', headBack: 1,
   back: { hip: { x: HIP_BACK, y: HIP_Y + 4 }, ankle: { x: 10, y: ANKLE_Y }, knee: 3 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 4 }, ankle: { x: 21, y: ANKLE_Y }, knee: 4 },
   hand: { x: -1, y: 9 }, elbow: { x: -1, y: 5 },
@@ -478,7 +365,7 @@ const BUCKLE_FIGURE: Figure = {
 
 /** Kneeling and toppling back: the second death frame. */
 const KNEEL_FIGURE: Figure = {
-  drop: 9, lean: -3, breath: 0, eye: 'shut', headBack: 1, hatPop: 0, lamp: 'dim',
+  drop: 9, lean: -3, breath: 0, eye: 'shut', headBack: 1,
   back: { hip: { x: HIP_BACK, y: HIP_Y + 9 }, ankle: { x: 8, y: ANKLE_Y }, knee: 5 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 9 }, ankle: { x: 23, y: ANKLE_Y }, knee: 6 },
   hand: { x: -5, y: 7 }, elbow: { x: -3, y: 4 },
@@ -505,18 +392,18 @@ const upper = (f: Figure): Cell => ({ x: f.lean, y: f.drop - f.breath });
 /** The near and far arm's tones: sleeve above the elbow, forearm below it. */
 interface ArmTones { readonly sleeve: Ramp; readonly fore: Ramp }
 
-function nearArm(look: Look, pal: Palette): ArmTones {
+function nearArm(pal: Palette): ArmTones {
   return {
     sleeve: { lit: pal.T!, body: pal.t!, dark: pal.u! },
-    // A's sleeves are rolled to bare forearms; B wears leather gauntlets.
-    fore: look === 'a' ? { lit: pal.S!, body: pal.s!, dark: pal.k! } : { lit: pal.L!, body: pal.l!, dark: pal.m! },
+    // Leather gauntlets over the forearms.
+    fore: { lit: pal.L!, body: pal.l!, dark: pal.m! },
   };
 }
 
-function farArm(look: Look, pal: Palette): ArmTones {
+function farArm(pal: Palette): ArmTones {
   return {
     sleeve: { lit: pal.t!, body: pal.u!, dark: pal.U! },
-    fore: look === 'a' ? { lit: pal.s!, body: pal.k!, dark: pal.K! } : { lit: pal.l!, body: pal.m!, dark: pal.M! },
+    fore: { lit: pal.l!, body: pal.m!, dark: pal.M! },
   };
 }
 
@@ -527,42 +414,41 @@ function paintArm(g: PixelGrid, sh: Cell, el: Cell, hd: Cell, tones: ArmTones, f
   pixelRect(g, hd.x - 1, hd.y, 3, 2, fist);
 }
 
-function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
+function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
   const u = upper(f);
   const nearLeg: Ramp = { lit: pal.P!, body: pal.p!, dark: pal.v! };
   const farLeg: Ramp = { lit: pal.p!, body: pal.v!, dark: pal.V! };
 
   // ---- behind the body ----------------------------------------------------
-  if (look === 'b') paintCoil(g, u, f, pal);
+  paintCoil(g, u, f, pal);
 
   // The far arm, in the far value, so it never merges with the torso.
   const sh = { x: SHOULDER.x + u.x, y: SHOULDER.y + u.y };
   paintArm(g, sh, { x: sh.x + f.elbow.x, y: sh.y + f.elbow.y }, { x: sh.x + f.hand.x, y: sh.y + f.hand.y },
-    farArm(look, pal), look === 'a' ? pal.k! : pal.m!, 3);
+    farArm(pal), pal.m!, 3);
 
   // Far leg first, so the torso and the near leg overlap it.
   paintLeg(g, f.back, farLeg, pal);
 
   // ---- body ---------------------------------------------------------------
-  stamp(g, look === 'a' ? TORSO_A : TORSO_B, TORSO_AT.x + u.x, TORSO_AT.y + u.y, pal);
+  stamp(g, TORSO, TORSO_AT.x + u.x, TORSO_AT.y + u.y, pal);
   paintLeg(g, f.front, nearLeg, pal);
-  if (look === 'a') paintSatchel(g, u, f, pal);
-  if (look === 'b') paintApron(g, u, f, pal);
+  paintApron(g, u, f, pal);
 
   // ---- head ---------------------------------------------------------------
-  paintHead(g, f, u, look, pal);
+  paintHead(g, f, u, pal);
 
-  // ---- the team mark, over the chest --------------------------------------
-  paintTrim(g, u, f.sway, 'hanging', look, pal);
+  // ---- the team mark, over the waist --------------------------------------
+  paintTrim(g, u, f.sway, 'hanging', pal);
 
   // ---- the throwing arm, nearest the eye ----------------------------------
   const ts = { x: THROW_SHOULDER.x + u.x, y: THROW_SHOULDER.y + u.y };
-  const near = nearArm(look, pal);
+  const near = nearArm(pal);
   if (f.arm.kind === 'baked') {
     const el = { x: ts.x + f.arm.elbow.x, y: ts.y + f.arm.elbow.y };
     const hd = { x: ts.x + f.arm.hand.x, y: ts.y + f.arm.hand.y };
-    paintArm(g, ts, el, hd, near, look === 'a' ? pal.s! : pal.l!, 3);
-    if (f.arm.grip === 'open') paintOpenHand(g, hd, look === 'a' ? pal.S! : pal.L!);
+    paintArm(g, ts, el, hd, near, pal.l!, 3);
+    if (f.arm.grip === 'open') paintOpenHand(g, hd, pal.L!);
   }
   // The shoulder cap the live arm leaves from, or the top of the baked one.
   pixelRect(g, ts.x - 1, ts.y - 1, 3, 3, near.sleeve.body);
@@ -583,46 +469,14 @@ function paintLeg(g: PixelGrid, leg: Leg, ramp: Ramp, pal: Palette): void {
   boot(g, leg.ankle.x - 1, leg.ankle.y + 2, pal);
 }
 
-function paintHead(g: PixelGrid, f: Figure, u: Cell, look: Look, pal: Palette): void {
+function paintHead(g: PixelGrid, f: Figure, u: Cell, pal: Palette): void {
   const hx = HEAD_AT.x + u.x - f.headBack, hy = HEAD_AT.y + u.y;
-  const head = HEADS[look];
-  if (look === 'a' && f.hatPop > 0) {
-    // The hat jumps on a blow: the bare head underneath, the hat over it a few
-    // rows higher and tipped back a column.
-    stamp(g, HEAD_A_BARE, hx, hy, pal);
-    stamp(g, HEAD_A.slice(0, 9), hx - 1, hy - f.hatPop, pal);
-  } else {
-    stamp(g, head.rows, hx, hy, pal);
-  }
-  if (look === 'a' && f.lamp === 'dim') stamp(g, LAMP_DIM, hx + LAMP_AT.x - (f.hatPop > 0 ? 1 : 0), hy + LAMP_AT.y - f.hatPop, pal);
-  if (f.eye !== 'open') stamp(g, f.eye === 'shut' ? EYE_SHUT : EYE_WINCE, hx + head.eye.x, hy + head.eye.y, pal);
+  stamp(g, HEAD.rows, hx, hy, pal);
+  if (f.eye !== 'open') stamp(g, f.eye === 'shut' ? EYE_SHUT : EYE_WINCE, hx + HEAD.eye.x, hy + HEAD.eye.y, pal);
 }
 
 /**
- * Look A's satchel on the back hip, flap buckled, two sticks of dynamite
- * standing out of it. It bounces a beat behind the body.
- */
-function paintSatchel(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
-  const x = 3 + Math.round(u.x / 2) - Math.max(0, Math.round(f.sway / 2)), y = 22 + u.y + f.gear;
-  // The sticks first, so the flap closes over their ends.
-  for (const [dx, len] of [[0, 4], [3, 3]] as const) {
-    pixelRect(g, x + dx, y - len, 2, len, pal.R!);
-    pixelRect(g, x + dx + 1, y - len + 1, 1, len - 1, pal.r!);
-    pixelRect(g, x + dx, y - len - 1, 2, 1, pal.f!);
-  }
-  pixelRect(g, x, y, 6, 6, pal.c!);
-  pixelRect(g, x, y, 2, 6, pal.C!);
-  pixelRect(g, x + 4, y + 1, 2, 5, pal.x!);
-  pixelRect(g, x, y + 5, 6, 1, pal.X!);
-  // The flap and its buckle.
-  pixelRect(g, x - 1, y, 7, 2, pal.C!);
-  pixelRect(g, x, y + 2, 6, 1, pal.x!);
-  pixelRect(g, x + 2, y + 2, 2, 2, pal.g!);
-  setPixel(g, x + 2, y + 2, pal.G!);
-}
-
-/**
- * Look B's coil of fuse cord, slung on the back from the far shoulder. A ring
+ * The coil of fuse cord, slung on the back from the far shoulder. A ring
  * two cells thick, lit on its upper left, with the loose end hanging free.
  */
 function paintCoil(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
@@ -648,7 +502,7 @@ function paintCoil(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
 }
 
 /**
- * Look B's apron below the belt: thick leather over the front of both thighs
+ * The apron below the belt: thick leather over the front of both thighs
  * to the knee, the hem swinging with the step. Painted over the legs, so what
  * the walk shows below it is two boots and two shins parting.
  */
@@ -677,21 +531,11 @@ function paintApron(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
   pixelRect(g, px - 1, py, 5, 1, pal.L!);
 }
 
-/** The team mark: A's satchel strap across the chest; B's apron tie and its tails. */
-/** Whether look B's tie tails hang free, or lie under a body on its back. */
+/** Whether the apron's tie tails hang free, or lie under a body on its back. */
 type Tails = 'hanging' | 'under';
 
-function paintTrim(g: PixelGrid, u: Cell, sway: number, tails: Tails, look: Look, pal: Palette): void {
-  if (look === 'a') {
-    // From the near shoulder down across the chest to the satchel on the back
-    // hip, two cells wide so it never thins to a hairline.
-    for (let i = 2; i <= 8; i++) {
-      const x = 19 - Math.round(i * 0.8) + u.x, y = 18 + i + u.y;
-      setPixel(g, x, y, pal['*']!);
-      setPixel(g, x + 1, y, pal['#']!);
-    }
-    return;
-  }
+/** The team mark: the apron's tie round the waist and its two tails. */
+function paintTrim(g: PixelGrid, u: Cell, sway: number, tails: Tails, pal: Palette): void {
   // The apron's tie round the waist, knotted at the back, two tails hanging.
   pixelRect(g, 9 + u.x, 24 + u.y, 12, 1, pal['*']!);
   pixelRect(g, 9 + u.x, 25 + u.y, 12, 1, pal['#']!);
@@ -718,21 +562,8 @@ function paintDroppedCharge(g: PixelGrid, x: number, floor: number, pal: Palette
   pixelRect(g, x + 2, floor - 8, 2, 2, pal.F2!);
 }
 
-/** Look A's head on its back: the crown to the left, the face up, the eye shut. */
-const LYING_HEAD_A = [
-  '......Sk....',
-  '....kSSSk...',
-  '...DkkSSSks.',
-  '..DSSSSSSSdd',
-  '.DDSSSSSSddd',
-  'DDDSSSsSdddd',
-  'DDDDssskddd.',
-  'DDDDDkkkdd..',
-  '.DDDDDDDd...',
-];
-
-/** Look B's: the cap to the left, the beard spread up over the throat. */
-const LYING_HEAD_B = [
+/** The head on its back: the cap to the left, the beard spread up over the throat. */
+const LYING_HEAD = [
   '.......Sk.....',
   '.hh..kSSSk....',
   'hHHjDkkSSSdEE.',
@@ -748,19 +579,14 @@ const LYING_HEAD_B = [
  * The last two death frames, drawn lying rather than turned: on his back, the
  * head to the left with the face up, the knees raised. The third frame lies a
  * row off the ground with the throwing arm flung up, still settling; the
- * fourth lies on it, the arm fallen across him. Look A's hat comes down
- * after him and lands tipped over his face, the lamp still burning.
+ * fourth lies on it, the arm fallen across him.
  */
-function paintLying(g: PixelGrid, look: Look, pal: Palette, settled: boolean): void {
+function paintLying(g: PixelGrid, pal: Palette, settled: boolean): void {
   const floor = GROUND - (settled ? 0 : 1);
   const nearLeg: Ramp = { lit: pal.P!, body: pal.p!, dark: pal.v! };
   const farLeg: Ramp = { lit: pal.p!, body: pal.v!, dark: pal.V! };
   /** The chest is seven rows deep lying down, the depth of the standing torso's chest. */
   const top = floor - 7;
-
-  // ---- behind him, on the ground -------------------------------------------
-  // Look A's hat, still in the air as he lands, then come down over his face.
-  if (look === 'a') stamp(g, HAT_FALLEN, settled ? 2 : 4, settled ? floor - 13 : floor - 18, pal);
 
   // ---- the legs, knees up --------------------------------------------------
   limb(g, { x: 22, y: floor - 3 }, { x: 24, y: floor - 8 }, { x: 25, y: floor - 3 }, SHIN_W, farLeg);
@@ -774,43 +600,28 @@ function paintLying(g: PixelGrid, look: Look, pal: Palette, settled: boolean): v
   const hips = [pal.P!, pal.P!, pal.p!, pal.p!, pal.p!, pal.v!, pal.V!];
   shirt.forEach((c, k) => pixelRect(g, 11, top + k, 10, 1, c));
   hips.forEach((c, k) => pixelRect(g, 22, top + k, 2, 1, c));
-  if (look === 'a') {
-    setPixel(g, 14, top + 3, pal['%']!);
-    setPixel(g, 18, top + 4, pal['%']!);
-    pixelRect(g, 20, top, 2, 7, pal.l!);
-    pixelRect(g, 20, top, 2, 1, pal.L!);
-    pixelRect(g, 20, top + 2, 2, 2, pal.g!);
-    // The satchel strap, from the shoulder across the chest to the hip.
-    for (let k = 0; k < 7; k++) {
-      const x = 12 + Math.round(k * 1.2);
-      pixelRect(g, x, top + k, 2, 1, pal['*']!);
-      setPixel(g, x + 2, top + k, pal['#']!);
-    }
-  } else {
-    // The bib on the chest, then the tie at the waist.
-    pixelRect(g, 14, top, 6, 1, pal.L!);
-    pixelRect(g, 14, top + 1, 6, 1, pal.l!);
-    pixelRect(g, 20, top, 2, 7, pal['*']!);
-    pixelRect(g, 21, top, 1, 7, pal['#']!);
-    // The skirt, thrown up over the near thigh to the knee.
-    for (let y = knee.y + 2; y <= floor - 1; y++) {
-      const to = Math.max(23, Math.round(23 + ((floor - 5 - y) * (knee.x - 23)) / (floor - 5 - knee.y)));
-      pixelRect(g, 22, y, to - 21, 1, pal.l!);
-      setPixel(g, to, y, pal.m!);
-      setPixel(g, 22, y, pal.L!);
-    }
+  // The bib on the chest, then the tie at the waist.
+  pixelRect(g, 14, top, 6, 1, pal.L!);
+  pixelRect(g, 14, top + 1, 6, 1, pal.l!);
+  pixelRect(g, 20, top, 2, 7, pal['*']!);
+  pixelRect(g, 21, top, 1, 7, pal['#']!);
+  // The skirt, thrown up over the near thigh to the knee.
+  for (let y = knee.y + 2; y <= floor - 1; y++) {
+    const to = Math.max(23, Math.round(23 + ((floor - 5 - y) * (knee.x - 23)) / (floor - 5 - knee.y)));
+    pixelRect(g, 22, y, to - 21, 1, pal.l!);
+    setPixel(g, to, y, pal.m!);
+    setPixel(g, 22, y, pal.L!);
   }
 
   // ---- the head ------------------------------------------------------------
-  const head = look === 'a' ? LYING_HEAD_A : LYING_HEAD_B;
-  stamp(g, head, 0, floor - head.length, pal);
+  stamp(g, LYING_HEAD, 0, floor - LYING_HEAD.length, pal);
 
   // ---- the throwing arm: flung up on the impact, fallen across him once still
-  const near = nearArm(look, pal);
+  const near = nearArm(pal);
   const shoulder = { x: 13, y: top + 1 };
   const elbow = settled ? { x: 16, y: top - 2 } : { x: 14, y: top - 6 };
   const hand = settled ? { x: 20, y: top - 1 } : { x: 16, y: top - 10 };
-  paintArm(g, shoulder, elbow, hand, near, look === 'a' ? pal.s! : pal.l!, 3);
+  paintArm(g, shoulder, elbow, hand, near, pal.l!, 3);
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
@@ -839,13 +650,13 @@ function deathDrawing(f: DeathFrame): Drawing {
   }
 }
 
-function buildSapper(pose: Pose, trim: string, look: Look): PixelGrid {
-  const pal = withTrim(PALETTES[look], trim);
+function buildSapper(pose: Pose, trim: string): PixelGrid {
+  const pal = withTrim(PALETTE, trim);
   const g = makePixelGrid(SAPPER_SPRITE.w, SAPPER_SPRITE.h);
   const d = drawingOf(pose);
-  if (d.kind === 'lying') paintLying(g, look, pal, d.settled === 'still');
+  if (d.kind === 'lying') paintLying(g, pal, d.settled === 'still');
   else {
-    paintFigure(g, d.figure, look, pal);
+    paintFigure(g, d.figure, pal);
     if (pose.kind === 'death' && pose.frame === 1) paintDroppedCharge(g, 26, GROUND, pal);
   }
   return selectiveOutline(g, '#0A0C08');
@@ -881,8 +692,8 @@ export interface SapperRig {
   readonly fore: Ramp;
 }
 
-function sapperRig(pose: Pose, look: Look): SapperRig {
-  const tones = nearArm(look, PALETTES[look]);
+function sapperRig(pose: Pose): SapperRig {
+  const tones = nearArm(PALETTE);
   const base = { sleeve: tones.sleeve, fore: tones.fore };
   const d = drawingOf(pose);
   if (d.kind === 'lying') return { ...base, hold: { kind: 'empty' } };

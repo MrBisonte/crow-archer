@@ -2,7 +2,7 @@
  * Every hero is built on the pose contract (src/render/pose.ts). The three-frame
  * stride table this file held emptied as each hero was redrawn; what is left is
  * the guard that no hero falls back to it: each one builds a grid of its own
- * sprite size for every pose, in both looks, and the roster is exactly the five.
+ * sprite size for every pose, and the roster is exactly the five.
  * The detail checks for each hero live beside its module in src/render/heroes.
  */
 
@@ -11,7 +11,6 @@ import { describe, expect, it } from 'vitest';
 import { ALL_POSES, poseKey } from './pose';
 import { gridSize, installStubCanvas, raggedRows } from './grid-testkit';
 import type { HeroArt } from './heroes/hero-art';
-import { LOOKS } from './heroes/looks';
 import { ARCHER_ART } from './heroes/archer';
 import { KNIGHT_ARTS, KNIGHT_KINDS } from './heroes/knight';
 import { RANGER_ART } from './heroes/ranger';
@@ -33,14 +32,12 @@ describe('posed heroes', () => {
   });
 
   for (const art of ARTS) {
-    for (const look of LOOKS) {
-      it(`${art.name} look ${look} builds every pose at its sprite size`, () => {
-        for (const pose of ALL_POSES) {
-          const grid = art.grid(pose, TRIM, look);
-          expect(gridSize(grid), poseKey(pose)).toEqual({ w: art.sprite.w, h: art.sprite.h });
-          expect(raggedRows(grid), poseKey(pose)).toEqual([]);
-        }
-      });
-    }
+    it(`${art.name} builds every pose at its sprite size`, () => {
+      for (const pose of ALL_POSES) {
+        const grid = art.grid(pose, TRIM);
+        expect(gridSize(grid), poseKey(pose)).toEqual({ w: art.sprite.w, h: art.sprite.h });
+        expect(raggedRows(grid), poseKey(pose)).toEqual([]);
+      }
+    });
   }
 });

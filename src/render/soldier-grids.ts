@@ -37,7 +37,7 @@ import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import type { Look } from './heroes/looks';
+import { lookFor, type Look } from './heroes/looks';
 import { along, layDown, limb, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const SOLDIER_SPRITE = { w: 32, h: 36 } as const;
@@ -1078,13 +1078,25 @@ function buildSoldier(kind: SoldierKind, pose: Pose, look: Look): PixelGrid {
   return selectiveOutline(g, INK);
 }
 
-/** One soldier kind as posed art. Soldiers carry no team trim: the argument is not read. */
+/** One memoized builder per kind and look, so no cache key needs the look. */
+const GRIDS: Record<SoldierKind, Record<Look, (pose: Pose, trim: string) => PixelGrid>> = {
+  spearman: { a: memoGrids((pose) => buildSoldier('spearman', pose, 'a')), b: memoGrids((pose) => buildSoldier('spearman', pose, 'b')) },
+  shieldman: { a: memoGrids((pose) => buildSoldier('shieldman', pose, 'a')), b: memoGrids((pose) => buildSoldier('shieldman', pose, 'b')) },
+  archer: { a: memoGrids((pose) => buildSoldier('archer', pose, 'a')), b: memoGrids((pose) => buildSoldier('archer', pose, 'b')) },
+};
+
+/** A soldier in one look. Soldiers carry no team trim. */
+export function soldierGrid(kind: SoldierKind, pose: Pose, look: Look): PixelGrid {
+  return GRIDS[kind][look](pose, '');
+}
+
+/** One soldier kind as posed art, in the look the page was opened with. The trim is not read. */
 function soldierArt(kind: SoldierKind): HeroArt<null> {
   return {
     name: `soldier-${kind}`,
     sprite: SOLDIER_SPRITE,
     originRow: SOLDIER_ORIGIN_ROW,
-    grid: memoGrids((pose, _trim, look) => buildSoldier(kind, pose, look)),
+    grid: (pose) => soldierGrid(kind, pose, lookFor('soldiers')),
     rig: () => null,
   };
 }

@@ -115,15 +115,13 @@ describe('the archer\'s bow', () => {
     expect(new Set(cells.map((c) => c.c))).toEqual(new Set(['#FFFFFF']));
   });
 
-  it('holds the bow above the knees in every pose of both looks, until he drops it', () => {
+  it('holds the bow above the knees in every pose, until he drops it', () => {
     // The origin is on the ground between the feet, so a shoulder near 0 hangs
     // the bow at the ankles. Every pose that holds a bow holds it high.
-    for (const look of ['a', 'b'] as const) {
-      for (const p of ALL_POSES) {
-        const s = ARCHER_ART.rig(p, look).bowShoulder;
-        if (p.kind === 'death' && p.frame >= 2) expect(s).toBeNull();
-        else expect(s?.y).toBeLessThan(-5);
-      }
+    for (const p of ALL_POSES) {
+      const s = ARCHER_ART.rig(p).bowShoulder;
+      if (p.kind === 'death' && p.frame >= 2) expect(s).toBeNull();
+      else expect(s?.y).toBeLessThan(-5);
     }
   });
 });

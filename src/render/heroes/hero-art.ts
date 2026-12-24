@@ -2,7 +2,7 @@
  * The contract every posed hero implements, and the one blit both runtimes use.
  *
  * A hero module exports a `HeroArt`: its sprite size, the grid row that sits
- * on the body's origin, and `grid(pose, trim, look)`. The single-player game,
+ * on the body's origin, and `grid(pose, trim)`. The single-player game,
  * a match and the character-select preview all draw a posed hero through
  * `heroCanvas`, so a pose drawn on one surface is the same pose on the others.
  *
@@ -12,7 +12,6 @@
 import type { PixelGrid } from '../pixel-grid';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, type Pose } from '../pose';
-import type { Look } from './looks';
 
 /** A posed hero's drawing. `R` is what its live weapon needs from the body. */
 export interface HeroArt<R> {
@@ -25,9 +24,9 @@ export interface HeroArt<R> {
    */
   readonly originRow: number;
   /** The body in `pose`, with `trim` on its team marker. Memoized by the module. */
-  grid(pose: Pose, trim: string, look: Look): PixelGrid;
+  grid(pose: Pose, trim: string): PixelGrid;
   /** Where the live weapon attaches in `pose`, in pixels from the origin, facing +x. */
-  rig(pose: Pose, look: Look): R;
+  rig(pose: Pose): R;
 }
 
 /**
@@ -37,14 +36,14 @@ export interface HeroArt<R> {
  * built per frame is built and thrown away every frame. See `CLAUDE.md`.
  */
 export function memoGrids(
-  build: (pose: Pose, trim: string, look: Look) => PixelGrid,
-): (pose: Pose, trim: string, look: Look) => PixelGrid {
+  build: (pose: Pose, trim: string) => PixelGrid,
+): (pose: Pose, trim: string) => PixelGrid {
   const cache = new Map<string, PixelGrid>();
-  return (pose, trim, look) => {
-    const key = `${look}|${poseKey(pose)}|${trim}`;
+  return (pose, trim) => {
+    const key = `${poseKey(pose)}|${trim}`;
     let grid = cache.get(key);
     if (!grid) {
-      grid = build(pose, trim, look);
+      grid = build(pose, trim);
       cache.set(key, grid);
     }
     return grid;
@@ -60,11 +59,11 @@ export const TRUE_COLOURS: Tint = { kind: 'true' };
 
 /** The cached canvas for a posed hero, and where to draw it relative to the origin. */
 export function heroCanvas<R>(
-  art: HeroArt<R>, pose: Pose, trim: string, look: Look, tint: Tint, scale = 1,
+  art: HeroArt<R>, pose: Pose, trim: string, tint: Tint, scale = 1,
 ): { canvas: HTMLCanvasElement; dx: number; dy: number } {
   const { w, h } = art.sprite;
-  const grid = art.grid(pose, trim, look);
-  const key = `${art.name}|${look}|${poseKey(pose)}`;
+  const grid = art.grid(pose, trim);
+  const key = `${art.name}|${poseKey(pose)}`;
   const canvas = tint.kind === 'flat'
     ? spriteFlashCanvas(key, grid, w, h, tint.colour, scale)
     : spriteCanvas(`${key}|${trim}`, grid, w, h, scale);

@@ -566,7 +566,7 @@ export class MatchView {
       const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
       // The shoulder the drawn body holds the bow from, the very pose it was
       // drawn in, so the gathering sits on the nock even through a recoil.
-      const shoulder = archerWorldShoulder(pose, lookFor('archer'), Math.cos(visual.aim) >= 0 ? 1 : -1);
+      const shoulder = archerWorldShoulder(pose, Math.cos(visual.aim) >= 0 ? 1 : -1);
       paintPowerDraw(ctx, { x: e.x, y, shoulder, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
     }
     if (character === 'knight' && ability.phase === AbilityPhase.SURGING) {

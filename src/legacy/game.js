@@ -1724,12 +1724,12 @@ const CHAR_PANELS = [
     // Posed (see src/render/pose.ts): the panel shows the pose the routine is
     // in, and the bow leaves the shoulder that pose puts it at.
     preview: (frame, pose) => ({
-      grid: ARCHER_ART.grid(pose, SP_TRIM.archer, lookFor('archer')), sprite: ARCHER_SPRITE,
-      key: `archer|${lookFor('archer')}|${poseKey(pose)}`, originRow: ARCHER_ORIGIN_ROW,
+      grid: ARCHER_ART.grid(pose, SP_TRIM.archer), sprite: ARCHER_SPRITE,
+      key: `archer|${poseKey(pose)}`, originRow: ARCHER_ORIGIN_ROW,
     }),
     paintWeapon: (c, v) => paintArcherBow(c, {
       aim: v.aim, draw: v.act ? v.act.draw : 0, recoil: v.act ? v.act.recoil : 0,
-      trim: SP_TRIM.archer, wash: (colour) => colour, rig: ARCHER_ART.rig(v.pose, lookFor('archer')),
+      trim: SP_TRIM.archer, wash: (colour) => colour, rig: ARCHER_ART.rig(v.pose),
     }),
     hook: 'Longbow and quiver', range: 5, damage: 3,
     skills: { main: 'Longbow, three arrows in flight',
@@ -1741,11 +1741,11 @@ const CHAR_PANELS = [
     // Posed (see src/render/pose.ts), like the archer: the staff arm leaves
     // the shoulder the routine's pose puts it at.
     preview: (frame, pose) => ({
-      grid: WIZARD_ART.grid(pose, SP_TRIM.wizard, lookFor('wizard')), sprite: WIZARD_SPRITE,
-      key: `wizard|${lookFor('wizard')}|${poseKey(pose)}`, originRow: WIZARD_ORIGIN_ROW,
+      grid: WIZARD_ART.grid(pose, SP_TRIM.wizard), sprite: WIZARD_SPRITE,
+      key: `wizard|${poseKey(pose)}`, originRow: WIZARD_ORIGIN_ROW,
     }),
     paintWeapon: (c, v) => paintWizardStaff(c, {
-      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour, rig: WIZARD_ART.rig(v.pose, lookFor('wizard')),
+      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour, rig: WIZARD_ART.rig(v.pose),
     }),
     hook: 'Homing glass cannon', range: 4, damage: 5,
     skills: { main: 'Homing bolts that seek the nearest target',
@@ -1757,14 +1757,14 @@ const CHAR_PANELS = [
     // Posed (see src/render/pose.ts). The spear is held behind the shield, so
     // the panel paints it under the body.
     preview: (frame, pose) => ({
-      grid: KNIGHT_ARTS.normal.grid(pose, SP_TRIM.knightNormal, lookFor('knight')), sprite: KNIGHT_SPRITE,
-      key: `knight|${lookFor('knight')}|${poseKey(pose)}`, originRow: KNIGHT_ORIGIN_ROW,
+      grid: KNIGHT_ARTS.normal.grid(pose, SP_TRIM.knightNormal), sprite: KNIGHT_SPRITE,
+      key: `knight|${poseKey(pose)}`, originRow: KNIGHT_ORIGIN_ROW,
     }),
     weaponLayer: 'under',
     paintWeapon: (c, v) => paintKnightWeapon(c, {
       aim: v.aim, push: v.act ? Math.sin(v.act.thrust * Math.PI) * KNIGHT_PREVIEW_THRUST : 0,
       weapon: { kind: 'spear', reach: KNIGHT_PREVIEW_REACH, tip: 'steel' },
-      rig: KNIGHT_ARTS.normal.rig(v.pose, lookFor('knight')), wash: (colour) => colour,
+      rig: KNIGHT_ARTS.normal.rig(v.pose), wash: (colour) => colour,
     }),
     hook: 'Armoured brawler', range: 1, damage: 3,
     skills: { main: 'Long spear at melee reach, hits twice',
@@ -1776,12 +1776,12 @@ const CHAR_PANELS = [
     // Posed, as the archer is: the panel shows the routine's pose, and the
     // crossbow leaves the shoulder that pose puts it at.
     preview: (frame, pose) => ({
-      grid: RANGER_ART.grid(pose, SP_TRIM.ranger, lookFor('ranger')), sprite: RANGER_SPRITE,
-      key: `ranger|${lookFor('ranger')}|${poseKey(pose)}`, originRow: RANGER_ORIGIN_ROW,
+      grid: RANGER_ART.grid(pose, SP_TRIM.ranger), sprite: RANGER_SPRITE,
+      key: `ranger|${poseKey(pose)}`, originRow: RANGER_ORIGIN_ROW,
     }),
     paintWeapon: (c, v) => paintRangerCrossbow(c, {
       aim: v.aim, load: v.act && v.act.recoil > 0 ? 'spent' : 'loaded',
-      trim: SP_TRIM.ranger, wash: (colour) => colour, rig: RANGER_ART.rig(v.pose, lookFor('ranger')),
+      trim: SP_TRIM.ranger, wash: (colour) => colour, rig: RANGER_ART.rig(v.pose),
     }),
     hook: 'Fast skirmisher', range: 3, damage: 2,
     skills: { main: 'Crossbow burst of three weaker bolts',
@@ -1793,11 +1793,11 @@ const CHAR_PANELS = [
     // Posed, as the archer is: the panel shows the routine's pose, and the
     // charge sits in the hand that pose gives.
     preview: (frame, pose) => ({
-      grid: SAPPER_ART.grid(pose, SP_TRIM.sapper, lookFor('sapper')), sprite: SAPPER_SPRITE,
-      key: `sapper|${lookFor('sapper')}|${poseKey(pose)}`, originRow: SAPPER_ORIGIN_ROW,
+      grid: SAPPER_ART.grid(pose, SP_TRIM.sapper), sprite: SAPPER_SPRITE,
+      key: `sapper|${poseKey(pose)}`, originRow: SAPPER_ORIGIN_ROW,
     }),
     paintWeapon: (c, v) => paintSapperCharge(c, {
-      aim: v.aim, fuse: 'lit', t: v.t, wash: (colour) => colour, rig: SAPPER_ART.rig(v.pose, lookFor('sapper')),
+      aim: v.aim, fuse: 'lit', t: v.t, wash: (colour) => colour, rig: SAPPER_ART.rig(v.pose),
     }),
     hook: 'Bombs and pitchfork', range: 2, damage: 3,
     skills: { main: 'Ten bombs, pitchfork when the pouch empties',
@@ -3927,7 +3927,7 @@ function drawAbilityFx() {
     if (archerDraw.on || archerLoose > 0) {
       paintPowerDraw(ctx, {
         x: player.x, y: player.y + CONFIG.hudHeight, aim: player.aimAngle,
-        shoulder: archerWorldShoulder(archerPose(), lookFor('archer'), player.facing === -1 ? -1 : 1),
+        shoulder: archerWorldShoulder(archerPose(), player.facing === -1 ? -1 : 1),
         draw: archerDrawFrac(), recoil: archerLoose / ARCHER_LOOSE_SECS,
         power: archerLoosePower, t: loopT,
       });
@@ -11807,11 +11807,10 @@ function drawWizard() {
   // The body in this frame's pose (see src/render/heroes/wizard.ts): a walk,
   // an idle breath, a cast or a recoil, picked by the one rule a match uses too.
   const wPose = wizardPose();
-  const wLook = lookFor('wizard');
-  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard, wLook,
+  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(wBody.canvas, wBody.dx, wBody.dy);
-  const wRig = WIZARD_ART.rig(wPose, wLook);
+  const wRig = WIZARD_ART.rig(wPose);
 
   // The staff is not part of the body grid: it turns to the aim, and the orb
   // on its end is where the bolt cooldown is reported. One painter, shared
@@ -12044,8 +12043,7 @@ function drawPlayer() {
   // an idle breath, a draw, a release or a recoil, picked by the one rule a
   // match uses too.
   const aPose = archerPose();
-  const aLook = lookFor('archer');
-  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer, aLook,
+  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   // The bow is not part of the body grid: it swings to the aim, bends through a
@@ -12057,7 +12055,7 @@ function drawPlayer() {
     recoil: archerLoose / ARCHER_LOOSE_SECS,
     trim: SP_TRIM.archer,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
-    rig: ARCHER_ART.rig(aPose, aLook),
+    rig: ARCHER_ART.rig(aPose),
   });
 
   // Shield halo, round the taller body.
@@ -12293,8 +12291,7 @@ function drawRanger() {
   // 2. The body in this frame's pose (see src/render/heroes/ranger.ts), picked
   // by the one rule a match uses too.
   const rPose = rangerPose();
-  const rLook = lookFor('ranger');
-  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger, rLook,
+  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   // Momentum's afterimage, under the body. The SAME cached canvas the body
   // uses, so a ghost costs one drawImage and no grid build at all -- which is
@@ -12331,7 +12328,7 @@ function drawRanger() {
       load: crossbowReload > 0 ? 'spent' : 'loaded',
       trim: SP_TRIM.ranger,
       wash: (colour) => (flashOn ? '#ffffff' : colour),
-      rig: RANGER_ART.rig(rPose, rLook),
+      rig: RANGER_ART.rig(rPose),
     });
   } else {
     drawPitchfork(localAngle);
@@ -12383,8 +12380,7 @@ function drawSapper() {
   // 2. The body in this frame's pose (see src/render/heroes/sapper.ts): a
   // walk, an idle breath, a throw or a recoil, picked by the rule a match uses.
   const sPose = sapperPose();
-  const sLook = lookFor('sapper');
-  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper, sLook,
+  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
@@ -12410,7 +12406,7 @@ function drawSapper() {
     fuse: sapperChargeCD <= 0 ? 'lit' : 'dead',
     t: loopT,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
-    rig: SAPPER_ART.rig(sPose, sLook),
+    rig: SAPPER_ART.rig(sPose),
   });
 
   ctx.restore();
@@ -12496,8 +12492,7 @@ function drawKnight() {
   const kTrim = fsActive ? SP_TRIM.knightFireSword : SP_TRIM.knightNormal;
   const kArt  = KNIGHT_ARTS[kKind];
   const kPose = knightPose();
-  const kLook = lookFor('knight');
-  const kRig  = kArt.rig(kPose, kLook);
+  const kRig  = kArt.rig(kPose);
 
   // ── Weapon ───────────────────────────────────────────────────────────────
   // Held in the far hand and out from behind the shield, so it goes down
@@ -12514,7 +12509,7 @@ function drawKnight() {
     wash,
   });
 
-  const body = heroCanvas(kArt, kPose, kTrim, kLook, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  const body = heroCanvas(kArt, kPose, kTrim, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Bloodlust, over the helm. Painted inside the mirrored transform, which is
@@ -13451,7 +13446,7 @@ function drawFallenSoldier(f) {
   ctx.translate(f.x, f.y + CONFIG.hudHeight);
   drawSoldierShadow();
   if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', lookFor('soldiers'), TRUE_COLOURS);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
@@ -13507,7 +13502,7 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', lookFor('soldiers'),
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
@@ -14272,7 +14267,7 @@ function drawCommander() {
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', lookFor('commander'),
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
   ctx.drawImage(body.canvas, body.dx, body.dy);

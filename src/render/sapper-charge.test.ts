@@ -23,14 +23,14 @@ const IDLE: Pose = { kind: 'idle', frame: 0 };
 function paint(pose: Pose, over: Partial<ChargePose> = {}) {
   const { ctx, rects } = recorder();
   paintSapperCharge(ctx, {
-    aim: 0, fuse: 'lit' as Fuse, t: 0, wash: (c) => c, rig: SAPPER_ART.rig(pose, 'a'), ...over,
+    aim: 0, fuse: 'lit' as Fuse, t: 0, wash: (c) => c, rig: SAPPER_ART.rig(pose), ...over,
   });
   return rects;
 }
 
 describe('the held charge', () => {
   it('sits out along the aim from the elbow the pose gives', () => {
-    const rig = SAPPER_ART.rig(IDLE, 'a');
+    const rig = SAPPER_ART.rig(IDLE);
     if (rig.hold.kind !== 'aimed') throw new Error('idle holds the charge on the aim');
     const ahead = chargeCentre({ aim: 0, rig })!;
     const below = chargeCentre({ aim: Math.PI / 2, rig })!;
@@ -43,7 +43,7 @@ describe('the held charge', () => {
   });
 
   it('stays in the baked hand through the wind-up, wherever the aim is', () => {
-    const rig = SAPPER_ART.rig({ kind: 'attack', frame: 0 }, 'b');
+    const rig = SAPPER_ART.rig({ kind: 'attack', frame: 0 });
     expect(chargeCentre({ aim: 0, rig })).toEqual(chargeCentre({ aim: 2, rig }));
   });
 

@@ -331,12 +331,11 @@ function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Sil
 function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the archer's drawn poses (see heroes/archer.ts),
   // and the bow arm leaves the shoulder that pose puts it at.
-  const look = lookFor('archer');
-  const { canvas, dx, dy } = heroCanvas(ARCHER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(ARCHER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintArcherBow(ctx, {
     aim: p.aim, draw: p.draw, recoil: 0, trim: p.trim,
-    wash: (x) => shade(p, x), rig: ARCHER_ART.rig(p.body, look),
+    wash: (x) => shade(p, x), rig: ARCHER_ART.rig(p.body),
   });
 }
 
@@ -351,12 +350,11 @@ function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
  * shown loaded.
  */
 function paintRanger(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const look = lookFor('ranger');
-  const { canvas, dx, dy } = heroCanvas(RANGER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(RANGER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintRangerCrossbow(ctx, {
     aim: p.aim, load: 'loaded', trim: p.trim,
-    wash: (x) => shade(p, x), rig: RANGER_ART.rig(p.body, look),
+    wash: (x) => shade(p, x), rig: RANGER_ART.rig(p.body),
   });
 }
 
@@ -368,11 +366,10 @@ function paintSapper(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the sapper's drawn poses (see heroes/sapper.ts),
   // and the charge is held from the hand that pose puts it in. No cooldown
   // crosses the wire, so a networked sapper's fuse always burns.
-  const look = lookFor('sapper');
-  const { canvas, dx, dy } = heroCanvas(SAPPER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(SAPPER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintSapperCharge(ctx, {
-    aim: p.aim, fuse: 'lit', t: p.t, wash: (x) => shade(p, x), rig: SAPPER_ART.rig(p.body, look),
+    aim: p.aim, fuse: 'lit', t: p.t, wash: (x) => shade(p, x), rig: SAPPER_ART.rig(p.body),
   });
 }
 
@@ -383,12 +380,11 @@ function paintSapper(ctx: CanvasRenderingContext2D, p: Pose): void {
 function paintWizard(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the wizard's drawn poses (see heroes/wizard.ts),
   // and the staff arm leaves the shoulder that pose puts it at.
-  const look = lookFor('wizard');
-  const { canvas, dx, dy } = heroCanvas(WIZARD_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(WIZARD_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   // No cooldown crosses the wire, so a networked wizard shows no charge ring.
   paintWizardStaff(ctx, {
-    aim: p.aim, t: p.t, cooldown: null, wash: (c) => shade(p, c), rig: WIZARD_ART.rig(p.body, look),
+    aim: p.aim, t: p.t, cooldown: null, wash: (c) => shade(p, c), rig: WIZARD_ART.rig(p.body),
   });
 }
 
@@ -400,9 +396,8 @@ function paintKnight(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the knight's drawn poses (see heroes/knight.ts).
   // The spear is held in the far hand, out from behind the shield, so it goes
   // down before the body. A match has no fire-sword state, so the body is
-  // always the normal kind; the team trim is the plume, the shield's device
-  // and, in look B, the tabard's cross and hem.
-  const look = lookFor('knight');
+  // always the normal kind; the team trim is the cross on the tabard and the
+  // cross on the shield.
   const art = KNIGHT_ARTS.normal;
   paintKnightWeapon(ctx, {
     aim: p.aim,
@@ -410,9 +405,9 @@ function paintKnight(ctx: CanvasRenderingContext2D, p: Pose): void {
     // to decide the hit, so what looks like a near miss was one.
     push: Math.sin(p.swing * Math.PI) * SPEAR_THRUST,
     weapon: { kind: 'spear', reach: SPEAR_REACH, tip: p.swing >= 0.2 && p.swing < 0.72 ? 'flash' : 'steel' },
-    rig: art.rig(p.body, look),
+    rig: art.rig(p.body),
     wash: (x) => shade(p, x),
   });
-  const { canvas, dx, dy } = heroCanvas(art, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(art, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
 }
