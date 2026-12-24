@@ -116,7 +116,7 @@ import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer'
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
 import {
-  chestCanvas, daylightCanvas, discCanvas, doorCanvas, flameCanvas, flameFrame, keyCanvas, lockState, plateCanvas, shadowCanvas, torchCanvas,
+  chestCanvas, discCanvas, doorCanvas, flameCanvas, flameFrame, keyCanvas, lockState, plateCanvas, shadowCanvas, torchCanvas,
 } from '../render/maze-objects';
 import { bossCanvas } from '../render/foes/boss-kit';
 import {
@@ -13620,25 +13620,19 @@ function drawChest(at) {
 }
 
 /**
- * The exit, timber in a stone arch until the golden key turns it into daylight.
+ * The exit: timber in a stone arch. Opening it starts the next stage in the
+ * same step, so it is only ever drawn shut.
  */
 function drawDoor(at) {
-  const door = doorCanvas(lockState(at.opened)), shade = shadowCanvas(13, 3);
+  const door = doorCanvas(), shade = shadowCanvas(13, 3);
   ctx.save(); ctx.translate(at.x, at.y + CONFIG.hudHeight);
   ctx.drawImage(shade.canvas, shade.dx, 14 + shade.dy);
   ctx.drawImage(door.canvas, door.dx, door.dy);
-  if (at.opened) {
-    const pulse = 0.6 + 0.4*Math.sin(loopT*2.5), light = daylightCanvas();
-    ctx.shadowColor = '#FFE8B0'; ctx.shadowBlur = 10 + 6*pulse;
-    ctx.globalAlpha = 0.2 + 0.35*pulse;
-    ctx.drawImage(light.canvas, light.dx, light.dy);
-  } else {
-    // The plate alone glows: it is the part a key opens.
-    const plate = plateCanvas();
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 5 + 3*Math.sin(loopT*3);
-    ctx.drawImage(plate.canvas, plate.dx, plate.dy);
-  }
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  // The plate alone glows: it is the part a key opens.
+  const plate = plateCanvas();
+  ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 5 + 3*Math.sin(loopT*3);
+  ctx.drawImage(plate.canvas, plate.dx, plate.dy);
+  ctx.shadowBlur = 0;
   ctx.restore();
 }
 

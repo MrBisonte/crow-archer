@@ -173,7 +173,7 @@ function paintArch(g: PixelGrid): void {
   pixelRect(g, 10, 2, 1, 4, ARCH.joint);
 }
 
-/** The door shut: four planks, three iron straps with studs. */
+/** The door itself: four planks, three iron straps with studs. */
 function paintTimber(g: PixelGrid): void {
   eachOpening((x, row) => {
     const plank = (x - 6) % 4;
@@ -188,49 +188,26 @@ function paintTimber(g: PixelGrid): void {
   }
 }
 
-/** The way out: worn steps climbing into daylight. */
-function paintDaylight(g: PixelGrid): void {
-  const sky = ['#fffbe6', '#fff3c8', '#ffe8b0', '#f4d08a'];
-  eachOpening((x, row) => {
-    const step = Math.floor((row - 12) / 4);
-    const inset = 3 - step;
-    if (row < 12) { setPixel(g, x, OPENING.top + row, sky[row < 4 ? 1 : 0]!); return; }
-    const on = Math.abs(x + 0.5 - OPENING.mid) < 8 - inset;
-    const lip = (row - 12) % 4 === 0;
-    setPixel(g, x, OPENING.top + row, on ? (lip ? sky[0]! : [sky[2], sky[2], sky[3], '#dcb06c'][step]!) : '#c79a5c');
-  });
-}
-
-/** The door, shut without its lock plate, or open. */
-export const doorGrid = memoBy((state: LockState) => state, (state: LockState): PixelGrid => {
+/** The door, without its lock plate. It has no open look: opening it starts the next stage in the same step. */
+export const doorGrid = memoBy(() => 'door', (): PixelGrid => {
   const g = makePixelGrid(DOOR_FRAME.w, DOOR_FRAME.h);
   paintArch(g);
-  if (state === 'shut') paintTimber(g); else paintDaylight(g);
+  paintTimber(g);
   return selectiveOutline(g, INK);
 });
 
 /** The canvas of the door. */
-export const doorCanvas = (state: LockState): Placed => placed(`door|${state}`, doorGrid(state), DOOR_FRAME);
+export const doorCanvas = (): Placed => placed('door', doorGrid(), DOOR_FRAME);
 
 const PLATE_FRAME: Frame = { w: 10, h: 12, col: 5, row: 4 };
 
-/** The gold lock plate of the shut door. Its own sprite, because only the plate glows. */
+/** The gold lock plate of the door. Its own sprite, because only the plate glows. */
 export const plateGrid = memoBy(() => 'plate', (): PixelGrid => outlined(PLATE_FRAME, [
   '.GGGGgg.', 'GGgggggd', 'Ggkkkkgd', 'Ggkkkkgd', 'GggkkgDd', 'GggkkgDd', 'GggkkgDd', 'gggggDDd', '.dddddd.', '..DDDD..',
 ], WOOD));
 
 /** The canvas of the lock plate. */
 export const plateCanvas = (): Placed => placed('plate', plateGrid(), PLATE_FRAME);
-
-/** Daylight over the open doorway, drawn at a changing alpha for the pulse. */
-export const daylightGrid = memoBy(() => 'daylight', (): PixelGrid => {
-  const g = makePixelGrid(DOOR_FRAME.w, DOOR_FRAME.h);
-  eachOpening((x, row) => { if (row < 24) setPixel(g, x, OPENING.top + row, '#fff6d6'); });
-  return g;
-});
-
-/** The canvas of the daylight. */
-export const daylightCanvas = (): Placed => placed('daylight', daylightGrid(), DOOR_FRAME);
 
 // ---------------------------------------------------------------------------
 // Keys

@@ -17,7 +17,7 @@ const SILVER = '#D0D8E8', GOLD = '#FFB400';
 
 const GRIDS: readonly (readonly [string, () => PixelGrid])[] = [
   ['the shut chest', () => chestGrid('shut')], ['the open chest', () => chestGrid('open')],
-  ['the shut door', () => doorGrid('shut')], ['the open door', () => doorGrid('open')], ['the lock plate', () => plateGrid()],
+  ['the door', () => doorGrid()], ['the lock plate', () => plateGrid()],
   ['the silver key', () => keyGrid('silver', SILVER)], ['the golden key', () => keyGrid('golden', GOLD)],
   ['the cold torch', () => torchGrid('cold')], ['the lit torch', () => torchGrid('lit')],
   ...Array.from({ length: FLAME_FRAMES }, (_, i) => [`flame ${i}`, () => flameGrid(i)] as const),
@@ -135,7 +135,7 @@ describe('the maze objects in a frame of the game', () => {
     expect(glowOf(byDoor, chestCanvas('shut').canvas)).toBeGreaterThan(0);
     expect(glowOf(byDoor, plateCanvas().canvas)).toBeGreaterThan(0);
     // The door itself is stone and timber: only the plate a key opens glows.
-    expect(glowOf(byDoor, doorCanvas('shut').canvas)).toBe(0);
+    expect(glowOf(byDoor, doorCanvas().canvas)).toBe(0);
     expect(glowOf(frameAt(chest), chestCanvas('shut').canvas)).toBeGreaterThan(0);
   });
 
