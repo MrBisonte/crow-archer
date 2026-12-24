@@ -91,6 +91,11 @@ import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/he
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { lookFor } from '../render/heroes/looks';
 import {
+  CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, CROW_LOOK_NAME, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
+  KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
+  closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
+} from '../render/foes/crows';
+import {
   selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release,
 } from '../render/pose';
 import { paintWizardStaff } from '../render/wizard-staff';
@@ -5333,7 +5338,7 @@ function initGame() {
   knightCharge.on = false; knightDash.timer = 0; knightDash.bossHit = false; knightDash.chained = false;
   knightChargeTick = 0; knightChargeCD = 0;
   shootPressed = false;
-  arrows = []; pickups = []; particles = []; dynamites = []; satchels = []; fires = []; floaters = []; shockRings = [];
+  arrows = []; pickups = []; particles = []; dynamites = []; satchels = []; fires = []; floaters = []; shockRings = []; crowFalls = [];
   // WARD FEATHER, if it has been bought, is the only thing that opens a run
   // with the shield already up; without it this is the plain reset it was.
   playerHP = FEATHERS.maxHP(); playerHitFlash = 0; killCount = 0; skeletonKillCount = 0; dropStreak = 0; playerShield = FEATHERS.wardStart();
@@ -7252,6 +7257,7 @@ function killCrow(j) {
   STREAK.onKill();
   // Cosmetics (sound, death burst, score/feather floaters) run in the handler.
   events.emit({ type: 'CROW_KILLED', x: c.x, y: c.y, white: c.white, earned });
+  crowFalls.push({ x: c.x, y: c.y, kind: c.white ? 'white' : 'normal', facing: c.facing || -1, secs: 0 });
   // Guaranteed drop every 3rd kill; random ~25% otherwise; HANDICAP can boost drop rate
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
@@ -8088,6 +8094,7 @@ function updateCrows(dt) {
     // decide anything while the mesh is on it.
     if (c.heldTimer > 0) { c.heldTimer = Math.max(0, c.heldTimer - dt); continue; }
     c.wingPhase += dt * (c.white ? 14 : 12);
+    const x0 = c.x;
     if (c.state === 'passive') {
       const spd = (c.white ? CONFIG.whiteCrowPassiveSpeed : CONFIG.crowPassiveSpeed) * HANDICAP.crowSpeedMod() * enemySpeedMult(c);
       c.x -= spd * dt;
@@ -8101,11 +8108,16 @@ function updateCrows(dt) {
       // ── Aggro state ───────────────────────────────────────────────────────
       c.aggroTimer -= dt;
       const dx = player.x - c.x, dy = player.y - c.y, dist = Math.hypot(dx, dy);
-      if (dist < 14) { damagePlayer(1, i); if (i < crows.length) { c.state = 'passive'; c.baseY = c.y; c.path = null; } continue; }
+      if (dist < 14) { damagePlayer(1, i); if (i < crows.length) { c.state = 'passive'; c.baseY = c.y; c.path = null; c.peckedAt = gameTime; } continue; }
       const spd = (c.white ? CONFIG.whiteCrowAggroSpeed : CONFIG.crowAggroSpeed) * HANDICAP.crowSpeedMod() * waveCrowAggroMult() * enemySpeedMult(c);
       chaseAlongPath(c, spd, dt);
       if (c.aggroTimer <= 0) { c.state = 'passive'; c.baseY = c.y; c.path = null; }
     }
+    // Faces the way it actually moved, which the body is drawn turned to. A
+    // passive crow wraps from the left edge back to the right; that jump is
+    // not a flight, so it is not a turn.
+    const moved = c.x - x0;
+    if (Math.abs(moved) > 0.01 && Math.abs(moved) < CONFIG.tileSize) c.facing = moved > 0 ? 1 : -1;
   }
 }
 
@@ -12840,63 +12852,6 @@ function drawSatchels() {
   }
 }
 
-const CROW_SPRITE = { w: 20, h: 16 };
-
-// White is a persistent enemy kind (c.white), not just the entrance's
-// blink-white telegraph — drawCrow below picks this palette for both.
-// The normal crow's rim and highlight are light because its body is as dark as the floor.
-const CROW_PALETTES = {
-  normal: { body: '#141414', bodyHi: '#64708A', feather: '#2A2A2A', edge: '#A8B8CC', beak: '#FFB400', beakHi: '#FFD966' },
-  white:  { body: '#E4E4E4', bodyHi: '#FFFFFF', feather: '#C8C8C8', edge: '#A8A8A8', beak: '#FF1F1F', beakHi: '#FF6A5A' },
-};
-
-/** frame 'a'/'b' are the two extremes of the flap, 'mid' the level pass
- * between them — see animFrame3. Body/tail/beak stay put; only the wing
- * mass moves, same simplification drawSkeleton's legs use below. */
-function buildCrowGrid(kind, frame) {
-  const C = CROW_PALETTES[kind];
-  const g = makePixelGrid(CROW_SPRITE.w, CROW_SPRITE.h);
-
-  // Wings are the highlight tone, not the body tone — pixelOutline only
-  // seams the outer silhouette, so two overlapping same-color shapes fuse
-  // into one blob without a distinct fill to tell them apart.
-  const wing = frame === 'a' ? { x: 9, y: 11, rx: 6, ry: 2.2 }    // lowered, spread below
-             : frame === 'b' ? { x: 9, y: 3, rx: 5, ry: 2 }       // raised, folded over the back
-             :                 { x: 8, y: 7.5, rx: 6.5, ry: 1.6 }; // level, spread to the sides
-  pixelEllipse(g, wing.x, wing.y, wing.rx, wing.ry, C.bodyHi);
-  // Two flight-feather splits, each cut to the wing's own height where it
-  // lands — the crow king's wing gets the same read at three times the size.
-  for (const i of [-1, 1]) {
-    const dx = (i * wing.rx) / 2;
-    const half = wing.ry * Math.sqrt(Math.max(0, 1 - (dx / wing.rx) ** 2));
-    pixelRect(g, Math.round(wing.x + dx), Math.round(wing.y - half), 1, Math.max(1, Math.round(half * 2)), C.feather);
-  }
-
-  // Tail, trailing right (crow flies left, tail streams behind)
-  pixelEllipse(g, 15, 7, 3, 1.6, C.body);
-
-  // Body, drawn over the wing root so the silhouette reads front-to-back
-  pixelEllipse(g, 11, 7.5, 5, 3.3, C.body);
-  pixelEllipse(g, 9, 6, 2.5, 1.4, C.bodyHi); // lit crown and nape
-  // The tail is the body's own colour and the body is painted over its root,
-  // so without a seam where they meet the silhouette has no tail at all.
-  pixelRect(g, 15, 6, 1, 3, C.feather);
-  pixelRect(g, 8, 9, 5, 1, C.feather); // breast/wing seam
-
-  // Beak, pointing left (crow flies left), with a lit upper mandible
-  pixelRect(g, 3, 7, 3, 1, C.beak);
-  setPixel(g, 2, 7, C.beak);
-  pixelRect(g, 4, 6, 2, 1, C.beakHi);
-
-  return pixelOutline(g, C.edge);
-}
-
-const _crowGrids = {};
-function crowGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _crowGrids[key] || (_crowGrids[key] = buildCrowGrid(kind, frame));
-}
-
 /**
  * The rime over anything an ice bomb caught: a blue wash, a brighter shell,
  * and a few crystals. Drawn over the finished sprite rather than by recolouring
@@ -12937,6 +12892,20 @@ function drawFrozenOverlay(e) {
   ctx.restore();
 }
 
+/**
+ * A crow's pose this frame, from what the run knows about it: a fresh hit, a
+ * dive closing on the hero or a peck that just landed, and whether a net is
+ * holding it in the air. See `crowPose` in src/render/foes/crows.ts.
+ */
+function crowPoseOf(c) {
+  const hurt = c.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - c.hitFlash) : UNHURT;
+  const dive = c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
+    : c.peckedAt !== undefined ? pecked(gameTime - c.peckedAt)
+    : CRUISE;
+  const motion = c.heldTimer > 0 ? Motion.STILL : Motion.MOVING;
+  return crowPose({ hurt, dive, motion, wingPhase: c.wingPhase, clock: loopT + (c.entityPhase || 0) });
+}
+
 function drawCrow(c) {
   const cx = c.x, cy = c.y + CONFIG.hudHeight;
   let alpha = 1;
@@ -12953,8 +12922,9 @@ function drawCrow(c) {
   const flashOn = c.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
 
   const kind  = isWhite ? 'white' : 'normal';
-  const frame = animFrame3(c.wingPhase);
-  const grid  = crowGrid(kind, frame);
+  const look  = lookFor(CROW_LOOK_NAME);
+  const pose  = crowPoseOf(c);
+  const grid  = CROW_ART.grid(kind, pose, look);
   const eyeCol   = isWhite ? '#FF1F1F' : '#FFB400';
   const glintCol = isWhite ? '#FFFFFF' : '#FF1F1F';
   const shadowFill = isWhite ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.35)';
@@ -12968,32 +12938,40 @@ function drawCrow(c) {
   ctx.fillStyle = shadowFill;
   ctx.beginPath(); ctx.ellipse(0, 6, 7, 1.8, 0, 0, Math.PI*2); ctx.fill();
 
-  // 2. Pixel-art body (see buildCrowGrid). The flap cycle is 3 baked frames
-  // (animFrame3), not a rotated overlay — a silhouette that never stops
-  // moving needs real frames to read as pixel art instead of a frozen pose.
-  const cSpriteDx = -(CROW_SPRITE.w) / 2;
-  const cSpriteDy = -8 + Math.round(bobY);
+  // 2. Pixel-art body, posed (see src/render/foes/crows.ts). Authored facing
+  // +x and mirrored to the way the crow is flying; a passive crow crosses
+  // leftward, so that is the default.
+  ctx.save();
+  ctx.scale(c.facing || -1, 1);
+  const cSpriteDx = -CROW_SPRITE.w / 2;
+  const cSpriteDy = -CROW_ORIGIN_ROW + Math.round(bobY);
+  const cKey = `crow|${kind}|${look}|${poseKey(pose)}`;
   const cCanvas = flashOn
-    ? spriteFlashCanvas(`crow|${frame}`, grid, CROW_SPRITE.w, CROW_SPRITE.h, '#ffffff')
-    : spriteCanvas(`crow|${kind}|${frame}`, grid, CROW_SPRITE.w, CROW_SPRITE.h);
+    ? spriteFlashCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h, '#ffffff')
+    : spriteCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(cCanvas, cSpriteDx, cSpriteDy);
   ctx.shadowBlur = 0;
 
-  // 3. Eye — stamped glow, one per (color, blur step) across the whole flock
-  const eyeStamp = glowDotStamp(eyeCol, 1.2, eyeBlur);
-  ctx.drawImage(eyeStamp, cSpriteDx + 5 - eyeStamp.width / 2, cSpriteDy + 6 - eyeStamp.height / 2);
-
-  // 4. Eye glint (2×2 when aggro, 1×1 otherwise)
-  if (isAggro) {
-    const gs = glowRectStamp('#FF1F1F', 2, 2, 5);
-    ctx.drawImage(gs, cSpriteDx + 6 - gs.width / 2, cSpriteDy + 7 - gs.height / 2);
-  } else {
-    ctx.fillStyle = glintCol;
-    ctx.fillRect(cSpriteDx + 5, cSpriteDy + 6, 1, 1);
+  // 3. Eye: stamped glow, one per (color, blur step) across the whole flock,
+  // on the eye cell the pose puts it at. A shut eye has no glow.
+  const eye = CROW_ART.eye(kind, pose, look);
+  if (eye) {
+    const ex = eye.x, ey = eye.y + Math.round(bobY);
+    const eyeStamp = glowDotStamp(eyeCol, 1.2, eyeBlur);
+    ctx.drawImage(eyeStamp, ex - eyeStamp.width / 2, ey - eyeStamp.height / 2);
+    // 4. Eye glint (2x2 when aggro, 1x1 otherwise)
+    if (isAggro) {
+      const gs = glowRectStamp('#FF1F1F', 2, 2, 5);
+      ctx.drawImage(gs, ex + 0.5 - gs.width / 2, ey + 0.5 - gs.height / 2);
+    } else {
+      ctx.fillStyle = glintCol;
+      ctx.fillRect(Math.floor(ex), Math.floor(ey), 1, 1);
+    }
   }
+  ctx.restore();
 
-  // Aggro pulse ring — layered on top
+  // Aggro pulse ring, layered on top
   if (isAggro) {
     const pAlpha = 0.55 - 0.4 * Math.pow(Math.sin(pulsePhase), 2);
     const ringR  = 10 + 3 * Math.sin(pulsePhase);
@@ -13008,7 +12986,7 @@ function drawCrow(c) {
   // information.
   if (c.maxHp > 1) {
     const pipW = 3, gap = 1, total = c.maxHp * pipW + (c.maxHp - 1) * gap;
-    const startX = -total / 2, pipY = bobY - 10;
+    const startX = -total / 2, pipY = bobY - 13;
     for (let p = 0; p < c.maxHp; p++) {
       ctx.fillStyle = p < c.hp ? '#FF1F1F' : 'rgba(255,255,255,0.25)';
       ctx.fillRect(startX + p * (pipW + gap), pipY, pipW, 2);
@@ -13016,6 +12994,36 @@ function drawCrow(c) {
   }
 
   ctx.restore();
+}
+
+/**
+ * Shot crows falling out of the air. Cosmetic: the crow itself left `crows`
+ * the moment it died, so nothing here can be hit, block a shot or count
+ * toward a wave. Each tumbles through its death frames onto the ground row,
+ * lies there, and fades.
+ */
+let crowFalls = [];
+
+function updateCrowFalls(dt) {
+  for (let i = crowFalls.length - 1; i >= 0; i--) {
+    crowFalls[i].secs += dt;
+    if (crowFalls[i].secs >= CROW_FALL_SECS) crowFalls.splice(i, 1);
+  }
+}
+
+function drawCrowFalls() {
+  const look = lookFor(CROW_LOOK_NAME);
+  for (const f of crowFalls) {
+    const pose = crowFallPose(f.secs);
+    const grid = CROW_ART.grid(f.kind, pose, look);
+    ctx.save();
+    ctx.globalAlpha = crowFallAlpha(f.secs);
+    ctx.translate(f.x, f.y + CONFIG.hudHeight);
+    ctx.scale(f.facing, 1);
+    ctx.drawImage(spriteCanvas(`crow|${f.kind}|${look}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h),
+      -CROW_SPRITE.w / 2, -CROW_ORIGIN_ROW);
+    ctx.restore();
+  }
 }
 
 // One palette per wave kind. `aura` is null for a normal skeleton so the
@@ -13661,77 +13669,43 @@ function drawFloaters() {
   ctx.globalAlpha = 1;
 }
 
-const CROW_KING_SPRITE = { w: 64, h: 44 };
-
-// One boss, no kind variants, so a plain palette object — not a
-// Record<Kind,X> table, there is no second row this would ever need.
-const CROW_KING_PALETTE = {
-  body: '#0A0A0A', bodyHi: '#2A0A0A', feather: '#1A1A1A',
-  wing: '#5A0808', wingHi: '#8A1010',
-  beak: '#3A0606', beakHi: '#6A1010',
-  crown: '#0A0A0A', crownRim: '#5A0808', crownHi: '#8A1010', jewel: '#FFB400',
-  edge: '#000000',
-};
-
-/** frame 'a'/'b' are the two flap extremes, 'mid' the level pass between
- * them — see animFrame3. Same simplification as the regular crow: crown,
- * beak, and body stay put, only the wing mass moves. */
-function buildCrowKingGrid(frame) {
-  const C = CROW_KING_PALETTE;
-  const g = makePixelGrid(CROW_KING_SPRITE.w, CROW_KING_SPRITE.h);
-
-  const wing = frame === 'a' ? { x: 30, y: 35, rx: 20, ry: 6, c: C.wing }    // lowered, spread below
-             : frame === 'b' ? { x: 30, y: 11, rx: 17, ry: 6, c: C.wingHi }  // raised, folded over the back
-             :                 { x: 28, y: 24, rx: 22, ry: 5, c: C.wing };   // level, spread to the sides
-  pixelEllipse(g, wing.x, wing.y, wing.rx, wing.ry, wing.c);
-  // Flight-feather splits, each cut to the wing's own height where it lands,
-  // so a slab of one colour reads as separate primaries at any flap extreme.
-  for (const i of [-2, -1, 1, 2]) {
-    const dx = (i * wing.rx) / 3;
-    const half = wing.ry * Math.sqrt(Math.max(0, 1 - (dx / wing.rx) ** 2));
-    pixelRect(g, Math.round(wing.x + dx), Math.round(wing.y - half), 1, Math.max(1, Math.round(half * 2)), C.feather);
-  }
-
-  // Crown — 5 spikes, tallest in the middle. The spikes are the body's own
-  // colour, so without a lit edge down each one and a jewel at each tip the
-  // whole crown is a single silhouette that pixelOutline only seams outside.
-  const spikeXs = [16, 24, 32, 40, 48], spikeHs = [5, 8, 11, 8, 5];
-  for (let i = 0; i < 5; i++) {
-    pixelTriangleUp(g, spikeXs[i], 9, 4, spikeHs[i], C.crown);
-    for (let d = 1; d < spikeHs[i]; d++) {
-      const w = Math.max(0, Math.round(4 - (4 * d) / (spikeHs[i] - 1)));
-      setPixel(g, spikeXs[i] - w, 9 - d, C.crownHi);
-    }
-    setPixel(g, spikeXs[i], Math.max(0, 9 - spikeHs[i] + 1), C.jewel);
-  }
-  pixelRect(g, 12, 8, 40, 2, C.crownRim);
-  for (const x of [20, 28, 36, 44]) setPixel(g, x, 8, C.jewel);
-
-  // Body, drawn over the wing root and crown base
-  pixelEllipse(g, 34, 24, 20, 13, C.body);
-  pixelEllipse(g, 27, 18, 9, 5, C.bodyHi);
-  // Neck ruff, and feather chevrons over the breast. The head is the same
-  // mass as the body without a collar to cut it off.
-  pixelCurve(g, [26, 12], [20, 24], [26, 34], C.bodyHi, 30);
-  pixelCurve(g, [27, 13], [21, 24], [27, 33], C.feather, 30);
-  for (const y of [25, 29, 33]) pixelCurve(g, [32, y], [39, y + 3], [46, y], C.feather, 20);
-
-  // Beak, pointing left — a sideways taper, apex at the tip, so a column
-  // loop rather than pixelTriangleUp's upward-apex shape. The gape line
-  // along its axis is what makes it two mandibles instead of one wedge.
-  for (let i = 0; i < 6; i++) {
-    const hw = Math.round((5 * i) / 5);
-    pixelRect(g, 4 + i, 22 - hw, 1, hw * 2 + 1, C.beak);
-    setPixel(g, 4 + i, 22 - hw, C.beakHi);
-  }
-  for (let i = 1; i < 6; i++) setPixel(g, 4 + i, 22, C.edge);
-
-  return pixelOutline(g, C.edge);
+/**
+ * The crow king's pose this frame. A screech and the half second gathering
+ * for it are what the player reads to step out of range, so they come from
+ * the boss's own timers; see `kingPose` in src/render/foes/crows.ts.
+ */
+function crowKingPoseOf(b) {
+  const hurt = b.hitFlash > 0 ? struck(0.15 - b.hitFlash) : UNHURT;
+  const act = b.bstate === 'screech' ? screech(1 - b.stateTimer / CONFIG.bossScreechHalt)
+    : (b.bstate === 'orbit' || b.bstate === 'charge') && b.screchCD < KING_GATHER_SECS ? gather(1 - b.screchCD / KING_GATHER_SECS)
+    : bossDazePhase() === 'stun' ? DAZED
+    : FLY;
+  return kingPose({ life: ALIVE, hurt, act, wingPhase: b.wingPhase, clock: loopT });
 }
 
-const _crowKingGrids = {};
-function crowKingGrid(frame) {
-  return _crowKingGrids[frame] || (_crowKingGrids[frame] = buildCrowKingGrid(frame));
+/** The king's grid as a cached canvas, flat white for a flash, with its draw offset. */
+function crowKingCanvas(pose, flash) {
+  const look = lookFor(CROW_LOOK_NAME);
+  const grid = KING_ART.grid('crowking', pose, look);
+  const key = `crowking|${look}|${poseKey(pose)}`;
+  return flash
+    ? spriteFlashCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h, '#ffffff')
+    : spriteCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h);
+}
+
+/**
+ * The crow king falling out of the air while his death burst plays: he
+ * tumbles through his death frames onto the ground under where he died and
+ * fades with the sequence.
+ */
+function drawCrowKingFall(seq) {
+  const pose = kingPose({ life: { kind: 'down', secsDown: seq.timer }, hurt: UNHURT, act: FLY, wingPhase: 0, clock: loopT });
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, (1.2 - seq.timer) / 0.3));
+  ctx.translate(seq.bx, seq.by + CONFIG.hudHeight);
+  ctx.scale(-(boss.facing || 1), 1);
+  ctx.drawImage(crowKingCanvas(pose, false), -KING_SPRITE.w / 2, -KING_ORIGIN_ROW);
+  ctx.restore();
 }
 
 function drawBoss() {
@@ -13742,6 +13716,7 @@ function drawBoss() {
       ctx.fillRect(f.x-f.w/2, f.y+CONFIG.hudHeight-f.h/2, f.w, f.h); ctx.restore();
     }
   }
+  if (bossDeathSeq && boss && boss.kind === 'crowking') drawCrowKingFall(bossDeathSeq);
   if (!boss || boss.bstate === 'dead') return;
   if (boss.kind === 'dark_archer') { drawDarkArcher(); return; }
   if (boss.kind === 'dark_knight') { drawDarkKnight(); return; }
@@ -13751,7 +13726,6 @@ function drawBoss() {
   const fl = boss.hitFlash > 0;
   const bossPulse = 0.5 + 0.5 * Math.sin(loopT * 2);
   const bobY      = 1.2 * Math.sin(loopT * 1.2);   // reduced amplitude, slower bob
-  const wPhase    = boss.wingPhase;
   const bFacing   = boss.facing || 1;
 
   ctx.save(); ctx.translate(bx, by);
@@ -13794,30 +13768,30 @@ function drawBoss() {
     ctx.restore();
   }
 
-  if (fl) {
-    // Hit flash: simplified bright fill
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 28, 18, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
+  // 3. Pixel-art body, posed (see src/render/foes/crows.ts). The art faces
+  // +x; `facing` is 1 when he faces -x, so the sprite turns the other way to
+  // the corona and the shield, which are round and do not care. A hit shows
+  // as the recoil pose, its first moment as a flat white silhouette.
+  const bkPose = crowKingPoseOf(boss);
+  const bkFlash = fl && boss.hitFlash > 0.15 - CONFIG.hitFlashWhiteSecs;
+  const bkDx = -KING_SPRITE.w / 2, bkDy = -KING_ORIGIN_ROW + Math.round(bobY);
+  ctx.save();
+  ctx.scale(-1, 1);
+  ctx.drawImage(crowKingCanvas(bkPose, bkFlash), bkDx, bkDy);
+
+  // 4. Eye: the same glow-stamp technique as the skeleton's, on the eye cell
+  // the pose puts it at, with an amber core.
+  const bkEye = KING_ART.eye('crowking', bkPose, lookFor(CROW_LOOK_NAME));
+  if (bkEye && !bkFlash) {
+    const eyeBlur = 10 + 5 * Math.sin(loopT * 8);
+    const eyeStamp = glowDotStamp('#FF1F1F', 2.5, eyeBlur * 0.4);
+    const ex = bkEye.x, ey = bkEye.y + Math.round(bobY);
+    ctx.drawImage(eyeStamp, ex - eyeStamp.width / 2, ey - eyeStamp.height / 2);
+    // 5. Eye core
+    ctx.fillStyle = '#FFB400';
+    ctx.fillRect(Math.floor(ex) - 1, Math.floor(ey), 2, 2);
   }
-
-  // 3. Pixel-art body (see buildCrowKingGrid). Same 3-baked-frame flap as
-  // the regular crow, scaled up, plus the crown and stacked eyes a boss needs.
-  const bkFrame = animFrame3(wPhase);
-  const bkGrid  = crowKingGrid(bkFrame);
-  const bkDx = -(CROW_KING_SPRITE.w) / 2, bkDy = -24 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas(`crowking|${bkFrame}`, bkGrid, CROW_KING_SPRITE.w, CROW_KING_SPRITE.h), bkDx, bkDy);
-
-  // 4. Eyes — two stacked, same glow-stamp technique as the skeleton's
-  const eyeBlur = 10 + 5 * Math.sin(loopT * 8);
-  const eyeStamp = glowDotStamp('#FF1F1F', 2.5, eyeBlur * 0.4);
-  ctx.drawImage(eyeStamp, bkDx + 13 - eyeStamp.width/2, bkDy + 20 - eyeStamp.height/2);
-  ctx.drawImage(eyeStamp, bkDx + 13 - eyeStamp.width/2, bkDy + 27 - eyeStamp.height/2);
-
-  // 5. Eye cores (1×1 amber dot in each eye)
-  ctx.fillStyle = '#FFB400';
-  ctx.fillRect(bkDx + 13, bkDy + 20, 1, 1);
-  ctx.fillRect(bkDx + 13, bkDy + 27, 1, 1);
+  ctx.restore();
 
   // 6. Daze stars — old-pixel-game "seeing stars", orbiting his head. Fewer
   // and slower as bossSpeedMod()'s same phase read recovers, so the visual
@@ -14171,10 +14145,10 @@ function darkKnightGrid() { return _darkKnightGrid || (_darkKnightGrid = buildDa
  * which is plain TypeScript and imported by its own test directly.
  */
 const SPRITE_GRIDS = {
-  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: ANIM_FRAMES, build: buildCrowGrid },
+  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   skeleton:   { sprite: SKELETON_SPRITE,    kinds: ['normal', 'fire', 'ice'], frames: ANIM_FRAMES, build: buildSkeletonGrid },
   rat:        { sprite: RAT_SPRITE,         kinds: ['rat'],                   frames: ANIM_FRAMES, build: buildRatGrid },
-  crowking:   { sprite: CROW_KING_SPRITE,   kinds: ['crowking'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildCrowKingGrid(frame) },
+  crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildMinotaurGrid(frame) },
   darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['dark_archer'],           frames: ['still'],   build: () => buildDarkArcherGrid() },
   darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: ['dark_knight'],           frames: ['still'],   build: () => buildDarkKnightGrid() },
@@ -16667,6 +16641,7 @@ function render(t) {
     // three draw functions: it is the same rime over whatever was just drawn,
     // and one copy beats three that could drift.
     trace.mark('bodies');
+    drawCrowFalls();
     for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
     for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
     for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
@@ -16923,7 +16898,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -16931,14 +16906,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
@@ -17718,7 +17693,6 @@ export const devHooks = {
   },
   player: () => player,
   crows: () => crows,
-  crowGrid: (kind, frame) => crowGrid(kind, frame),
   streakBannerY: () => STREAK_BANNER_Y,
   skeletons: () => skeletons,
   mouse: () => mouse,
