@@ -16,6 +16,7 @@ import {
 } from '../net/protocol';
 import type { Transport, TransportState } from '../net/transport';
 import { LobbyController } from './lobby-controller';
+import { VALUE_X } from './lobby-screen';
 
 /** A connected transport with a hand-fed inbox. No socket, no clock. */
 class FakeTransport implements Transport {
@@ -45,14 +46,17 @@ class FakeTransport implements Transport {
   }
 }
 
-type Drawn = { readonly text: string; readonly x: number; readonly y: number };
+type Drawn = { readonly text: string; readonly x: number; readonly y: number; readonly size: number };
 
 /** A context that draws nothing and keeps every string, with where it went. */
 function recorder(): { ctx: CanvasRenderingContext2D; drawn: Drawn[] } {
   const drawn: Drawn[] = [];
   const ctx = new Proxy({} as Record<string | symbol, unknown>, {
     get: (obj, prop) => obj[prop] ?? ((...args: unknown[]): unknown => {
-      if (prop === 'fillText') drawn.push({ text: args[0] as string, x: args[1] as number, y: args[2] as number });
+      if (prop === 'fillText') {
+        const size = Number(/(\d+(?:\.\d+)?)px/.exec(String(obj['font']))?.[1]);
+        drawn.push({ text: args[0] as string, x: args[1] as number, y: args[2] as number, size });
+      }
       return { addColorStop: (): void => {}, width: 0, data: new Uint8ClampedArray(4) };
     }),
     set: (obj, prop, value): boolean => { obj[prop] = value; return true; },
@@ -222,15 +226,15 @@ describe('the lobby', () => {
     expect(says('MAZE')).toBe(true);
   });
 
-  it('changes a setting with a click on the side it points to', () => {
-    const { transport, enter, click } = open();
+  it('steps on with a click anywhere on a row, and back only on its left arrow', () => {
+    const { transport, controller, frame, enter, click } = open();
     enter(roomState([seat(0)]));
-    click('FOREST', 40);
+    click('MAP');
     click('CASTLE', -40);
-    expect(transport.sent).toEqual([
-      { type: 'SET_MAP', mapKind: 'castle' },
-      { type: 'SET_MAP', mapKind: 'forest' },
-    ]);
+    const label = frame().find((d) => d.text === 'MAP')!;
+    controller.pointerDown();
+    controller.click(label.x + VALUE_X, label.y);
+    expect(transport.sent.map((m) => (m.type === 'SET_MAP' ? m.mapKind : m.type))).toEqual(['castle', 'maze', 'castle']);
   });
 
   it('sends nothing when a guest clicks what the host picks, and says whose it is', () => {
@@ -322,6 +326,31 @@ describe('the lobby', () => {
   });
 });
 
+describe('reading the screens', () => {
+  it('writes nothing smaller than 28, which is 14 on a 1080p screen', () => {
+    const { controller, enter, frame, press } = open();
+    const seen = [...frame()];
+    press('j');
+    seen.push(...frame());
+    controller.handleKey('Escape');
+    enter(roomState([seat(0), seat(1)], { you: 1 }));
+    seen.push(...frame());
+    expect(seen.filter((d) => !(d.size >= 28)).map((d) => d.text)).toEqual([]);
+  });
+
+  it('puts how the match went in the place of the title, until the room is left', () => {
+    const { clock, enter, frame, press } = open();
+    enter(roomState([seat(0), seat(1)]));
+    expect(frame()[0]!.text).toBe('LOBBY');
+    enter({ type: 'MATCH_END', result: { outcome: 'DEATHMATCH', winner: Team.A, scoreA: 10, scoreB: 4 } });
+    expect(frame()[0]!.text).toBe('YOU WON  10 - 4');
+    clock.ms += 5000;
+    press('Escape');
+    enter(roomState([seat(0)], { code: 'BBBB' }));
+    expect(frame()[0]!.text).toBe('LOBBY');
+  });
+});
+
 describe('inviting a friend', () => {
   it('copies the link for this room and says how it went', async () => {
     const { asked, press, enter, says } = open('LINK COPIED');
@@ -331,7 +360,7 @@ describe('inviting a friend', () => {
     // refuses a copy that starts any later.
     expect(asked).toEqual(['AAAA']);
     await Promise.resolve();
-    expect(says('LINK COPIED')).toBe(true);
+    expect(says('COPY INVITE LINK  ·  LINK COPIED')).toBe(true);
   });
 
   it('does not claim a copy for the next room', async () => {

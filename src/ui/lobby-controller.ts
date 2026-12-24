@@ -185,8 +185,8 @@ export class LobbyController {
     const hit = rowAt(this.#placed(), x, y);
     if (!hit || hit.row.use === 'locked') return;
     this.#focus = hit.row.id;
-    if (hit.row.use === 'press') this.#press(hit.row.id);
-    else this.#change(hit.row.id, stepAt(hit.rect, x));
+    if (hit.row.use === 'change') this.#change(hit.row.id, stepAt(hit.rect, x));
+    else this.#press(hit.row.id);
   }
 
   /** Where the pointer is. Only one that moved takes the focus from the arrows. */
@@ -239,6 +239,8 @@ export class LobbyController {
         return true;
       case 'lobby':
         this.#dispatch({ type: 'LEAVE_ROOM' });
+        // It belongs to the room, and the next one has played nothing yet.
+        this.#lastResult = null;
         return true;
       case 'multiplayer':
       case 'joining':
@@ -314,11 +316,11 @@ export class LobbyController {
     }
   }
 
-  /** The invite row says how the last copy for this room went. */
+  /** The invite row says how the last copy for this room went, after what it does. */
   #withNotice(rows: readonly MenuRow[]): readonly MenuRow[] {
     const { notice, code } = this.#invite ?? {};
     if (!notice || code !== this.#state.roomCode) return rows;
-    return rows.map((row) => (row.id === 'invite' ? { ...row, label: notice } : row));
+    return rows.map((row) => (row.id === 'invite' ? { ...row, label: `${row.label}  ·  ${notice}` } : row));
   }
 
   #placed() {
@@ -357,17 +359,18 @@ export class LobbyController {
   #renderLobby(): void {
     const room = this.#state.roomView;
     if (!room) return;
+    const { userSlot } = this.#state;
+    const last = this.#lastResult && userSlot !== null ? describeResult(this.#lastResult, userSlot) : null;
     paintFrame(
-      this.#screen, 'LOBBY',
+      this.#screen, last?.text ?? 'LOBBY',
       'UP / DOWN  CHOOSE     LEFT / RIGHT  CHANGE     ENTER OR CLICK  CONFIRM     ESC  LEAVE',
+      last?.tone,
     );
     paintCode(this.#screen, room.code);
     paintSeats(this.#screen, room, this.#state.userSlot, this.#now() / 1000);
     this.#paintRows();
-    const waiting = statusLine(this.#state);
-    const last = this.#lastResult ? `${describeResult(this.#lastResult)}     ${waiting}` : waiting;
     if (this.#state.error) this.#paintError(1012);
-    else paintNotice(this.#screen, last, 1012, 'waiting');
+    else paintNotice(this.#screen, statusLine(this.#state), 1012, 'waiting');
   }
 
   #paintRows(): void {

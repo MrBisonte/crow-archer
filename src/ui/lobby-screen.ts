@@ -8,7 +8,7 @@
 import { MAX_PLAYERS, teamFor, type PlayerSlot, type RoomView } from '../net/protocol';
 import { drawCharacter } from '../render/characters';
 import { teamColour } from '../render/palette';
-import { seatName, type MenuRow, type RowId, type Step } from './lobby-menu';
+import { seatName, type MenuRow, type RowId, type Step, type Tone } from './lobby-menu';
 
 const BRIGHT = '#39FF14';
 const BORDER = '#1a7a08';
@@ -16,6 +16,11 @@ const BORDER = '#1a7a08';
 const QUIET = '#9dbb98';
 const AMBER = '#FFB400';
 const RED = '#ff5a5a';
+
+const TONE: Record<Tone, string> = { good: BRIGHT, waiting: AMBER, wrong: RED };
+
+/** The smallest type on these screens. A 1080p window shows the canvas at half size. */
+const SMALL = 28;
 
 export interface Rect {
   readonly x: number;
@@ -47,9 +52,11 @@ const ROW_BOX: Record<RowId, { readonly y: number; readonly h: number }> = {
   win: { y: 820, h: 58 },
   ready: { y: 900, h: 76 },
 };
-const ROW_W = 980;
-/** Where a row's value starts, right of its label. */
-const VALUE_X = 250;
+const ROW_W = 1240;
+/** Where a row's value starts, right of its label: the middle of its left arrow. */
+export const VALUE_X = 270;
+/** How far either side of the left arrow still counts as it. */
+const ARROW_REACH = 40;
 
 export function placeRows(rows: readonly MenuRow[], canvasW: number): PlacedRow[] {
   return rows.map((row) => ({ row, rect: { x: (canvasW - ROW_W) / 2, w: ROW_W, ...ROW_BOX[row.id] } }));
@@ -60,62 +67,79 @@ export function rowAt(placed: readonly PlacedRow[], x: number, y: number): Place
   return placed.find(({ rect: r }) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) ?? null;
 }
 
-/** Which way a click on a changing row steps: the side of the value it lands on. */
+/** Which way a click on a changing row steps: back on its left arrow, on anywhere else. */
 export function stepAt(rect: Rect, x: number): Step {
-  return x < valueCentre(rect) ? -1 : 1;
+  return Math.abs(x - (rect.x + VALUE_X)) <= ARROW_REACH ? -1 : 1;
 }
 
 const valueCentre = (rect: Rect): number => rect.x + (VALUE_X + rect.w) / 2;
 
 /** Clears to black and writes the title and the key line, which every screen has. */
-export function paintFrame(s: Screen, title: string, keys: string): void {
+export function paintFrame(s: Screen, title: string, keys: string, tone: Tone = 'good'): void {
   s.ctx.fillStyle = '#000';
   s.ctx.fillRect(0, 0, s.w, s.h);
   s.ctx.textBaseline = 'middle';
-  write(s.ctx, title, s.w / 2, 56, 40, BRIGHT);
-  write(s.ctx, keys, s.w / 2, s.h - 32, 24, QUIET);
+  write(s.ctx, title, s.w / 2, 56, 56, TONE[tone]);
+  write(s.ctx, keys, s.w / 2, s.h - 32, SMALL, QUIET);
 }
 
-/** One line of what is happening, or of what went wrong. Smaller when long names would run it off the canvas. */
-export function paintNotice(s: Screen, text: string, y: number, tone: 'waiting' | 'wrong'): void {
-  write(s.ctx, text, s.w / 2, y, Math.min(32, s.w * 1.6 / text.length), tone === 'wrong' ? RED : AMBER);
+/** One line of what is happening, or of what went wrong. */
+export function paintNotice(s: Screen, text: string, y: number, tone: Tone): void {
+  write(s.ctx, text, s.w / 2, y, 32, TONE[tone]);
 }
 
 export function paintRows(s: Screen, placed: readonly PlacedRow[], focus: RowId): void {
   for (const { row, rect } of placed) {
-    const chosen = row.id === focus;
-    if (row.use !== 'locked') paintBox(s.ctx, rect, chosen);
-    if (row.use === 'press') paintPressRow(s.ctx, row, rect, chosen);
-    else paintValueRow(s.ctx, row, rect, chosen);
+    const look = LOOKS[row.use === 'main' ? 'main' : 'plain'][row.id === focus ? 'chosen' : 'resting'];
+    if (row.use !== 'locked') paintBox(s.ctx, rect, look);
+    if (row.use === 'press' || row.use === 'main') paintPressRow(s.ctx, row, rect, look);
+    else paintValueRow(s.ctx, row, rect, look);
   }
 }
 
-function paintBox(ctx: CanvasRenderingContext2D, r: Rect, chosen: boolean): void {
-  ctx.fillStyle = chosen ? 'rgba(57,255,20,0.16)' : 'rgba(57,255,20,0.03)';
+interface Look {
+  readonly fill: string;
+  readonly edge: string;
+  readonly line: number;
+  readonly ink: string;
+}
+
+/** The main row is filled in, so it stands out before the focus is on it. */
+const LOOKS: Record<'plain' | 'main', Record<'chosen' | 'resting', Look>> = {
+  plain: {
+    chosen: { fill: 'rgba(57,255,20,0.16)', edge: BRIGHT, line: 4, ink: BRIGHT },
+    resting: { fill: 'rgba(57,255,20,0.03)', edge: BORDER, line: 2, ink: QUIET },
+  },
+  main: {
+    chosen: { fill: BRIGHT, edge: '#ffffff', line: 6, ink: '#000' },
+    resting: { fill: '#23a80d', edge: '#23a80d', line: 2, ink: '#000' },
+  },
+};
+
+function paintBox(ctx: CanvasRenderingContext2D, r: Rect, look: Look): void {
+  ctx.fillStyle = look.fill;
   ctx.fillRect(r.x, r.y, r.w, r.h);
-  ctx.strokeStyle = chosen ? BRIGHT : BORDER;
-  ctx.lineWidth = chosen ? 4 : 2;
+  ctx.strokeStyle = look.edge;
+  ctx.lineWidth = look.line;
   ctx.strokeRect(r.x, r.y, r.w, r.h);
 }
 
-function paintPressRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, chosen: boolean): void {
-  const colour = chosen ? BRIGHT : QUIET;
+function paintPressRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, look: Look): void {
   const mid = r.y + r.h / 2;
-  write(ctx, row.label, r.x + r.w / 2, row.value ? mid - 18 : mid, 34, colour);
-  if (row.value) write(ctx, row.value, r.x + r.w / 2, mid + 26, 24, QUIET);
+  write(ctx, row.label, r.x + r.w / 2, row.value ? mid - 18 : mid, 36, look.ink);
+  if (row.value) write(ctx, row.value, r.x + r.w / 2, mid + 26, SMALL, QUIET);
 }
 
-function paintValueRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, chosen: boolean): void {
+function paintValueRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, look: Look): void {
   const mid = r.y + r.h / 2;
-  const colour = chosen ? BRIGHT : QUIET;
-  write(ctx, row.label, r.x + 24, mid, 28, QUIET, 'left');
-  write(ctx, row.value, valueCentre(r), mid, 28, colour);
+  write(ctx, row.label, r.x + 24, mid, 32, QUIET, 'left');
+  write(ctx, row.value, valueCentre(r), mid, 32, look.ink);
   if (row.use === 'locked') {
-    write(ctx, 'HOST PICKS', r.x + r.w - 24, mid, 20, QUIET, 'right');
+    write(ctx, 'HOST PICKS', r.x + r.w - 24, mid, SMALL, QUIET, 'right');
     return;
   }
-  paintArrow(ctx, r.x + VALUE_X, mid, -1, colour);
-  paintArrow(ctx, r.x + r.w - 30, mid, 1, colour);
+  paintArrow(ctx, r.x + VALUE_X, mid, -1, look.ink);
+  paintArrow(ctx, r.x + r.w - 30, mid, 1, look.ink);
 }
 
 /** A filled triangle. The arrow glyphs are missing from some Windows fonts. */
@@ -148,30 +172,27 @@ export function paintSeats(s: Screen, room: RoomView, you: number | null, secs: 
     const x = (s.w - total) / 2 + i * (CARD.w + CARD.gap) + pastGap;
     const rect = { x, y: CARD.y, w: CARD.w, h: CARD.h };
     const slot = room.slots.find((o) => o.id === id);
-    if (slot) paintSeat(s.ctx, rect, slot, tagsOf(slot, room, you), secs);
+    if (slot) paintSeat(s.ctx, rect, slot, room, you, secs);
     else paintOpenSeat(s.ctx, rect, teamColour(teamFor(id, room.mode)));
   });
   if (versus) write(s.ctx, 'VS', s.w / 2, CARD.y + CARD.h / 2, 40, QUIET);
 }
 
-function tagsOf(slot: PlayerSlot, room: RoomView, you: number | null): { you: string; host: string } {
-  return { you: slot.id === you ? 'YOU' : '', host: slot.id === room.host ? 'HOST' : '' };
-}
-
 function paintSeat(
-  ctx: CanvasRenderingContext2D, r: Rect, slot: PlayerSlot, tags: { you: string; host: string }, secs: number,
+  ctx: CanvasRenderingContext2D, r: Rect, slot: PlayerSlot, room: RoomView, you: number | null, secs: number,
 ): void {
   const colour = teamColour(slot.team);
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = tags.you ? 5 : 2;
+  // Amber, because a bright green frame is what the focused row wears.
+  ctx.strokeStyle = slot.id === you ? AMBER : colour;
+  ctx.lineWidth = slot.id === you ? 4 : 2;
   ctx.strokeRect(r.x, r.y, r.w, r.h);
   const mid = r.x + r.w / 2;
-  if (tags.you) write(ctx, tags.you, r.x + 16, r.y + 24, 22, AMBER, 'left');
-  if (tags.host) write(ctx, tags.host, r.x + r.w - 16, r.y + 24, 22, QUIET, 'right');
-  write(ctx, seatName(slot), mid, r.y + 56, 30, colour);
+  if (slot.id === you) write(ctx, 'YOU', r.x + 16, r.y + 24, SMALL, AMBER, 'left');
+  if (slot.id === room.host) write(ctx, 'HOST', r.x + r.w - 16, r.y + 24, SMALL, QUIET, 'right');
+  write(ctx, seatName(slot), mid, r.y + 62, 32, colour);
   paintHero(ctx, slot, mid, r.y + 190, secs);
-  write(ctx, slot.character.toUpperCase(), mid, r.y + 268, 24, QUIET);
-  write(ctx, slot.ready ? 'READY' : 'CHOOSING', mid, r.y + 302, 28, slot.ready ? BRIGHT : QUIET);
+  write(ctx, slot.character.toUpperCase(), mid, r.y + 266, SMALL, QUIET);
+  write(ctx, slot.ready ? 'READY' : 'CHOOSING', mid, r.y + 302, 30, slot.ready ? BRIGHT : QUIET);
 }
 
 function paintOpenSeat(ctx: CanvasRenderingContext2D, r: Rect, colour: string): void {
@@ -182,7 +203,7 @@ function paintOpenSeat(ctx: CanvasRenderingContext2D, r: Rect, colour: string): 
   ctx.setLineDash([12, 12]);
   ctx.strokeRect(r.x, r.y, r.w, r.h);
   ctx.restore();
-  write(ctx, 'OPEN SEAT', r.x + r.w / 2, r.y + r.h / 2, 26, QUIET);
+  write(ctx, 'OPEN SEAT', r.x + r.w / 2, r.y + r.h / 2, SMALL, QUIET);
 }
 
 const HERO_SCALE = 3;
