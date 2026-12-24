@@ -9814,7 +9814,7 @@ function updateHostileBolts(dt) {
  */
 function updateCommander(dt) {
   const b = boss;
-  if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+  // His hit flash counts down in updateBoss's preamble, with every boss's.
   // Whether he covered ground on the last step, and the rein-in after a charge:
   // both only for the pose he is drawn in.
   b.motion = b.wingPhase === b.phaseSeen ? Motion.STILL : Motion.MOVING;
@@ -14239,7 +14239,7 @@ function drawDarkKnight() {
  */
 function commanderPoseOf(b) {
   return commanderPose({
-    hitAgo: b.hitFlash > 0 ? Math.max(0, 0.15 - b.hitFlash) : null,
+    hitAgo: b.hitFlash > 0 ? Math.max(0, CONFIG.hitFlashSecs - b.hitFlash) : null,
     charge: b.charge,
     reinSecs: b.reinSecs || 0,
     chargeCD: b.chargeCD,
@@ -17795,6 +17795,8 @@ export const devHooks = {
   crowPoseKey: (c) => poseKey(crowPoseOf(c)),
   /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
   bossPoseKey: () => poseKey(posedBossPose()),
+  /** The pose key the commander is drawn in this frame. */
+  commanderPoseKey: () => poseKey(commanderPoseOf(boss)),
   /** Shot crows still falling or lying, drawn only. */
   crowFalls: () => crowFalls,
   /** Killed soldiers still on the ground, drawn only. */

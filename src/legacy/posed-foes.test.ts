@@ -196,6 +196,42 @@ describe('the commander on the charge', () => {
   });
 });
 
+describe('the commander struck', () => {
+  /** In the cavern between charges, struck this instant for the shared hit duration. */
+  const struckNow = (): Boss => {
+    const boss = fight(5, 'cavern');
+    expect(boss.kind).toBe('commander');
+    boss.chargeCD = 10;
+    boss.hitFlash = (g.config() as { hitFlashSecs: number }).hitFlashSecs;
+    return boss;
+  };
+
+  it('counts his hit down once a step, at the rate of the clock', () => {
+    const boss = struckNow();
+    const secs = (g.config() as { hitFlashSecs: number }).hitFlashSecs;
+    stepPast(6);
+    expect(boss.hitFlash).toBeCloseTo(secs - 6 / ONE_SECOND, 5);
+    expect(g.commanderPoseKey()).toBe('hit');
+  });
+
+  it('measures the time since the hit from the shared hit duration', () => {
+    // A hit duration longer than the hit pose: the flash outlasts the recoil,
+    // so 0.3 s after the hit he is out of the pose with the flash still on.
+    const c = g.config() as { hitFlashSecs: number };
+    const was = c.hitFlashSecs;
+    c.hitFlashSecs = 0.5;
+    try {
+      const boss = struckNow();
+      expect(g.commanderPoseKey()).toBe('hit');
+      stepPast(Math.round(0.3 * ONE_SECOND));
+      expect(boss.hitFlash).toBeGreaterThan(0);
+      expect(g.commanderPoseKey()).not.toBe('hit');
+    } finally {
+      c.hitFlashSecs = was;
+    }
+  });
+});
+
 describe('the commander killed mid-charge', () => {
   it('fades with the death sequence and drops the dust streak', () => {
     const boss = fight(5, 'cavern');
