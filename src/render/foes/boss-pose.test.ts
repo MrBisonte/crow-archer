@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Motion, selectPose, ALIVE, UNHURT, poseKey, type Attack } from '../pose';
 import {
-  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing,
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing, Volley,
   ARCHER_DRAW_SECS, KNIGHT_WIND_SECS, CLEAVE_SECS, SLAM_SECS, STEP_SLACK_SECS,
 } from './boss-pose';
 
@@ -22,21 +22,30 @@ const INTERVAL = 2.2;
 
 describe('the dark archer draws before each volley', () => {
   it('stands at rest while the volley is far off', () => {
-    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS + 0.5, INTERVAL))).toBeNull();
+    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS + 0.5, INTERVAL, Volley.LOOSED))).toBeNull();
   });
 
   it('nocks, draws and anchors through the last moments before the shot', () => {
-    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.9, INTERVAL))).toBe('attack0');
-    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.5, INTERVAL))).toBe('attack1');
-    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.1, INTERVAL))).toBe('attack2');
+    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.9, INTERVAL, Volley.LOOSED))).toBe('attack0');
+    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.5, INTERVAL, Volley.LOOSED))).toBe('attack1');
+    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.1, INTERVAL, Volley.LOOSED))).toBe('attack2');
   });
 
   it('shows the release just after the shot, when the cooldown has reset', () => {
-    expect(frameOf(darkArcherAttack('orbit', INTERVAL - 0.05, INTERVAL))).toBe('attack3');
+    expect(frameOf(darkArcherAttack('orbit', INTERVAL - 0.05, INTERVAL, Volley.LOOSED))).toBe('attack3');
+  });
+
+  it('shows no release before the first volley, though the cooldown starts full', () => {
+    expect(frameOf(darkArcherAttack('orbit', INTERVAL, INTERVAL, Volley.NONE_YET))).toBeNull();
+    expect(frameOf(darkArcherAttack('orbit', INTERVAL - 0.05, INTERVAL, Volley.NONE_YET))).toBeNull();
+  });
+
+  it('still draws before the first volley', () => {
+    expect(frameOf(darkArcherAttack('orbit', ARCHER_DRAW_SECS * 0.5, INTERVAL, Volley.NONE_YET))).toBe('attack1');
   });
 
   it('never draws outside the orbit, where the volley does not count down', () => {
-    expect(frameOf(darkArcherAttack('entering', 0.1, INTERVAL))).toBeNull();
+    expect(frameOf(darkArcherAttack('entering', 0.1, INTERVAL, Volley.LOOSED))).toBeNull();
   });
 });
 
