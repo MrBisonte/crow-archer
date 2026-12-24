@@ -5867,7 +5867,7 @@ function updatePlayer(dt) {
     if (phase2 && knightSpearPhase2Hit === false && canHitBoss) {
       knightSpearPhase2Hit = true;
       knightSpearConnected = true;
-      damageBoss(knightSpearDamage(fsActive), player.x, player.y, 'spear', 0.15);
+      damageBoss(knightSpearDamage(fsActive), player.x, player.y, 'spear');
     } else if (!phase2 && !knightSpearBossHit && canHitBoss) {
       knightSpearBossHit = true;
       knightSpearConnected = true;
@@ -5942,7 +5942,7 @@ function updatePlayer(dt) {
       // seven times over.
       if (!knightDash.bossHit && bossInPlay() && !boss.shield && inKnightArc(boss.x, boss.y)) {
         knightDash.bossHit = true;
-        damageBoss(knightDashBossDamage(), player.x, player.y, 'spear', 0.15);
+        damageBoss(knightDashBossDamage(), player.x, player.y, 'spear');
       }
       // JUGGERNAUT throws aside what the charge reaches, so a body is an
       // obstacle he goes through rather than one he grinds against.
@@ -7175,6 +7175,9 @@ function freezeEnemy(e, secs) {
 /** Is this body currently iced in place? */
 function isFrozen(e) { return (e.frozenTimer || 0) > 0; }
 
+/** Is this body held where it stands, by ice or by a net? It then does nothing, and is drawn doing nothing. */
+function isPinned(e) { return isFrozen(e) || e.heldTimer > 0; }
+
 /** Ticks a body's freeze down, and reports whether it is still held. */
 function tickFrozen(e, dt) {
   if (!(e.frozenTimer > 0)) return false;
@@ -7502,7 +7505,6 @@ function chaseAlongPath(e, spd, dt) {
 }
 
 function updateSkeletons(dt) {
-  ageSkeletonRemains(dt);
   if (bossDeathSeq) return;
   // Requests go on the same queue crows use — updateCrows.serve() drains it
   // every tick regardless of whether any crows exist, so this only ever
@@ -7695,7 +7697,6 @@ function killSoldier(j) {
  * which is what makes stepping off that line the answer.
  */
 function updateSoldiers(dt) {
-  ageOut(fallenSoldiers, 'secs', FALLEN_SOLDIER_SECS, dt);
   if (bossDeathSeq) return;
   for (let i = soldiers.length - 1; i >= 0; i--) {
     const s = soldiers[i];
@@ -9278,7 +9279,7 @@ function netHoldMult(held) {
   return held > 0 && TALENTS.capstoneActive('holdfast') ? CONFIG.rangerHoldfastMult : 1;
 }
 
-function damageBoss(amount, fromX, fromY, source, flash = 0.15) {
+function damageBoss(amount, fromX, fromY, source, flash = CONFIG.hitFlashSecs) {
   boss.hitFlash = flash;
   knockBoss(fromX, fromY);
   events.emit({ type: 'BOSS_HIT', source });
@@ -10535,7 +10536,7 @@ function killGuard(index) {
   events.emit({ type: 'GUARD_DOWN', x: body.x, y: body.y });
   fallenGuards.push({
     x: body.x, y: body.y, facing: body.facing, team: body.team,
-    kind: body.guard.kind, rank: body.guard.rank, downAt: gameTime,
+    kind: body.guard.kind, rank: body.guard.rank, secs: 0,
   });
   guards.splice(index, 1);
   siegeRun = siegeGuardLost(siegeRun, index);
@@ -10560,7 +10561,6 @@ function damageGuard(index, amount = 1) {
  * note is here so the next map does not inherit the assumption silently.
  */
 function updateGuards(dt) {
-  expireFallenGuards();
   if (!siegeRun || bossDeathSeq) return;
   const hostiles = siegeHostiles();
   for (let i = guards.length - 1; i >= 0; i--) {
@@ -13115,7 +13115,7 @@ function drawFoes() {
  * in src/render/foes/crows.ts.
  */
 function crowPoseOf(c) {
-  const pinned = isFrozen(c) || c.heldTimer > 0;
+  const pinned = isPinned(c);
   const hurt = c.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - c.hitFlash) : UNHURT;
   const dive = pinned ? CRUISE
     : c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
@@ -13216,8 +13216,16 @@ function drawCrow(c) {
  */
 let crowFalls = [];
 
-function updateCrowFalls(dt) {
+/**
+ * Ages every body that is drawn falling and lying, and drops the ones whose
+ * time is over. One step for all of them, run in every state the world moves
+ * in, so no fall hangs in the air through a boss's entrance.
+ */
+function ageTheFallen(dt) {
   ageOut(crowFalls, 'secs', CROW_FALL_SECS, dt);
+  ageSkeletonRemains(dt);
+  ageOut(fallenSoldiers, 'secs', FALLEN_SOLDIER_SECS, dt);
+  ageOut(fallenGuards, 'secs', GUARD_FALLEN_SECS, dt);
 }
 
 function drawCrowFalls() {
@@ -13256,7 +13264,7 @@ const SKELETON_SHADOW = { skeleton: { y: 8, rx: 10, ry: 2.5 }, rat: { y: 3, rx: 
  * standing together does not sway in step.
  */
 function skeletonPose(s) {
-  const pinned = isFrozen(s) || s.heldTimer > 0;
+  const pinned = isPinned(s);
   return selectPose({
     life: ALIVE,
     hurt: s.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - s.hitFlash) : UNHURT,
@@ -13457,6 +13465,12 @@ const SOLDIER_TIMING = {
   chargeSecs: CONFIG.soldierSpearChargeSecs, shotInterval: CONFIG.soldierArcherShotInterval,
 };
 
+/** What a frozen or netted soldier is doing: nothing, on a stopped clock. */
+const HELD_SOLDIER = {
+  charge: 0, sinceCharge: null, shotCD: Infinity, engagement: Engagement.APART,
+  motion: Motion.STILL, walkPhase: 0, clock: 0,
+};
+
 /**
  * The pose a soldier is drawn in, from the numbers updateSoldiers keeps.
  *
@@ -13464,12 +13478,14 @@ const SOLDIER_TIMING = {
  * it, so the gap minus what is left is the time since the charge began.
  */
 function soldierPoseOf(s) {
+  const hitAgo = s.hitFlash > 0 ? CONFIG.hitFlashSecs - s.hitFlash : null;
+  if (isPinned(s)) return soldierPose({ ...HELD_SOLDIER, kind: s.kind, hitAgo }, SOLDIER_TIMING);
   const dist = Math.hypot(player.x - s.x, player.y - s.y);
   const engagement = dist < CONFIG.soldierContactReach ? Engagement.CONTACT
     : dist <= SOLDIER_STATS[s.kind].reach ? Engagement.IN_REACH : Engagement.APART;
   return soldierPose({
     kind: s.kind,
-    hitAgo: s.hitFlash > 0 ? CONFIG.hitFlashSecs - s.hitFlash : null,
+    hitAgo,
     charge: s.charge,
     sinceCharge: s.chargeCD > 0 ? CONFIG.soldierSpearChargeGap - s.chargeCD : null,
     shotCD: s.shotCD,
@@ -13516,18 +13532,13 @@ function drawGuard(gd) {
 
 /** A fallen guard, falling then lying, fading before it is dropped. */
 function drawFallenGuard(f) {
-  const secsDown = gameTime - f.downAt;
+  const secsDown = f.secs;
   const pose = selectPose({
     life: down(secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
   });
   ctx.globalAlpha = fadeOut(secsDown, GUARD_FALLEN_SECS, GUARD_FALLEN_FADE);
   paintGuardBody(f.x, f.y + CONFIG.hudHeight, f.kind, f.rank, f.team, f.facing, pose, false);
   ctx.globalAlpha = 1;
-}
-
-/** Drops the fallen guards whose time on the ground is over. */
-function expireFallenGuards() {
-  fallenGuards = fallenGuards.filter((f) => gameTime - f.downAt < GUARD_FALLEN_SECS);
 }
 
 function drawSoldier(s) {
@@ -13900,10 +13911,11 @@ function drawFloaters() {
  * the boss's own timers; see `kingPose` in src/render/foes/crows.ts.
  */
 function crowKingPoseOf(b) {
-  const hurt = b.hitFlash > 0 ? struck(0.15 - b.hitFlash) : UNHURT;
-  const act = b.bstate === 'screech' ? screech(1 - b.stateTimer / CONFIG.bossScreechHalt)
+  const hurt = b.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - b.hitFlash) : UNHURT;
+  // The stun first: it stops the timers the screech and the gather are read from.
+  const act = bossDazePhase() === 'stun' ? DAZED
+    : b.bstate === 'screech' ? screech(1 - b.stateTimer / CONFIG.bossScreechHalt)
     : (b.bstate === 'orbit' || b.bstate === 'charge') && b.screchCD < KING_GATHER_SECS ? gather(1 - b.screchCD / KING_GATHER_SECS)
-    : bossDazePhase() === 'stun' ? DAZED
     : FLY;
   return kingPose({ life: ALIVE, hurt, act, wingPhase: b.wingPhase, clock: loopT });
 }
@@ -13991,7 +14003,7 @@ function drawBoss() {
   // the corona and the shield, which are round and do not care. A hit shows
   // as the recoil pose, its first moment as a flat white silhouette.
   const bkPose = crowKingPoseOf(boss);
-  const bkFlash = fl && boss.hitFlash > 0.15 - CONFIG.hitFlashWhiteSecs;
+  const bkFlash = fl && boss.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
   const bkBody = birdCanvas(KING_ART, 'crowking', bkPose, bkFlash ? WHITE_FLASH : TRUE_COLOURS);
   ctx.save();
   ctx.scale(-1, 1);
@@ -17000,7 +17012,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -17008,14 +17020,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); ageTheFallen(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
@@ -17809,6 +17821,10 @@ export const devHooks = {
   skeletonRemains: () => skeletonRemains,
   /** The pose key a skeleton or rat is drawn in this frame. */
   skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
+  /** The pose key a garrison soldier is drawn in this frame. */
+  soldierPoseKey: (s) => poseKey(soldierPoseOf(s)),
+  /** What the crow king is drawn doing this frame. */
+  crowKingPoseKey: () => poseKey(crowKingPoseOf(boss)),
   /** The pose key a crow is drawn in this frame. */
   crowPoseKey: (c) => poseKey(crowPoseOf(c)),
   /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */

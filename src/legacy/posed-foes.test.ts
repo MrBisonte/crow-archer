@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { ONE_SECOND, stepPast } from './arena-testkit';
+import { ONE_SECOND, aimAt, clearArena, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 import { ARCHER_DRAW_SECS, KNIGHT_WIND_SECS } from '../render/foes/boss-pose';
 
@@ -184,6 +184,81 @@ describe('a pinned crow', () => {
   });
 });
 
+describe('a pinned soldier', () => {
+  interface Soldier { x: number; y: number; heldTimer: number; frozenTimer: number; walkPhase: number; shotCD: number }
+
+  /** A bowman in reach of the hero with his next shot about to go, or a spearman at arm's length. */
+  function attacking(kind: 'archer' | 'spearman'): Soldier {
+    g.takeClock();
+    g.pick('archer');
+    g.go('playing');
+    g.generateMap('forest');
+    (g.soldiers() as unknown[]).length = 0;
+    g.spawnSoldier(kind);
+    const s = (g.soldiers() as Soldier[])[0]!;
+    const p = g.player() as { x: number; y: number };
+    s.x = p.x + (kind === 'archer' ? 60 : 5); s.y = p.y;
+    s.heldTimer = 0; s.frozenTimer = 0; s.shotCD = 0.05;
+    return s;
+  }
+
+  for (const kind of ['archer', 'spearman'] as const) {
+    it(`strikes when free and holds still when iced or netted (${kind})`, () => {
+      expect(g.soldierPoseKey(attacking(kind))).toMatch(/^attack/);
+      for (const pin of ['frozenTimer', 'heldTimer'] as const) {
+        const s = attacking(kind);
+        s[pin] = 5;
+        const seen = new Set<string>();
+        for (let i = 0; i < 2 * ONE_SECOND; i++) {
+          stepPast(1);
+          g.healHero();
+          seen.add(g.soldierPoseKey(s) as string);
+        }
+        expect([...seen], pin).toEqual(['idle0']);
+      }
+    });
+  }
+});
+
+describe('the crow king stunned', () => {
+  it('drops a screech or a gather the moment he is stunned', () => {
+    const king = fight(1, 'forest') as Boss & { screchCD: number };
+    for (const state of ['screech', 'orbit']) {
+      king.bstate = state;
+      king.stateTimer = 0.1;
+      king.screchCD = 0.05;
+      king.dazeTimer = 0;
+      expect(g.crowKingPoseKey(), state).toMatch(/^attack/);
+      king.dazeTimer = stunSecs();
+      expect(g.crowKingPoseKey(), state).not.toMatch(/^attack/);
+    }
+  });
+});
+
+describe('a boss hit', () => {
+  it('flashes for the shared hit duration', () => {
+    const boss = fight(2, 'castle');
+    const c = g.config() as { hitFlashSecs: number };
+    const was = c.hitFlashSecs;
+    c.hitFlashSecs = 0.4;
+    try {
+      clearArena();
+      const p = g.player() as { x: number; y: number };
+      p.x = 600; p.y = 500;
+      aimAt(1400, 500);
+      g.shoot();
+      for (let i = 0; i < ONE_SECOND && boss.hitFlash === 0; i++) {
+        boss.x = 680; boss.y = 500; (boss as { shield?: boolean }).shield = false;
+        stepPast(1);
+      }
+      // Set this step, and counted down by at most this step.
+      expect(boss.hitFlash).toBeGreaterThan(0.4 - 2 / ONE_SECOND);
+    } finally {
+      c.hitFlashSecs = was;
+    }
+  });
+});
+
 describe('the commander on the charge', () => {
   /** Mid-charge along `angle`, the hero a hundred pixels the other way, no next charge due. */
   const charging = (angle: number): Boss => {
@@ -284,6 +359,28 @@ describe('the fallen belong to the map they fell on', () => {
     g.generateMap('castle');
     expect(g.crowFalls()).toEqual([]);
     expect(g.fallenSoldiers()).toEqual([]);
+  });
+
+  it('goes on falling through a boss entrance', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    g.downGuard(0);
+    (g.crowFalls() as unknown[]).push({ x: 100, y: 100, kind: 'normal', facing: -1, secs: 0 });
+    (g.fallenSoldiers() as unknown[]).push({ x: 100, y: 100, kind: 'spearman', facing: 1, secs: 0 });
+    (g.skeletonRemains() as unknown[]).push({ x: 100, y: 100, kind: 'normal', facing: 1, secsDown: 0, of: g.skeletons() });
+    g.spawnBossNow(1);
+    g.go('boss_entrance');
+    stepPast(6);
+    expect(g.state()).toBe('boss_entrance');
+    const aged = (list: unknown): number => {
+      const [f] = list as { secs?: number; secsDown?: number }[];
+      return f!.secs ?? f!.secsDown!;
+    };
+    for (const name of ['crowFalls', 'fallenSoldiers', 'fallenGuards', 'skeletonRemains'] as const) {
+      expect(aged(g[name]()), name).toBeCloseTo(6 / ONE_SECOND, 5);
+    }
+    g.setMode('brawl');
   });
 
   it('draws a fall only where the hero can see, like every other body', () => {
