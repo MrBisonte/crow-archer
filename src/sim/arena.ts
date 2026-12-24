@@ -34,6 +34,14 @@ export const PLAYER_RADIUS = 8;
 export const PLAYER_MAX_HP = 10;
 
 /**
+ * How far a body rises above its origin for a shot, in px. The origin sits by
+ * the feet, so a shot is tested against a circle of `PLAYER_RADIUS` slid from
+ * the origin up by this much: the drawn hero, feet to head. Walking, melee and
+ * blasts still use the circle at the feet alone.
+ */
+export const PLAYER_BODY_RISE = 28;
+
+/**
  * What a character is, as three numbers. Everything else about them is a
  * weapon.
  *

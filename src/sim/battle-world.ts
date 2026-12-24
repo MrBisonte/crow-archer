@@ -37,7 +37,7 @@ import {
   type MarkSpec,
   type TravelSpec,
 } from './abilities';
-import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_RADIUS, direction } from './arena';
+import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_BODY_RISE, PLAYER_RADIUS, direction } from './arena';
 import { Terrain, type MapKind, type NoiseFactory } from './arena-map';
 import { bodyFits, slide } from './collide';
 import { advanceCrow, spawnCrow, CROW_HIT_RADIUS, CROW_INTERVAL_TICKS, MAX_CROWS, type Crow } from './crows';
@@ -115,6 +115,10 @@ const withinRadius = (ax: number, ay: number, bx: number, by: number, r: number)
   const dy = ay - by;
   return dx * dx + dy * dy <= r * r;
 };
+
+/** Whether a shot at (`x`, `y`) touches a body standing at (`bx`, `by`), anywhere from feet to head. */
+const touchesBody = (x: number, y: number, bx: number, by: number, radius: number): boolean =>
+  withinRadius(x, y, bx, Math.min(by, Math.max(by - PLAYER_BODY_RISE, y)), radius + PLAYER_RADIUS);
 
 /**
  * A fighter's second weapon, exhaustively, each carrying the runtime tracking
@@ -1135,9 +1139,7 @@ export class BattleWorld implements World {
     for (const target of this.#fighters) {
       if (target.respawnIn !== null || !canDamage(shot.team, target.team)) continue;
       if (shot.struck.has(target.id)) continue;
-      if (!withinRadius(shot.x, shot.y, target.x, target.y, shot.spec.radius + PLAYER_RADIUS)) {
-        continue;
-      }
+      if (!touchesBody(shot.x, shot.y, target.x, target.y, shot.spec.radius)) continue;
       if (shot.spec.flavour === 'dynamite') {
         this.#explode(shot, kills);
         return true;

@@ -11,7 +11,14 @@ import { SHOCK_DAMAGE } from './abilities';
 import { ticks } from './tick';
 import * as FIGURES from './weapon-figures';
 import { MAP_COLS, MAP_ROWS, TILE_SIZE, Terrain } from './arena-map';
-import { CHARACTER_STATS } from './arena';
+import { CHARACTER_STATS, PLAYER_BODY_RISE, PLAYER_RADIUS } from './arena';
+import { ARCHER_ART } from '../render/heroes/archer';
+import { KNIGHT_ARTS } from '../render/heroes/knight';
+import { RANGER_ART } from '../render/heroes/ranger';
+import { SAPPER_ART } from '../render/heroes/sapper';
+import { WIZARD_ART } from '../render/heroes/wizard';
+
+const HEROES = { archer: ARCHER_ART, wizard: WIZARD_ART, knight: KNIGHT_ARTS.normal, ranger: RANGER_ART, sapper: SAPPER_ART };
 
 /**
  * Full health for the character every duel below is fought with.
@@ -31,6 +38,7 @@ import { Team } from './team';
 import { TILE, TileMap } from './tilemap';
 import {
   ARROW_DAMAGE,
+  ARROW_RADIUS,
   BOLT_DAMAGE,
   CROSSBOW_BOLT_COUNT,
   DYNAMITE_CHARGE_TICKS,
@@ -104,6 +112,14 @@ const cmd = (buttons: number, aimAngle = 0, seq = 1): InputCommand => ({ seq, bu
 function hold(w: BattleWorld, n: number, id: number, c: InputCommand | null): void {
   const inputs = new Map(c ? [[id, c]] : []);
   for (let i = 0; i < n; i++) w.step(DT, inputs);
+}
+
+/** Whether an arrow flown flat `above` px over a body's origin lands: the first hit takes the shield. */
+function flatArrowHits(above: number): boolean {
+  const w = battle({ at: [{ x: 200, y: 240 }, { x: 420, y: 240 + above }] });
+  hold(w, 1, 0, cmd(Button.FIRE));
+  hold(w, 40, 0, null);
+  return !unpackPlayerState(player(w, 1).state).shielded;
 }
 
 const players = (w: BattleWorld) => w.snapshot().filter((e) => e.kind === EntityKind.PLAYER);
@@ -1226,5 +1242,29 @@ describe('the third ability', () => {
       expect(unpackPlayerState(player(w, 1).state).dead).toBe(false);
       expect(isMarked(w, 1)).toBe(false);
     });
+  });
+});
+
+describe('where a shot can hit a body', () => {
+  it('hits from the feet to the head, and nothing past either', () => {
+    expect(flatArrowHits(0), 'feet').toBe(true);
+    expect(flatArrowHits(8), 'legs').toBe(true);
+    expect(flatArrowHits(25), 'face').toBe(true);
+    expect(flatArrowHits(60), 'over the head').toBe(false);
+    expect(flatArrowHits(-25), 'under the feet').toBe(false);
+  });
+
+  it('still hits what it hit below the origin', () => {
+    expect(flatArrowHits(-(PLAYER_RADIUS + ARROW_RADIUS - 1))).toBe(true);
+    expect(flatArrowHits(-(PLAYER_RADIUS + ARROW_RADIUS + 1))).toBe(false);
+  });
+
+  it('reaches as high as the hero who is drawn there', () => {
+    const top = PLAYER_BODY_RISE + PLAYER_RADIUS;
+    for (const [hero, art] of Object.entries(HEROES)) {
+      const grid = art.grid({ kind: 'idle', frame: 0 }, '#ffffff');
+      const painted = art.originRow - grid.findIndex((row) => row.some((c) => c !== null));
+      expect(Math.abs(painted - top), `${hero}: painted ${painted}, hit ${top}`).toBeLessThanOrEqual(5);
+    }
   });
 });
