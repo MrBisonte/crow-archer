@@ -107,6 +107,20 @@ function plotArm(ctx: CanvasRenderingContext2D, from: Pt, to: Pt, rig: RangerRig
 }
 
 /**
+ * The arm alone, out along the aim, for a hand that holds something else once
+ * the bolts are gone. Returns where the fist is.
+ */
+export function paintRangerArm(
+  ctx: CanvasRenderingContext2D, p: Pick<CrossbowPose, 'aim' | 'rig' | 'wash'>,
+): Pt {
+  const from = p.rig.shoulder;
+  const fist = { x: from.x + Math.cos(p.aim) * REACH, y: from.y + Math.sin(p.aim) * REACH };
+  plotArm(ctx, from, fist, p.rig, p.wash);
+  plotHand(ctx, fist, p.wash(p.rig.skin), p.wash(p.rig.skinDark));
+  return fist;
+}
+
+/**
  * Paints the crossbow arm, the crossbow, its string and, when loaded, the bolt.
  *
  * Expects the caller's transform to already be at the body's origin and

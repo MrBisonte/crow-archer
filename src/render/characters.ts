@@ -31,6 +31,8 @@ import { WIZARD_ART } from './heroes/wizard';
 import { KNIGHT_ARTS } from './heroes/knight';
 import { paintKnightWeapon } from './knight-weapon';
 import { heroCanvas, type HeroArt } from './heroes/hero-art';
+import { paintedBox, type BodyBox } from './body-box';
+import { memoBy } from './paint-kit';
 import { TRUE_COLOURS, type Tint } from './posed-canvas';
 import { paintWizardStaff } from './wizard-staff';
 import {
@@ -212,6 +214,45 @@ const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as Char
 export function headroom(character: CharacterKind): number {
   const art = POSED_ART[character];
   return art ? art.originRow - SPRITE_ORIGIN_ROW : 0;
+}
+
+/** The hero's painted box standing, for anything laid over the whole body. */
+export const heroBox: (character: CharacterKind) => BodyBox = memoBy(
+  (character: CharacterKind) => character,
+  (character) => {
+    const art = POSED_ART[character];
+    return art ? paintedBox(art.grid({ kind: 'idle', frame: 0 }, WHITE), art.originRow) : { cy: 0, rx: 0, ry: 0 };
+  },
+);
+
+/** The pose a shot leaves in. */
+const RELEASE_POSE: BodyPose = { kind: 'attack', frame: 3 };
+
+/** Pixels above the origin a hero's weapon turns about as it fires, from the rig each is drawn with. */
+const WEAPON_HEIGHT: Record<CharacterKind, number> = {
+  archer: -(ARCHER_ART.rig(RELEASE_POSE).bowShoulder?.y ?? 0),
+  // The staff turns about the elbow, not the shoulder.
+  wizard: -(WIZARD_ART.rig(RELEASE_POSE).elbow?.y ?? 0),
+  knight: knightHandHeight(),
+  ranger: -RANGER_ART.rig(RELEASE_POSE).shoulder.y,
+  sapper: sapperHandHeight(),
+};
+
+/** How far above a hero's origin its weapon is held as it fires, for drawing a shot leaving it. */
+export function weaponHeight(character: CharacterKind): number {
+  return WEAPON_HEIGHT[character];
+}
+
+/** The knight's javelin leaves his spear hand, which the forearm swings about the elbow. */
+function knightHandHeight(): number {
+  const { hand } = KNIGHT_ARTS.normal.rig(RELEASE_POSE);
+  return hand.kind === 'arm' ? -hand.elbow.y : 0;
+}
+
+/** The sapper's charge leaves from where he holds it out; his release pose has already let go. */
+function sapperHandHeight(): number {
+  const { hold } = SAPPER_ART.rig({ kind: 'idle', frame: 0 });
+  return hold.kind === 'aimed' ? -hold.elbow.y : 0;
 }
 
 /** Seconds a fall takes, after which a posed hero lies still and fades. */

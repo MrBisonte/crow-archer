@@ -43,16 +43,20 @@ const EMBER_CORE = '#FFE08A';
 /** Whether the fuse is burning: a charge ready to throw, or one on its cooldown. */
 export type Fuse = 'lit' | 'dead';
 
-export interface ChargePose {
+/** What the throwing arm is drawn from, whatever is in its hand. */
+export interface ArmPose {
   /** Aim angle in the mirrored local frame, not the world angle. */
   readonly aim: number;
-  readonly fuse: Fuse;
-  /** Seconds on any steady clock. Makes the ember gutter. */
-  readonly t: number;
   /** Applied to every colour but the ember's, so a hit flash or a downed body washes the charge too. */
   readonly wash: (colour: string) => string;
   /** Where the body this frame holds the charge. See `SAPPER_ART.rig`. */
   readonly rig: SapperRig;
+}
+
+export interface ChargePose extends ArmPose {
+  readonly fuse: Fuse;
+  /** Seconds on any steady clock. Makes the ember gutter. */
+  readonly t: number;
 }
 
 /**
@@ -129,22 +133,37 @@ function plotFuse(ctx: CanvasRenderingContext2D, c: Pt, p: ChargePose): void {
 export function paintSapperCharge(ctx: CanvasRenderingContext2D, p: ChargePose): void {
   const centre = chargeCentre(p);
   if (!centre) return;
-  const hold = p.rig.hold;
-  // The fist, a forearm out along the aim from the elbow, while the arm is live.
-  const fist = hold.kind === 'aimed'
-    ? { x: hold.elbow.x + Math.cos(p.aim) * FOREARM, y: hold.elbow.y + Math.sin(p.aim) * FOREARM }
-    : null;
-  if (hold.kind === 'aimed' && fist) {
-    plotLimb(ctx, hold.shoulder, hold.elbow, p.rig.sleeve, p.wash);
-    plotLimb(ctx, hold.elbow, fist, p.rig.fore, p.wash);
-  }
+  const fist = plotThrowingArm(ctx, p);
   plotCharge(ctx, centre, p.wash);
   plotFuse(ctx, centre, p);
-  if (fist) {
-    // The fist closes over the charge's near side.
-    ctx.fillStyle = p.wash(p.rig.fore.body);
-    cell(ctx, fist.x, fist.y, 3);
-    ctx.fillStyle = p.wash(p.rig.fore.lit);
-    ctx.fillRect(Math.round(fist.x) - 1, Math.round(fist.y) - 1, 2, 1);
-  }
+  // The fist closes over the charge's near side.
+  if (fist) plotFist(ctx, fist, p);
+}
+
+/**
+ * The live arm with no charge in it, for a hand that holds something else.
+ * Returns where the fist is, or `null` when this pose bakes the arm in and
+ * the hand is busy throwing.
+ */
+export function paintSapperArm(ctx: CanvasRenderingContext2D, p: ArmPose): Pt | null {
+  const fist = plotThrowingArm(ctx, p);
+  if (fist) plotFist(ctx, fist, p);
+  return fist;
+}
+
+/** The upper arm and the forearm out along the aim, while the arm is live. Returns the fist. */
+function plotThrowingArm(ctx: CanvasRenderingContext2D, p: ArmPose): Pt | null {
+  const hold = p.rig.hold;
+  if (hold.kind !== 'aimed') return null;
+  const fist = { x: hold.elbow.x + Math.cos(p.aim) * FOREARM, y: hold.elbow.y + Math.sin(p.aim) * FOREARM };
+  plotLimb(ctx, hold.shoulder, hold.elbow, p.rig.sleeve, p.wash);
+  plotLimb(ctx, hold.elbow, fist, p.rig.fore, p.wash);
+  return fist;
+}
+
+function plotFist(ctx: CanvasRenderingContext2D, fist: Pt, p: ArmPose): void {
+  ctx.fillStyle = p.wash(p.rig.fore.body);
+  cell(ctx, fist.x, fist.y, 3);
+  ctx.fillStyle = p.wash(p.rig.fore.lit);
+  ctx.fillRect(Math.round(fist.x) - 1, Math.round(fist.y) - 1, 2, 1);
 }

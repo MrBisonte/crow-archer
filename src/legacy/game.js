@@ -90,11 +90,15 @@ import { SPEAR_THRUST } from '../sim/weapons';
 import { paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
 import { RANGER_ART, RANGER_ORIGIN_ROW } from '../render/heroes/ranger';
-import { paintRangerCrossbow } from '../render/ranger-crossbow';
+import { paintRangerArm, paintRangerCrossbow } from '../render/ranger-crossbow';
 import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sapper';
-import { paintSapperCharge } from '../render/sapper-charge';
+import { paintSapperArm, paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas } from '../render/heroes/hero-art';
+import { heroBox, weaponHeight } from '../render/characters';
+import { drawnHeading, liftAt } from '../render/shot-lift';
+import { paintedBox } from '../render/body-box';
+import { memoBy } from '../render/paint-kit';
 import { TRUE_COLOURS, WHITE_FLASH, posedCanvas } from '../render/posed-canvas';
 import { ageOut, fadeOut } from '../render/fade';
 import {
@@ -3302,7 +3306,7 @@ function fireHeadshot() {
   if (!hasShaft()) { events.emit({ type: 'ACTION_BLOCKED', reason: BLOCKED.NO_ARROWS }); return false; }
   const type = spendShaft();
   const spd = CONFIG.arrowSpeed * CONFIG.archerHeadshotSpeedMult;
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -3349,7 +3353,7 @@ function releaseArcherDraw() {
   const spd = CONFIG.arrowSpeed * (1 + drawn * (CONFIG.archerPowerSpeedMult - 1));
   // The in-flight cap is deliberately not consulted. It is there to stop the
   // bow being held down, and this is one arrow every five seconds.
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -5983,7 +5987,7 @@ function tryShoot() {
   const half = (volley - 1) / 2;
   for (let i = 0; i < volley; i++) {
     const a = player.aimAngle + (i - half) * CONFIG.archerVolleySpreadRadians;
-    arrows.push({ x: player.x, y: player.y,
+    arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(a) * CONFIG.arrowSpeed,
       vy: Math.sin(a) * CONFIG.arrowSpeed,
       life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -6028,7 +6032,7 @@ function tryCrossbowBolt() {
   const half = (bolts - 1) / 2;
   for (let i = 0; i < bolts; i++) {
     const boltAngle = player.aimAngle + (i - half) * CONFIG.crossbowSpreadRadians;
-    arrows.push({ x: player.x, y: player.y,
+    arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(boltAngle) * CONFIG.arrowSpeed,
       vy: Math.sin(boltAngle) * CONFIG.arrowSpeed,
       life: CONFIG.arrowLifetime, type, bounces: 0,
@@ -6071,7 +6075,7 @@ function tryWizardBolt() {
   wizBoltCD = CONFIG.wizBoltCooldown;
   const spd = CONFIG.wizBoltSpeed;
   arrows.push({
-    x: player.x, y: player.y,
+    x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.wizBoltLifetime, type, bounces: 0, initSpeed: spd,
@@ -6123,7 +6127,7 @@ function tryKnightAttack() {
     inv.knightJavelins--;
     const spd = CONFIG.knightJavelinSpeed;
     arrows.push({
-      x: player.x, y: player.y,
+      x: player.x, y: player.y, ...fromHeroWeapon(),
       vx: Math.cos(player.aimAngle) * spd,
       vy: Math.sin(player.aimAngle) * spd,
       life: 2.2, type: 'javelin', bounces: 0, initSpeed: spd,
@@ -6218,7 +6222,7 @@ function tickVortex(dt) {
 function fireHarpoon() {
   if (rangerMomentum < 1) { events.emit({ type: 'ACTION_BLOCKED', reason: BLOCKED.NEEDS_METER }); return false; }
   const spd = CONFIG.rangerHarpoonSpeed;
-  arrows.push({ x: player.x, y: player.y,
+  arrows.push({ x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * spd,
     vy: Math.sin(player.aimAngle) * spd,
     life: CONFIG.arrowLifetime, type: 'plain', bounces: 0,
@@ -6763,7 +6767,7 @@ function trySapperShot() {
   if (sapperShotCD > 0) { events.emit({ type: 'ACTION_BLOCKED' }); return; }
   sapperShotCD = CONFIG.sapperShotCooldown;
   sapperShots.push({
-    x: player.x, y: player.y,
+    x: player.x, y: player.y, ...fromHeroWeapon(),
     vx: Math.cos(player.aimAngle) * CONFIG.sapperShotSpeed,
     vy: Math.sin(player.aimAngle) * CONFIG.sapperShotSpeed,
     life: CONFIG.sapperShotLifetime, angle: player.aimAngle,
@@ -6804,6 +6808,7 @@ function updateArrows(dt) {
   for (let i = arrows.length - 1; i >= 0; i--) {
     const a = arrows[i];
     a.life -= dt;
+    ageShot(a, dt);
 
     // ── WIZARD BOLT ──────────────────────────────────────────────────────────
     if (a.wiz) {
@@ -7005,7 +7010,7 @@ function updateArrows(dt) {
       }
       if (!removed) {
         // Record trail position
-        a.trailHistory.push({ x: a.x, y: a.y, angle: Math.atan2(a.vy, a.vx) });
+        a.trailHistory.push({ x: a.x, y: a.y - shotLift(a), angle: shotHeading(a) });
         if (a.trailHistory.length > 6) a.trailHistory.shift();
       }
       const bounceCap = a.power === true ? CONFIG.archerPowerBounces : 9;
@@ -7262,6 +7267,24 @@ const ZERO_KNOCK = { x: 0, y: 0 };
  */
 const arrowTrail = (seed = Math.random() * Math.PI * 2) =>
   ({ trailHistory: [], fireSeed: seed, trailTimer: 0 });
+
+/**
+ * Pixels above its origin each other shooter's shot leaves from: the row of
+ * the arrow on its drawn bow, and the ribs of the ice skeleton. The heroes'
+ * heights come from their rigs, in `weaponHeight`.
+ */
+const SHOT_HEIGHT = { bowman: 12, guardArcher: 13, darkArcher: 21, iceSkeleton: 14 };
+
+/** The fields of a shot that starts `height` px above its line. Only the drawing reads them; see shot-lift.ts. */
+const fromHeight = (height) => ({ height, flownSecs: 0 });
+/** The same, for a shot out of the hero's own weapon. */
+const fromHeroWeapon = () => fromHeight(weaponHeight(selectedChar));
+/** Counts a shot's time in the air, for the drawing. A shot with no height is on its line already. */
+const ageShot = (a, dt) => { if (a.height) a.flownSecs += dt; };
+/** Pixels above its line a shot is drawn this frame. */
+const shotLift = (a) => (a.height ? liftAt(a.height, a.flownSecs) : 0);
+/** The heading a shot is drawn at this frame. */
+const shotHeading = (a) => (a.height ? drawnHeading(a.vx, a.vy, a.height, a.flownSecs) : Math.atan2(a.vy, a.vx));
 
 /**
  * Spends one body of an arrow's pierce budget, and says whether it is finished.
@@ -7593,7 +7616,7 @@ function spawnSoldierWave(wave) {
 function fireSoldierArrow(s) {
   const ang = Math.atan2(player.y - s.y, player.x - s.x);
   hostileBolts.push({
-    x: s.x, y: s.y,
+    x: s.x, y: s.y, ...fromHeight(SHOT_HEIGHT.bowman),
     vx: Math.cos(ang) * CONFIG.soldierArcherBoltSpeed,
     vy: Math.sin(ang) * CONFIG.soldierArcherBoltSpeed,
     life: 2.5, damage: CONFIG.soldierArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
@@ -8055,7 +8078,7 @@ function updateSapperShots(dt) {
   const hitR = CONFIG.arrowHitRadius;
   for (let i = sapperShots.length - 1; i >= 0; i--) {
     const s = sapperShots[i];
-    s.life -= dt;
+    s.life -= dt; ageShot(s, dt);
     const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
     if (!tilePassable(tileAt(nx, ny)) || s.life <= 0) { sapperShots.splice(i, 1); continue; }
     s.x = nx; s.y = ny;
@@ -8280,17 +8303,28 @@ function drawNets() {
  * a third kind that can be netted needs no new drawing code at all.
  */
 function drawHeldMarkers() {
+  for (const c of crows) if (c.heldTimer > 0) drawNetMesh(c, crowBox(crowKind(c)));
+  for (const s of skeletons) if (s.heldTimer > 0) drawNetMesh(s, skeletonBox(s.kind || 'normal'));
+}
+
+/** Pixels between two strands of the net over a pinned body. */
+const NET_MESH_PX = 5;
+
+/** The mesh over one pinned body, as wide and as tall as the body is drawn. */
+function drawNetMesh(e, box) {
+  const cy = e.y + CONFIG.hudHeight + box.cy;
+  ctx.save(); ctx.translate(e.x, cy);
   ctx.strokeStyle = '#E8E0C0'; ctx.lineWidth = 1;
-  for (const e of [...crows, ...skeletons]) {
-    if (!(e.heldTimer > 0)) continue;
-    const ey = e.y + CONFIG.hudHeight;
-    ctx.globalAlpha = 0.35 + 0.35 * Math.min(1, e.heldTimer);
-    for (const o of [-5, 0, 5]) {
-      ctx.beginPath(); ctx.moveTo(e.x - 8, ey + o); ctx.lineTo(e.x + 8, ey + o); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(e.x + o, ey - 8); ctx.lineTo(e.x + o, ey + 8); ctx.stroke();
-    }
+  ctx.globalAlpha = 0.35 + 0.35 * Math.min(1, e.heldTimer);
+  ctx.beginPath();
+  for (let o = 0; o < box.ry; o += NET_MESH_PX) {
+    for (const y of [-o, o]) { ctx.moveTo(-box.rx, y); ctx.lineTo(box.rx, y); }
   }
-  ctx.globalAlpha = 1;
+  for (let o = 0; o < box.rx; o += NET_MESH_PX) {
+    for (const x of [-o, o]) { ctx.moveTo(x, -box.ry); ctx.lineTo(x, box.ry); }
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**
@@ -9700,7 +9734,7 @@ function fireBossVolley() {
   for (let i = 0; i < count; i++) {
     const a = ang + (i - half) * CONFIG.darkArcherVolleySpread;
     hostileBolts.push({
-      x: boss.x, y: boss.y,
+      x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
       vx: Math.cos(a) * CONFIG.darkArcherBoltSpeed,
       vy: Math.sin(a) * CONFIG.darkArcherBoltSpeed,
       life: 2.5, damage: CONFIG.darkArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
@@ -9719,7 +9753,7 @@ function fireBossVolley() {
 function fireBossBomb() {
   const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
   hostileBolts.push({
-    x: boss.x, y: boss.y,
+    x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
     vx: Math.cos(ang) * CONFIG.darkArcherBombSpeed,
     vy: Math.sin(ang) * CONFIG.darkArcherBombSpeed,
     life: CONFIG.darkArcherBombFuse, damage: CONFIG.darkArcherBombDamage, freezeSecs: 0,
@@ -9735,7 +9769,7 @@ function fireBossBomb() {
 function fireIceBolt(s) {
   const ang = Math.atan2(player.y - s.y, player.x - s.x);
   hostileBolts.push({
-    x: s.x, y: s.y,
+    x: s.x, y: s.y, ...fromHeight(SHOT_HEIGHT.iceSkeleton),
     vx: Math.cos(ang) * CONFIG.iceSkeletonBoltSpeed,
     vy: Math.sin(ang) * CONFIG.iceSkeletonBoltSpeed,
     life: 2.5, damage: CONFIG.iceSkeletonBoltDamage, freezeSecs: CONFIG.iceSkeletonFreezeSecs, blastRadius: 0,
@@ -9764,6 +9798,7 @@ function updateHostileBolts(dt) {
   for (let i = hostileBolts.length - 1; i >= 0; i--) {
     const b = hostileBolts[i];
     b.life -= dt;
+    ageShot(b, dt);
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.life <= 0 || b.x < 0 || b.x >= CONFIG.canvasW || b.y < 0 ||
         b.y >= CONFIG.rows * CONFIG.tileSize || !tilePassable(tileAt(b.x, b.y))) {
@@ -10778,7 +10813,7 @@ function moveGuard(g, ux, uy, dt) {
 function fireGuardArrow(g, target) {
   const ang = Math.atan2(target.y - g.y, target.x - g.x);
   arrows.push({
-    x: g.x, y: g.y,
+    x: g.x, y: g.y, ...fromHeight(SHOT_HEIGHT.guardArcher),
     vx: Math.cos(ang) * CONFIG.guardArrowSpeed,
     vy: Math.sin(ang) * CONFIG.guardArrowSpeed,
     life: 2, angle: ang, damage: guardDamage(g.guard),
@@ -11768,9 +11803,10 @@ function drawWizard() {
   ctx.setLineDash([4,3]); ctx.lineWidth = 1.5;
   const aLen = 110;
   const lx1 = px + Math.cos(player.aimAngle)*aLen, ly1 = py + Math.sin(player.aimAngle)*aLen;
-  const ag = ctx.createLinearGradient(px, py, lx1, ly1);
+  const fromY = py - weaponHeight('wizard');
+  const ag = ctx.createLinearGradient(px, fromY, lx1, ly1);
   ag.addColorStop(0,'rgba(136,136,255,0.45)'); ag.addColorStop(1,'rgba(136,136,255,0)');
-  ctx.strokeStyle = ag; ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(lx1,ly1); ctx.stroke();
+  ctx.strokeStyle = ag; ctx.beginPath(); ctx.moveTo(px,fromY); ctx.lineTo(lx1,ly1); ctx.stroke();
   ctx.setLineDash([]); ctx.restore();
 
   // Hit flash ghost
@@ -11889,21 +11925,22 @@ function wizardPose() {
  */
 function drawPlayerPoisonOverlay() {
   const px = player.x, py = player.y + CONFIG.hudHeight;
+  const box = heroBox(selectedChar);
   const frac = Math.min(1, playerPoison.timer / CONFIG.ratPoisonSecs);
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 7);
   ctx.save(); ctx.translate(px, py);
   ctx.globalAlpha = 0.20 + 0.12 * pulse;
   ctx.shadowColor = '#6ABF2A'; ctx.shadowBlur = 10;
   ctx.fillStyle = '#6ABF2A';
-  ctx.beginPath(); ctx.arc(0, -3, 14, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, box.cy, box.rx, box.ry, 0, 0, Math.PI*2); ctx.fill();
   ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   // Motes drifting up off the body
   for (let k = 0; k < 4; k++) {
     const t = (loopT * 0.6 + k / 4) % 1;
-    const mx = Math.sin((k * 2.3) + loopT * 2) * 7;
+    const mx = Math.sin((k * 2.3) + loopT * 2) * box.rx * 0.6;
     ctx.globalAlpha = (1 - t) * 0.75;
     ctx.fillStyle = k % 2 ? '#9BE04A' : '#4E8F1E';
-    ctx.fillRect(mx, -4 - t * 16, 2, 2);
+    ctx.fillRect(mx, box.cy + box.ry * (0.5 - 1.5 * t), 2, 2);
   }
   ctx.globalAlpha = 1;
   // Duration bar, under the feet so it never sits where the charge bar goes.
@@ -11914,16 +11951,18 @@ function drawPlayerPoisonOverlay() {
 }
 
 function drawPlayerFrozenOverlay() {
-  const px = player.x, py = player.y + CONFIG.hudHeight;
+  const box = heroBox(selectedChar);
+  const px = player.x, py = player.y + CONFIG.hudHeight + box.cy;
+  const rx = box.rx + 3, ry = box.ry + 3;
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 5);
   ctx.save(); ctx.translate(px, py);
   ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 10 + 4 * pulse;
   ctx.strokeStyle = `rgba(64,208,240,${(0.6 + 0.3*pulse).toFixed(2)})`; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, -2, 15 + pulse, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx + pulse, ry + pulse, 0, 0, Math.PI*2); ctx.stroke();
   ctx.shadowBlur = 0;
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 + loopT * 1.5;
-    const sx = Math.cos(a) * 15, sy = -2 + Math.sin(a) * 15;
+    const sx = Math.cos(a) * rx, sy = Math.sin(a) * ry;
     ctx.fillStyle = '#A0E8FF';
     ctx.fillRect(sx - 1, sy - 1, 2, 2);
   }
@@ -12057,7 +12096,7 @@ function drawPlayer() {
   }
 
   const hasArrows = hasShaft();
-  if (!hasArrows) drawPitchfork(localAngle);
+  if (!hasArrows) drawPitchfork(localAngle, ARCHER_ART.rig(aPose).drawElbow);
   ctx.restore();
 
   if (!hasArrows) drawPitchforkIndicators(px, py);
@@ -12105,6 +12144,8 @@ function drawChargeBar(px, py, frac, top = -34) {
 /** Dotted aim line with a sniper-mode reticle. Shared by every character that
  * draws one — today the archer and the ranger, the game's two marksmen. */
 function drawAimLine(px, py) {
+  // From the weapon to the point the shot flies at: the path the shot is drawn on.
+  const fromY = py - weaponHeight(selectedChar);
   // A drawn bow gets the same long line the sapper's sniper mode does: it was
   // always the good half of that mode, and it is what an archer standing still
   // is standing still for.
@@ -12114,11 +12155,11 @@ function drawAimLine(px, py) {
   ctx.save();
   ctx.setLineDash(aiming ? [5,3] : [3,4]); ctx.lineWidth = aiming ? 1.5 : 1;
   const lx1 = px + Math.cos(player.aimAngle)*aimLen, ly1 = py + Math.sin(player.aimAngle)*aimLen;
-  const aimGrad = ctx.createLinearGradient(px, py, lx1, ly1);
+  const aimGrad = ctx.createLinearGradient(px, fromY, lx1, ly1);
   aimGrad.addColorStop(0, `rgba(${aimRGB},${aimAlpha})`);
   aimGrad.addColorStop(1, `rgba(${aimRGB},0)`);
   ctx.strokeStyle = aimGrad;
-  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx1, ly1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px, fromY); ctx.lineTo(lx1, ly1); ctx.stroke();
   ctx.setLineDash([]);
   if (aiming) {
     ctx.strokeStyle = `rgba(${aimRGB},0.7)`; ctx.lineWidth = 1.5;
@@ -12143,9 +12184,10 @@ function drawHitFlashGhost(px, py) {
 /**
  * The ammo-out fallback melee weapon, drawn in local (translated/rotated)
  * sprite space. The archer and the ranger both fall back to it — same ammo
- * fields, same tryPitchfork() — so it is shared rather than copied.
+ * fields, same tryPitchfork() — so it is shared rather than copied. `hand` is
+ * the point it is held at.
  */
-function drawPitchfork(localAngle) {
+function drawPitchfork(localAngle, hand) {
   // Pitchfork — three-phase swing: WIND-UP → STRIKE → RECOVER
   const prog = pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1;
   let sOff = 0;
@@ -12154,7 +12196,7 @@ function drawPitchfork(localAngle) {
   else if (prog >= 0.62)                sOff =  0.6  - ((prog - 0.62) / 0.38) * 0.6;
   const isStrike = prog >= 0.28 && prog < 0.62;
   const swingAngle = localAngle + sOff;
-  const handX = Math.cos(localAngle) * 8, handY = Math.sin(localAngle) * 8;
+  const handX = hand.x, handY = hand.y;
 
   // Impact arc sweep — drawn behind the handle (before inner translate)
   if (isStrike) {
@@ -12319,7 +12361,10 @@ function drawRanger() {
       rig: RANGER_ART.rig(rPose),
     });
   } else {
-    drawPitchfork(localAngle);
+    // Out of bolts: the same arm holds the pitchfork.
+    drawPitchfork(localAngle, paintRangerArm(ctx, {
+      aim: localAngle, wash: (colour) => (flashOn ? '#ffffff' : colour), rig: RANGER_ART.rig(rPose),
+    }));
   }
   ctx.restore();
 
@@ -12388,14 +12433,19 @@ function drawSapper() {
   // Nothing in hand at all once the pouch is empty — the pitchfork is the
   // attack then, and a bomb still drawn there would be a lie.
   const held = inv.bombs > 0 || inv.fireBombs > 0 || inv.iceBombs > 0;
-  if (!held) { drawPitchfork(localAngle); ctx.restore(); return; }
-  paintSapperCharge(ctx, {
+  const arm = {
     aim: localAngle,
-    fuse: sapperChargeCD <= 0 ? 'lit' : 'dead',
-    t: loopT,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
     rig: SAPPER_ART.rig(sPose),
-  });
+  };
+  if (held) {
+    paintSapperCharge(ctx, { ...arm, fuse: sapperChargeCD <= 0 ? 'lit' : 'dead', t: loopT });
+  } else {
+    // For the frames of a throw the arm is part of the body and the hand is
+    // empty, so there is no fist to put the pitchfork in.
+    const fist = paintSapperArm(ctx, arm);
+    if (fist) drawPitchfork(localAngle, fist);
+  }
 
   ctx.restore();
 }
@@ -12598,16 +12648,16 @@ function drawUltimateArrows() {
     // While it is in the air the corridor grows behind it; once it is gone the
     // far end stays where it stopped and the whole line fades.
     if (shot) {
-      headshotTrail.x1 = shot.x; headshotTrail.y1 = shot.y;
+      headshotTrail.x1 = shot.x; headshotTrail.y1 = shot.y - shotLift(shot);
       headshotTrail.timer = CONFIG.archerHeadshotTrailSecs;
     }
     const fade = shot ? 1 : headshotTrail.timer / CONFIG.archerHeadshotTrailSecs;
-    paintGoldCorridor(ctx, headshotTrail.x0, headshotTrail.y0 + HH,
+    paintGoldCorridor(ctx, headshotTrail.x0, headshotTrail.y0 + HH - weaponHeight('archer'),
                       headshotTrail.x1, headshotTrail.y1 + HH, fade, 1);
     for (const h of headshotTrail.hits) paintPiercePip(ctx, h.x, h.y + HH, 10, fade);
   }
   for (const a of arrows) {
-    if (a.harpoon) paintHarpoonChain(ctx, player.x, player.y + HH, a.x, a.y + HH);
+    if (a.harpoon) paintHarpoonChain(ctx, player.x, player.y + HH - weaponHeight(selectedChar), a.x, a.y + HH - shotLift(a));
   }
 }
 
@@ -12615,7 +12665,7 @@ function drawArrows() {
   const HH = CONFIG.hudHeight;
   drawUltimateArrows();
   for (const a of arrows) {
-    const angle = Math.atan2(a.vy, a.vx);
+    const angle = shotHeading(a), lift = shotLift(a);
 
     // Ricochet trail ghosts
     if (a.type === 'ricochet' && a.trailHistory && a.trailHistory.length > 0) {
@@ -12645,7 +12695,7 @@ function drawArrows() {
       }
     }
 
-    ctx.save(); ctx.translate(a.x, a.y + HH); ctx.rotate(angle);
+    ctx.save(); ctx.translate(a.x, a.y + HH - lift); ctx.rotate(angle);
     ctx.shadowBlur = 0;
 
     // A drawn shot has to read as heavier than a loosed one, whichever ammo
@@ -12661,7 +12711,7 @@ function drawArrows() {
       ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = 6; ctx.globalAlpha = 0.75;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(player.x - a.x, player.y - a.y);
+      ctx.lineTo(player.x - a.x, player.y - weaponHeight(selectedChar) - (a.y - lift));
       ctx.stroke();
       ctx.restore();
     }
@@ -12946,8 +12996,8 @@ function drawBarrageBombs() {
  *  is gone the instant it touches anything. */
 function drawSapperShots() {
   for (const s of sapperShots) {
-    const dx = s.x, dy = s.y + CONFIG.hudHeight;
-    const a = Math.atan2(s.vy, s.vx);
+    const dx = s.x, dy = s.y + CONFIG.hudHeight - shotLift(s);
+    const a = shotHeading(s);
     ctx.save(); ctx.translate(dx, dy); ctx.rotate(a);
     ctx.shadowColor = '#FF7A1A'; ctx.shadowBlur = 6;
     ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
@@ -12986,32 +13036,46 @@ function drawSatchels() {
   }
 }
 
+/** The pose a body's box is measured in: standing easy. */
+const MEASURED_POSE = /** @type {const} */ ({ kind: 'idle', frame: 0 });
+const byKind = (kind) => kind;
+/** How big each foe is drawn, for the ice and the net that go over it. See body-box.ts. */
+/** Which of the two birds a crow is drawn as. */
+const crowKind = (c) => (c.white ? 'white' : 'normal');
+const crowBox = memoBy(byKind, (kind) => paintedBox(CROW_ART.grid(kind, MEASURED_POSE), CROW_ART.originRow));
+const skeletonBox = memoBy(byKind, (kind) => {
+  const art = SKELETON_BODY[kind] || SKELETON_ART;
+  return paintedBox(art.grid(MEASURED_POSE, kind), art.originRow);
+});
+const soldierBox = memoBy(byKind, (kind) => paintedBox(SOLDIER_ART[kind].grid(MEASURED_POSE, ''), SOLDIER_ART[kind].originRow));
+
 /**
  * The rime over anything an ice bomb caught: a blue wash, a brighter shell,
- * and a few crystals. Drawn over the finished sprite rather than by recolouring
+ * and a few crystals, fitted to `box`, the body's own drawn size. Drawn over
+ * the finished sprite rather than by recolouring
  * it, so it works the same for a crow, a skeleton and a soldier without any of
  * the three needing to know about it.
  *
  * The last third fades out, which is the only warning that a frozen thing is
  * about to start moving again.
  */
-function drawFrozenOverlay(e) {
+function drawFrozenOverlay(e, box) {
   const t = e.frozenTimer || 0;
   if (t <= 0) return;
-  const cx = e.x, cy = e.y + CONFIG.hudHeight;
+  const cx = e.x, cy = e.y + CONFIG.hudHeight + box.cy;
   const fade = Math.min(1, t / (CONFIG.iceBlastFreezeSecs * 0.33));
-  const r = 11;
+  const { rx, ry } = box;
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.globalAlpha = 0.45 * fade;
   ctx.fillStyle = '#40D0F0';
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
 
   ctx.globalAlpha = 0.85 * fade;
   ctx.strokeStyle = '#A8D8F0'; ctx.lineWidth = 1.5;
   ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 6;
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.shadowBlur = 0;
 
   // Crystals, at fixed angles so a frozen body reads as set solid rather than
@@ -13019,11 +13083,28 @@ function drawFrozenOverlay(e) {
   ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1;
   for (const a of [-0.9, 0.4, 2.1, 3.6]) {
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45);
-    ctx.lineTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95);
+    ctx.moveTo(Math.cos(a) * rx * 0.45, Math.sin(a) * ry * 0.45);
+    ctx.lineTo(Math.cos(a) * rx * 0.95, Math.sin(a) * ry * 0.95);
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/**
+ * Every foe on the field and every one just killed.
+ *
+ * Anything alive is drawn only where the player can see it right now. litAt is
+ * unconditionally true off the maze. The ice overlay goes on here rather than
+ * inside each of the three draw functions: it is the same rime over whatever
+ * was just drawn, and one copy beats three that could drift.
+ */
+function drawFoes() {
+  drawCrowFalls();
+  for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c, crowBox(crowKind(c))); }
+  for (const r of skeletonRemains) if (litAt(r.x, r.y)) drawSkeletonRemains(r);
+  for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s, skeletonBox(s.kind || 'normal')); }
+  for (const f of fallenSoldiers) if (litAt(f.x, f.y)) drawFallenSoldier(f);
+  for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s, soldierBox(s.kind)); }
 }
 
 /**
@@ -13486,7 +13567,7 @@ function drawHostileBolts() {
       // Lobbed bomb: a pulsing orb, not a directional dart — it threatens an
       // area once it lands, not a line, so it should not read as aimed.
       const pulse = 0.5 + 0.5 * Math.sin(loopT * 12);
-      ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight);
+      ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b));
       ctx.shadowColor = '#FF8020'; ctx.shadowBlur = 10 + 4 * pulse;
       ctx.fillStyle = '#FF8020';
       ctx.beginPath(); ctx.arc(0, 0, 5 + 1.5 * pulse, 0, Math.PI*2); ctx.fill();
@@ -13494,9 +13575,9 @@ function drawHostileBolts() {
       ctx.restore();
       continue;
     }
-    const ang = Math.atan2(b.vy, b.vx);
+    const ang = shotHeading(b);
     const col = b.freezeSecs > 0 ? '#40D0F0' : '#B040E0';
-    ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight); ctx.rotate(ang);
+    ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b)); ctx.rotate(ang);
     ctx.shadowColor = col; ctx.shadowBlur = 6;
     ctx.strokeStyle = col; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.stroke();
@@ -16663,19 +16744,8 @@ function render(t) {
     drawUltimateCast(); drawDetCord(); drawLeapFx(); drawFullAutoTrail();
     drawPickups(); drawFires(); drawEarthshatter(); drawVortex(); drawArrowRain();
     drawParticles(); drawShockRings();
-    // Anything alive is drawn only where the player can see it right now.
-    // litAt is unconditionally true off the maze, so this is the same list of
-    // draws it has always been on forest and castle.
-    // The ice overlay goes on at the call site rather than inside each of the
-    // three draw functions: it is the same rime over whatever was just drawn,
-    // and one copy beats three that could drift.
     trace.mark('bodies');
-    drawCrowFalls();
-    for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
-    for (const r of skeletonRemains) if (litAt(r.x, r.y)) drawSkeletonRemains(r);
-    for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
-    for (const f of fallenSoldiers) if (litAt(f.x, f.y)) drawFallenSoldier(f);
-    for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
+    drawFoes();
     for (const f of fallenGuards) if (litAt(f.x, f.y)) drawFallenGuard(f);
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
@@ -17755,7 +17825,12 @@ export const devHooks = {
    * listed, by name.
    */
   paintInto(target, name) {
-    const draws = { commander: drawCommander, crowFalls: drawCrowFalls };
+    const draws = {
+      commander: drawCommander, crowFalls: drawCrowFalls, arrows: drawArrows, hostileBolts: drawHostileBolts,
+      sapperShots: drawSapperShots, heldMarkers: drawHeldMarkers, player: drawPlayer,
+      foes: drawFoes,
+      frozenPlayer: drawPlayerFrozenOverlay, poisonedPlayer: drawPlayerPoisonOverlay,
+    };
     const held = ctx;
     ctx = target;
     try { draws[name](); } finally { ctx = held; }

@@ -13,7 +13,8 @@ describe('the ranger mark', () => {
     }
   });
 
-  // PLAYER_RADIUS is 8 world px, 4 cells. Nothing of the mark may sit on the body.
+  // Nothing of the mark may sit on the middle of the body. That it frames the
+  // drawn heroes is held in body-box.test.ts.
   it('keeps the brackets off the body it marks', () => {
     for (let frame = 0; frame < FRAMES; frame++) {
       for (const [x, y] of filledCells(markCells(frame), SIDE)) {

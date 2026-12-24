@@ -29,15 +29,18 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
-import { bodyPoseOf, drawCharacter, headroom, type CharacterVisual } from '../render/characters';
-import { ALIVE, down, type Attack, type Motion, type Pose } from '../render/pose';
+import { bodyPoseOf, drawCharacter, headroom, weaponHeight, type CharacterVisual } from '../render/characters';
+import { drawnHeading, liftAt } from '../render/shot-lift';
+import { ALIVE, NO_ATTACK, down, release, type Attack, type Motion, type Pose } from '../render/pose';
 import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
+import { throwAttack } from '../render/heroes/sapper';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
+import { ShotLaunches, type LastShot } from './shot-launches';
 import { paintPowerDraw } from '../render/archer-fx';
 import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
 import { BLINK_FX_SECS, paintBlinkArrival } from '../render/wizard-fx';
@@ -218,6 +221,8 @@ export class MatchView {
   readonly #crowFalls = new CrowFalls();
   /** When each body's third-ability phase began, for the art that times off it. */
   readonly #phases = new AbilityPhases();
+  /** Which body fired each shot and when, for the release pose and the height it leaves at. */
+  readonly #launches = new ShotLaunches();
   /** This character's second weapon, which the mode and the character decide. */
   readonly #secondary: Secondary;
   /** This character's own max health, for the fallback before a snapshot arrives. */
@@ -411,6 +416,7 @@ export class MatchView {
     const visible = this.#interpolator.at(now);
     // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
     this.#crowFalls.observe(visible, now);
+    this.#launches.observe(visible, now, (id) => this.#starts.find((s) => s.id === id)?.team);
 
     for (const e of visible) {
       if (e.kind === EntityKind.PICKUP) this.#drawDrop(e, loopT);
@@ -512,7 +518,7 @@ export class MatchView {
       hitFlash: 0,
       motion,
       hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
-      attack: attackOf(character, ability, now, visual.swing),
+      attack: attackOf(character, ability, now, visual.swing, this.#launches.lastShotOf(e.id)),
       downSecs: down === undefined ? Infinity : (now - down) / 1000,
     };
     drawCharacter(this.#ctx, body, loopT, HUD_HEIGHT);
@@ -614,10 +620,20 @@ export class MatchView {
 
   #drawShotEntity(e: EntitySnapshot, loopT: number): void {
     const wire = unpackShotState(e.state);
-    if (wire.fiery) this.#drawFlame(e, loopT);
+    const launch = this.#launches.launchOf(e.id);
+    const shooter = launch && this.#starts.find((s) => s.id === launch.owner);
+    const height = shooter ? weaponHeight(shooter.character) : 0;
+    const secs = launch ? (this.#now() - launch.at) / 1000 : Infinity;
+    // The wire carries a heading and no speed; an arrow's stands in for all of
+    // them, since it only tilts the shot while it settles.
+    const angle = drawnHeading(
+      Math.cos(wire.aim) * FIGURES.ARROW_SPEED, Math.sin(wire.aim) * FIGURES.ARROW_SPEED, height, secs,
+    );
+    const y = e.y - liftAt(height, secs);
+    if (wire.fiery) this.#drawFlame({ ...e, y }, loopT);
     drawShot(
       this.#ctx,
-      { x: e.x, y: e.y, angle: wire.aim, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
+      { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
         fuse: wire.fuse },
       loopT,
       HUD_HEIGHT,
@@ -919,22 +935,39 @@ export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate:
 }
 
 /**
- * Where a body is in its attack, read off the third-ability phase the wire
- * carries and, for the knight, the swing progress.
- *
- * The archer's power draw crosses the wire; an ordinary shot carries no
- * state, so a networked archer shows the release of a power shot and not the
- * release of a plain one. The knight's charge crosses as its wind-up and its
- * dash, and his thrust as `swing`, 0 when not swinging.
+ * The shots each hero's attack frames show leaving. A shot from the other hand
+ * (the archer's dynamite, the ranger's satchel) is not one: his attack frames
+ * draw the weapon.
  */
-export function attackOf(character: CharacterKind, ability: BodyAbility, now: number, swing: number): Attack {
+const WEAPON_SHOTS: Readonly<Record<CharacterKind, readonly ShotFlavourCode[]>> = {
+  archer: [ShotFlavourCode.ARROW],
+  wizard: [ShotFlavourCode.BOLT],
+  knight: [],
+  ranger: [ShotFlavourCode.ARROW],
+  sapper: [ShotFlavourCode.DYNAMITE, ShotFlavourCode.SHOCK],
+};
+
+/**
+ * Where a body is in its attack.
+ *
+ * The archer's power draw crosses the wire as his third-ability phase, the
+ * knight's charge as its wind-up and its dash, and his thrust as `swing`, 0
+ * when not swinging. An ordinary shot carries no state of its own, so its
+ * release is timed from `lastShot`, the last new shot seen beside the body.
+ */
+export function attackOf(
+  character: CharacterKind, ability: BodyAbility, now: number, swing: number, lastShot?: LastShot,
+): Attack {
   if (character === 'knight') return knightAttack(knightChargeOf(ability, now), swing);
-  if (character !== 'archer') return { stage: 'none' };
-  if (ability.phase === AbilityPhase.WINDING) {
+  if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
     return { stage: 'windup', frac: clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS)) };
   }
-  if (ability.previous === AbilityPhase.WINDING) return { stage: 'release', secsAgo: (now - ability.since) / 1000 };
-  return { stage: 'none' };
+  const loosed = character === 'archer' && ability.previous === AbilityPhase.WINDING ? ability.since : -Infinity;
+  const fired = lastShot && WEAPON_SHOTS[character].includes(lastShot.flavour) ? lastShot.at : -Infinity;
+  const at = Math.max(loosed, fired);
+  if (at === -Infinity) return NO_ATTACK;
+  const secsAgo = (now - at) / 1000;
+  return character === 'sapper' ? throwAttack(secsAgo) : release(secsAgo);
 }
 
 /** The knight's charge, from his third-ability phase: held, dashing, or neither. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AbilityPhase } from '../net/entity-state';
+import { AbilityPhase, ShotFlavourCode } from '../net/entity-state';
 import { attackOf } from './match-view';
+import { throwAttack } from '../render/heroes/sapper';
 import { ARCHER_DRAW_MAX_SECS, KNIGHT_CHARGE_MAX_HOLD_SECS } from '../sim/weapon-figures';
 
 const phase = (now: AbilityPhase, before: AbilityPhase, since: number) => ({
@@ -24,7 +25,37 @@ describe('the attack a networked archer is drawn in', () => {
     expect(attackOf('archer', phase(AbilityPhase.NONE, AbilityPhase.NONE, 0), 500, 0)).toEqual({ stage: 'none' });
   });
 
-  it('draws the wizard, ranger and sapper in no attack, whatever their phase', () => {
+  it('looses on an ordinary arrow, and on whichever of the two shots is newer', () => {
+    const arrow = { flavour: ShotFlavourCode.ARROW, at: 1000 };
+    expect(attackOf('archer', phase(AbilityPhase.NONE, AbilityPhase.NONE, 0), 1100, 0, arrow))
+      .toEqual({ stage: 'release', secsAgo: 0.1 });
+    expect(attackOf('archer', phase(AbilityPhase.NONE, AbilityPhase.WINDING, 500), 1100, 0, arrow))
+      .toEqual({ stage: 'release', secsAgo: 0.1 });
+  });
+
+  it('does not loose the bow for a stick of dynamite', () => {
+    const stick = { flavour: ShotFlavourCode.DYNAMITE, at: 1000 };
+    expect(attackOf('archer', phase(AbilityPhase.NONE, AbilityPhase.NONE, 0), 1050, 0, stick)).toEqual({ stage: 'none' });
+  });
+});
+
+describe('the attack a networked wizard, ranger or sapper is drawn in', () => {
+  const easy = phase(AbilityPhase.NONE, AbilityPhase.NONE, 0);
+
+  it('releases on their own shot, timed from when it was first seen', () => {
+    expect(attackOf('wizard', easy, 1050, 0, { flavour: ShotFlavourCode.BOLT, at: 1000 }))
+      .toEqual({ stage: 'release', secsAgo: 0.05 });
+    expect(attackOf('ranger', easy, 1050, 0, { flavour: ShotFlavourCode.ARROW, at: 1000 }))
+      .toEqual({ stage: 'release', secsAgo: 0.05 });
+    // The sapper's throw shows its strike first, as it does in single player.
+    expect(attackOf('sapper', easy, 1050, 0, { flavour: ShotFlavourCode.DYNAMITE, at: 1000 })).toEqual(throwAttack(0.05));
+  });
+
+  it('does not kick the crossbow for a satchel', () => {
+    expect(attackOf('ranger', easy, 1050, 0, { flavour: ShotFlavourCode.SATCHEL, at: 1000 })).toEqual({ stage: 'none' });
+  });
+
+  it('is no attack without a shot, whatever their phase', () => {
     for (const hero of ['wizard', 'ranger', 'sapper'] as const) {
       expect(attackOf(hero, phase(AbilityPhase.WINDING, AbilityPhase.NONE, 0), 500, 0), hero).toEqual({ stage: 'none' });
     }
