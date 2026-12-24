@@ -84,9 +84,11 @@ const along = (p: Pt, d: Pt, k: number): Pt => ({ x: p.x + d.x * k, y: p.y + d.y
 
 /**
  * The side of a line that faces the light, as a unit offset: up and to the
- * left whatever the aim, so a lit edge never ends up underneath.
+ * left whatever the aim, so a lit edge never ends up underneath. `d` is the
+ * line's direction, a unit vector. Every live weapon lights its edges by this
+ * one rule: the bow, the crossbow and the staff import it from here.
  */
-function litSide(d: Pt): Pt {
+export function litSide(d: Pt): Pt {
   const n = { x: d.y, y: -d.x };
   return n.x + n.y <= 0 ? n : { x: -n.x, y: -n.y };
 }

@@ -20,6 +20,7 @@
  */
 
 import type { RangerRig } from './heroes/ranger';
+import { litSide } from './knight-weapon';
 
 /** Whether a bolt sits on the rail. A spent crossbow's string has snapped forward to the prod. */
 export type CrossbowLoad = 'loaded' | 'spent';
@@ -96,16 +97,50 @@ export function crossbowGeometry(p: CrossbowPose): CrossbowGeometry | null {
   return { shoulder, grip, butt, nose, tipA, tipB, nock, boltHead };
 }
 
-/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+/**
+ * The narrowest mark that reaches the screen. The canvas only ever scales
+ * DOWN, and a fractional factor deletes whole pixel rows, so a mark one cell
+ * wide arrives as dashes or as nothing. See `CLAUDE.md`, Sprites.
+ */
+const THIN = 2;
+
+/** A square of `w` cells centred on a point, snapped to the cell lattice. */
+function fill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
   const h = Math.floor(w / 2);
   ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
 }
 
-/** A straight run of cells `w` wide from `a` to `b`. */
-function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+/** A square mark `w` cells wide centred on a point. Throws below `THIN`. */
+function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+  if (w < THIN) throw new Error(`crossbow mark ${w} cells wide; THIN (${THIN}) is the floor, and a narrower cell is an overlay`);
+  fill(ctx, x, y, w);
+}
+
+/**
+ * One cell laid over a wider mark already painted under it: a lit edge or a
+ * glint. The one place a cell narrower than `THIN` is allowed, because the
+ * mark under it still reaches the screen if the overlay does not.
+ */
+function overlay(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  fill(ctx, x, y, 1);
+}
+
+/** The cells a straight run from `a` to `b` steps through. */
+function linePoints(a: Pt, b: Pt): Pt[] {
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
+  const out: Pt[] = [];
+  for (let i = 0; i <= n; i++) out.push({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
+  return out;
+}
+
+/** A one-cell run laid over a wider mark already painted under it. See `overlay`. */
+function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
+  for (const q of linePoints(a, b)) overlay(ctx, q.x, q.y);
+}
+
+/** A straight run of cells `w` wide from `a` to `b`. Throws below `THIN`; exported so a test can see it refuse. */
+export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+  for (const q of linePoints(a, b)) cell(ctx, q.x, q.y, w);
 }
 
 /** The arm from the shoulder to the grip: a sleeve three cells thick, lit on its upper edge, a cuff at the wrist. */
@@ -115,7 +150,7 @@ function plotArm(ctx: CanvasRenderingContext2D, from: Pt, to: Pt, rig: RangerRig
   ctx.fillStyle = wash(rig.sleeve.body);
   plotLine(ctx, from, to, 2);
   ctx.fillStyle = wash(rig.sleeve.lit);
-  plotLine(ctx, { x: from.x, y: from.y - 1 }, { x: to.x, y: to.y - 1 }, 1);
+  plotOverlay(ctx, { x: from.x, y: from.y - 1 }, { x: to.x, y: to.y - 1 });
   // The cuff, the last two cells before the hand.
   const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1;
   ctx.fillStyle = wash(rig.cuff);
@@ -144,14 +179,14 @@ export function paintRangerCrossbow(ctx: CanvasRenderingContext2D, p: CrossbowPo
   const dx = nose.x - butt.x, dy = nose.y - butt.y, len = Math.hypot(dx, dy) || 1;
   const cos = dx / len, sin = dy / len;
   // Which face of the stock is toward the light, up and to the left whatever the aim.
-  const litSide = sin - cos >= 0 ? -1 : 1;
-  const side = (q: Pt, k: number): Pt => ({ x: q.x - sin * k * litSide, y: q.y + cos * k * litSide });
+  const lit = litSide({ x: cos, y: sin });
+  const side = (q: Pt, k: number): Pt => ({ x: q.x + lit.x * k, y: q.y + lit.y * k });
 
   // The stock: two cells of walnut, a lit edge, a dark butt plate.
   ctx.fillStyle = p.wash(WOOD);
   plotLine(ctx, butt, nose, 2);
   ctx.fillStyle = p.wash(WOOD_LIT);
-  plotLine(ctx, side(butt, 1), side(nose, 1), 1);
+  plotOverlay(ctx, side(butt, 1), side(nose, 1));
   ctx.fillStyle = p.wash(WOOD_DARK);
   cell(ctx, butt.x, butt.y, 2);
 
@@ -160,17 +195,18 @@ export function paintRangerCrossbow(ctx: CanvasRenderingContext2D, p: CrossbowPo
   plotLine(ctx, tipA, nose, 2);
   plotLine(ctx, nose, tipB, 2);
   ctx.fillStyle = p.wash(STEEL);
-  plotLine(ctx, side(tipA, 0.6), side(nose, 0.6), 1);
-  plotLine(ctx, side(nose, 0.6), side(tipB, 0.6), 1);
+  plotOverlay(ctx, side(tipA, 0.6), side(nose, 0.6));
+  plotOverlay(ctx, side(nose, 0.6), side(tipB, 0.6));
 
-  // The string, from both tips to the nut, or straight across when spent.
+  // The string, from both tips to the nut, or straight across when spent. Two
+  // cells, the floor.
   ctx.fillStyle = p.wash(STRING);
-  plotLine(ctx, tipA, nock, 1);
-  plotLine(ctx, nock, tipB, 1);
+  plotLine(ctx, tipA, nock, 2);
+  plotLine(ctx, nock, tipB, 2);
 
   if (boltHead) {
     ctx.fillStyle = p.wash(SHAFT);
-    plotLine(ctx, nock, boltHead, 1);
+    plotLine(ctx, nock, boltHead, 2);
     ctx.fillStyle = p.wash(HEAD);
     cell(ctx, boltHead.x, boltHead.y, 2);
   }

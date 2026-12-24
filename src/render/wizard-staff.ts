@@ -20,6 +20,7 @@
  */
 
 import type { WizardRig } from './heroes/wizard';
+import { litSide } from './knight-weapon';
 
 /** Cells of shaft behind the grip, and from the grip to the head. */
 const BUTT = 9;
@@ -79,16 +80,50 @@ export function staffGeometry(aim: number, rig: WizardRig): StaffGeometry | null
   };
 }
 
-/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+/**
+ * The narrowest mark that reaches the screen. The canvas only ever scales
+ * DOWN, and a fractional factor deletes whole pixel rows, so a mark one cell
+ * wide arrives as dashes or as nothing. See `CLAUDE.md`, Sprites.
+ */
+const THIN = 2;
+
+/** A square of `w` cells centred on a point, snapped to the cell lattice. */
+function fill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
   const h = Math.floor(w / 2);
   ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
 }
 
-/** A straight run of cells `w` wide from `a` to `b`. */
-export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+/** A square mark `w` cells wide centred on a point. Throws below `THIN`. */
+function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+  if (w < THIN) throw new Error(`staff mark ${w} cells wide; THIN (${THIN}) is the floor, and a narrower cell is an overlay`);
+  fill(ctx, x, y, w);
+}
+
+/**
+ * One cell laid over a wider mark already painted under it: a lit edge or a
+ * glint. The one place a cell narrower than `THIN` is allowed, because the
+ * mark under it still reaches the screen if the overlay does not.
+ */
+function overlay(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  fill(ctx, x, y, 1);
+}
+
+/** The cells a straight run from `a` to `b` steps through. */
+function linePoints(a: Pt, b: Pt): Pt[] {
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
+  const out: Pt[] = [];
+  for (let i = 0; i <= n; i++) out.push({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
+  return out;
+}
+
+/** A one-cell run laid over a wider mark already painted under it. See `overlay`. */
+function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
+  for (const q of linePoints(a, b)) overlay(ctx, q.x, q.y);
+}
+
+/** A straight run of cells `w` wide from `a` to `b`. Throws below `THIN`; exported so a test can see it refuse. */
+export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+  for (const q of linePoints(a, b)) cell(ctx, q.x, q.y, w);
 }
 
 /** One sleeve segment three cells thick, its upper edge lit and its lower edge shaded. */
@@ -98,7 +133,7 @@ function plotSleeve(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: WizardRig,
   ctx.fillStyle = wash(rig.sleeve.body);
   plotLine(ctx, a, b, 3);
   ctx.fillStyle = wash(rig.sleeve.lit);
-  plotLine(ctx, { x: a.x - 1, y: a.y - 1 }, { x: b.x - 1, y: b.y - 1 }, 1);
+  plotOverlay(ctx, { x: a.x - 1, y: a.y - 1 }, { x: b.x - 1, y: b.y - 1 });
 }
 
 /**
@@ -143,9 +178,9 @@ export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): v
   plotLine(ctx, { x: butt.x, y: butt.y + 1 }, { x: neck.x, y: neck.y + 1 }, 2);
   ctx.fillStyle = p.wash(wood.body);
   plotLine(ctx, butt, neck, 2);
-  const lit = -cos - sin >= 0 ? -0.8 : 0.8;
+  const lit = litSide({ x: cos, y: sin });
   ctx.fillStyle = p.wash(wood.lit);
-  plotLine(ctx, { x: butt.x + sin * lit, y: butt.y - cos * lit }, { x: neck.x + sin * lit, y: neck.y - cos * lit }, 1);
+  plotOverlay(ctx, { x: butt.x + lit.x * 0.8, y: butt.y + lit.y * 0.8 }, { x: neck.x + lit.x * 0.8, y: neck.y + lit.y * 0.8 });
 
   if (p.rig.head === 'orb') paintOrbHead(ctx, head, cos, sin, p);
   else paintCrystalHead(ctx, head, butt, cos, sin, p);
@@ -222,13 +257,14 @@ function paintCrystalHead(ctx: CanvasRenderingContext2D, at: Pt, butt: Pt, cos: 
   paintGlow(ctx, { x: at.x + cos, y: at.y + sin }, p.t);
   ctx.fillStyle = p.wash(IRON_DARK);
   plotLine(ctx, butt, { x: butt.x + cos * 2, y: butt.y + sin * 2 }, 2);
-  // The ferrule and two claws either side of the crystal's base.
+  // The ferrule and two claws either side of the crystal's base, each claw
+  // two cells, the floor.
   const px = -sin, py = cos;
   ctx.fillStyle = p.wash(IRON);
   plotLine(ctx, { x: at.x - cos * 3, y: at.y - sin * 3 }, { x: at.x - cos * 1, y: at.y - sin * 1 }, 3);
   for (const s of [-1, 1]) {
     plotLine(ctx, { x: at.x - cos + px * s * 2, y: at.y - sin + py * s * 2 },
-      { x: at.x + cos + px * s * 2, y: at.y + sin + py * s * 2 }, 1);
+      { x: at.x + cos + px * s * 2, y: at.y + sin + py * s * 2 }, 2);
   }
   // The crystal: a long diamond along the aim, its lit face up.
   const tip = { x: at.x + cos * 5, y: at.y + sin * 5 };
@@ -237,7 +273,7 @@ function paintCrystalHead(ctx: CanvasRenderingContext2D, at: Pt, butt: Pt, cos: 
   ctx.fillStyle = ORB;
   plotLine(ctx, at, { x: at.x + cos * 4, y: at.y + sin * 4 }, 2);
   ctx.fillStyle = ORB_LIT;
-  plotLine(ctx, { x: at.x + cos, y: at.y + sin }, { x: at.x + cos * 3, y: at.y + sin * 3 }, 1);
+  plotOverlay(ctx, { x: at.x + cos, y: at.y + sin }, { x: at.x + cos * 3, y: at.y + sin * 3 });
   ctx.fillStyle = ORB_CORE;
-  cell(ctx, tip.x, tip.y, 1);
+  overlay(ctx, tip.x, tip.y);
 }

@@ -6,8 +6,7 @@
  * a match and the character-select preview all draw a posed hero through
  * `heroCanvas`, so a pose drawn on one surface is the same pose on the others.
  *
- * Heroes not yet redrawn keep their three-frame stride and their own painters;
- * a hero joins this contract when its module exports a `HeroArt`.
+ * Every hero is on this contract: each hero module exports a `HeroArt`.
  */
 
 import type { PixelGrid } from '../pixel-grid';
@@ -21,8 +20,8 @@ export interface HeroArt<R> {
   readonly name: string;
   readonly sprite: { readonly w: number; readonly h: number };
   /**
-   * The grid row drawn on the body's origin. The feet stand eight rows below
-   * it on every hero, so a taller sprite has a larger origin row.
+   * The grid row drawn on the body's origin. The feet stand below it: eight
+   * rows on the 44-row heroes, twelve on the knight's 50-row sprite.
    */
   readonly originRow: number;
   /** The body in `pose`, with `trim` on its team marker. Memoized by the module. */
@@ -70,12 +69,4 @@ export function heroCanvas<R>(
     ? spriteFlashCanvas(key, grid, w, h, tint.colour, scale)
     : spriteCanvas(`${key}|${trim}`, grid, w, h, scale);
   return { canvas, dx: -(w * scale) / 2, dy: -art.originRow * scale };
-}
-
-/** Draws a posed hero with its origin at the context's current origin. */
-export function paintHero<R>(
-  ctx: CanvasRenderingContext2D, art: HeroArt<R>, pose: Pose, trim: string, look: Look, tint: Tint,
-): void {
-  const { canvas, dx, dy } = heroCanvas(art, pose, trim, look, tint);
-  ctx.drawImage(canvas, dx, dy);
 }

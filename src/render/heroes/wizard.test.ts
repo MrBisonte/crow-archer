@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { WIZARD_ART, WIZARD_ORIGIN_ROW, WIZARD_SPRITE, wizardWorldShoulder } from './wizard';
+import { WIZARD_ART, WIZARD_ORIGIN_ROW, WIZARD_SPRITE, wizardWorldShoulder, limb } from './wizard';
+import { makePixelGrid } from '../pixel-grid';
 import { LOOKS, type Look } from './looks';
 import { MIN_LEG_GAP } from './stride';
 import { ALL_POSES, poseKey } from '../pose';
@@ -175,5 +176,27 @@ describe('the wizard, posed', () => {
     const mask = (look: Look) => WIZARD_ART.grid({ kind: 'idle', frame: 0 }, TRIM, look)
       .map((r) => r.map((c) => (c ? 1 : 0)).join('')).join('/');
     expect(mask('a')).not.toBe(mask('b'));
+  });
+});
+
+describe('the wizard\'s limb', () => {
+  it('lays a flat run as many rows thick as it is wide, lit on top and shaded underneath', () => {
+    // A brush laid along the row on every step paints a flat run one row
+    // thick, whatever its width: the upper arm reaching back to a bowstring.
+    const g = makePixelGrid(20, 12);
+    const r = { lit: '#AAAAAA', body: '#888888', dark: '#444444' };
+    limb(g, { x: 2, y: 5 }, { x: 8, y: 5 }, { x: 14, y: 5 }, 3, r);
+    for (let x = 2; x <= 14; x++) {
+      expect([4, 5, 6].map((y) => g[y]![x]), `column ${x}`).toEqual([r.lit, r.body, r.dark]);
+    }
+    expect(countFilled(g)).toBe(13 * 3);
+  });
+
+  it('lays a steep run as many columns wide as it is wide, lit on the left', () => {
+    const g = makePixelGrid(12, 20);
+    const r = { lit: '#AAAAAA', body: '#888888', dark: '#444444' };
+    limb(g, { x: 5, y: 2 }, { x: 5, y: 8 }, { x: 5, y: 14 }, 3, r);
+    for (let y = 2; y <= 14; y++) expect(g[y]!.slice(4, 7), `row ${y}`).toEqual([r.lit, r.body, r.dark]);
+    expect(countFilled(g)).toBe(13 * 3);
   });
 });

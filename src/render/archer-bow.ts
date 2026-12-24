@@ -20,6 +20,7 @@
  */
 
 import type { ArcherRig } from './heroes/archer';
+import { litSide } from './knight-weapon';
 
 /** How far the grip sits from the bow shoulder along the aim: the length of a straight bow arm. */
 const REACH = 13;
@@ -131,25 +132,66 @@ export function bowGeometry(p: BowPose): BowGeometry | null {
   return { shoulder, grip, tipA, tipB, belly, nock, arrowHead };
 }
 
-/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+/**
+ * The narrowest mark that reaches the screen. The canvas only ever scales
+ * DOWN, and a fractional factor deletes whole pixel rows, so a mark one cell
+ * wide arrives as dashes or as nothing. See `CLAUDE.md`, Sprites.
+ */
+const THIN = 2;
+
+/** A square of `w` cells centred on a point, snapped to the cell lattice. */
+function fill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
   const h = Math.floor(w / 2);
   ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
 }
 
-/** A straight run of cells `w` wide from `a` to `b`. */
-function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
+/** A square mark `w` cells wide centred on a point. Throws below `THIN`. */
+function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+  if (w < THIN) throw new Error(`bow mark ${w} cells wide; THIN (${THIN}) is the floor, and a narrower cell is an overlay`);
+  fill(ctx, x, y, w);
 }
 
-/** A quadratic curve of cells `w` wide, sampled finely enough to leave no gap. */
-function plotQuad(ctx: CanvasRenderingContext2D, a: Pt, c: Pt, b: Pt, w: number): void {
+/**
+ * One cell laid over a wider mark already painted under it: a lit edge or a
+ * glint. The one place a cell narrower than `THIN` is allowed, because the
+ * mark under it still reaches the screen if the overlay does not.
+ */
+function overlay(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  fill(ctx, x, y, 1);
+}
+
+/** The cells a straight run from `a` to `b` steps through. */
+function linePoints(a: Pt, b: Pt): Pt[] {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
+  const out: Pt[] = [];
+  for (let i = 0; i <= n; i++) out.push({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
+  return out;
+}
+
+/** A one-cell run laid over a wider mark already painted under it. See `overlay`. */
+function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
+  for (const q of linePoints(a, b)) overlay(ctx, q.x, q.y);
+}
+
+/** A straight run of cells `w` wide from `a` to `b`. Throws below `THIN`; exported so a test can see it refuse. */
+export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
+  for (const q of linePoints(a, b)) cell(ctx, q.x, q.y, w);
+}
+
+/** The cells a quadratic curve steps through, sampled finely enough to leave no gap. */
+function quadPoints(a: Pt, c: Pt, b: Pt): Pt[] {
   const n = Math.max(2, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y)) * 2);
+  const out: Pt[] = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n, m = 1 - t;
-    cell(ctx, m * m * a.x + 2 * m * t * c.x + t * t * b.x, m * m * a.y + 2 * m * t * c.y + t * t * b.y, w);
+    out.push({ x: m * m * a.x + 2 * m * t * c.x + t * t * b.x, y: m * m * a.y + 2 * m * t * c.y + t * t * b.y });
   }
+  return out;
+}
+
+/** A quadratic curve of cells `w` wide. Throws below `THIN`. */
+function plotQuad(ctx: CanvasRenderingContext2D, a: Pt, c: Pt, b: Pt, w: number): void {
+  for (const q of quadPoints(a, c, b)) cell(ctx, q.x, q.y, w);
 }
 
 /** A limb three cells thick with its upper edge lit, the way the body's limbs are. */
@@ -159,7 +201,7 @@ function plotArm(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: ArcherRig, wa
   ctx.fillStyle = wash(rig.sleeve.body);
   plotLine(ctx, a, b, 2);
   ctx.fillStyle = wash(rig.sleeve.lit);
-  plotLine(ctx, { x: a.x, y: a.y - 1 }, { x: b.x, y: b.y - 1 }, 1);
+  plotOverlay(ctx, { x: a.x, y: a.y - 1 }, { x: b.x, y: b.y - 1 });
 }
 
 /** A fist, three cells, shaded on its lower edge. */
@@ -192,25 +234,27 @@ export function paintArcherBow(ctx: CanvasRenderingContext2D, p: BowPose): void 
   plotLine(ctx, { x: grip.x - cos * 5, y: grip.y - sin * 5 }, { x: grip.x - cos * 2, y: grip.y - sin * 2 }, 3);
 
   // The stave, a dark curve with a lit edge on whichever face is toward the
-  // light, which is up and to the left whatever the aim.
+  // light, which is up and to the left whatever the aim. The stave runs
+  // across the aim, so its faces are along it.
   ctx.fillStyle = p.wash(STAVE);
   plotQuad(ctx, tipA, belly, tipB, 2);
-  const lit = -cos - sin >= 0 ? -0.6 : 0.6;
-  const off = (q: Pt): Pt => ({ x: q.x + cos * lit, y: q.y + sin * lit });
+  const lit = litSide({ x: -sin, y: cos });
+  const off = (q: Pt): Pt => ({ x: q.x + lit.x * 0.6, y: q.y + lit.y * 0.6 });
   ctx.fillStyle = p.wash(STAVE_LIT);
-  plotQuad(ctx, off(tipA), off(belly), off(tipB), 1);
+  for (const q of quadPoints(off(tipA), off(belly), off(tipB))) overlay(ctx, q.x, q.y);
 
-  // The string, under the arrow and the hands.
+  // The string, under the arrow and the hands. Two cells, the floor.
   ctx.fillStyle = p.wash(p.draw > 0.35 ? STRING_TAUT : STRING);
-  plotLine(ctx, tipA, nock, 1);
-  plotLine(ctx, nock, tipB, 1);
+  plotLine(ctx, tipA, nock, 2);
+  plotLine(ctx, nock, tipB, 2);
 
   if (arrowHead) {
-    // The nocked arrow: shaft from the nock to the head, fletching at the nock.
+    // The nocked arrow: a shaft two cells thick from the nock to the head, lit
+    // one row up the way the arm is, and the fletching at the nock.
     ctx.fillStyle = p.wash(SHAFT_DARK);
-    plotLine(ctx, { x: nock.x, y: nock.y + 1 }, { x: arrowHead.x, y: arrowHead.y + 1 }, 1);
+    plotLine(ctx, nock, arrowHead, 2);
     ctx.fillStyle = p.wash(SHAFT);
-    plotLine(ctx, nock, arrowHead, 1);
+    plotOverlay(ctx, { x: nock.x, y: nock.y - 1 }, { x: arrowHead.x, y: arrowHead.y - 1 });
     ctx.fillStyle = p.wash(FLETCH);
     plotLine(ctx, nock, { x: nock.x + cos * 3, y: nock.y + sin * 3 }, 2);
     ctx.fillStyle = p.wash(HEAD);

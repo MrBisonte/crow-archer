@@ -19,16 +19,16 @@
  * held draw and snap on release. `src/render/archer-bow.ts` paints them from
  * the attachment points `ARCHER_ART.rig` gives for each pose.
  *
- * The legs follow the profile stride (`./stride.ts`): both feet swing about a
- * shared centre, and the closed frame keeps three columns of daylight between
- * the boots, so `pixelOutline` never welds them.
+ * The legs are painted here, from the hip and ankle each pose gives. The
+ * closed frame keeps at least `MIN_LEG_GAP` (`./stride.ts`) columns of
+ * daylight between them, so `pixelOutline` never welds them; the test checks
+ * every walk and idle frame against it.
  */
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
 import type { Look } from './looks';
-import { MIN_LEG_GAP } from './stride';
 
 export const ARCHER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -109,19 +109,12 @@ function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal:
   });
 }
 
-/** Rotates letter rows a quarter turn counter-clockwise: the top of the drawing ends up on the left. */
-function turnLeft(rows: readonly string[]): string[] {
-  const w = Math.max(...rows.map((r) => r.length));
-  const out: string[] = [];
-  for (let x = w - 1; x >= 0; x--) out.push(rows.map((r) => r[x] ?? '.').join(''));
-  return out;
-}
-
 // ── Heads ────────────────────────────────────────────────────────────────────
 //
-// 13 columns by 13 rows, facing +x. The face is the right-hand strip under the
-// brim: one eye, a nose off the front edge, a mouth, and the skin given more
-// rows than the brim's shadow so it reads as a face and not as an empty hood.
+// Facing +x. Look A's hood is 15 columns by 14 rows, look B's cap 15 by 13.
+// The face is the right-hand strip under the brim: one eye, a nose off the
+// front edge, a mouth, and the skin given more rows than the brim's shadow so
+// it reads as a face and not as an empty hood.
 
 const HEAD_A = [
   '....hhhhh.....',
@@ -180,8 +173,9 @@ const EYE_WINCE = ['KK'];
 
 // ── Torsos ───────────────────────────────────────────────────────────────────
 //
-// 11 columns by 14 rows, the back on the left and the chest on the right. The
-// lit tones run down the back, which is the side the light is on.
+// 11 columns by 14 rows, 12 at look A's hem, the back on the left and the
+// chest on the right. The lit tones run down the back, which is the side the
+// light is on.
 
 const TORSO_A = [
   '...ttttt...',
@@ -279,20 +273,30 @@ interface Ramp { readonly lit: string; readonly body: string; readonly dark: str
 /**
  * A limb from `from` to `to` bending through `mid`, `w` cells thick.
  *
- * Lit down its left edge and shaded down its right, the way the light falls.
- * Walks row by row on the long axis, so a limb never comes out thinner than
- * `w` however it is angled.
+ * Lit down its left edge and shaded down its right, the way the light falls;
+ * a run flatter than 45 degrees is lit on its top edge and shaded on its
+ * bottom. Steps along the long axis and lays the brush across it, so a limb
+ * never comes out thinner than `w` however it is angled. The rule is
+ * `segment`'s in ../guards/paint.ts. Exported for its test.
  */
-function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
+export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
   const seg = (a: Cell, b: Cell): void => {
     const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
+    const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
     for (let i = 0; i <= n; i++) {
       const x = Math.round(a.x + ((b.x - a.x) * i) / n);
       const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-      const x0 = x - Math.floor(w / 2);
-      pixelRect(g, x0, y, w, 1, r.body);
-      setPixel(g, x0, y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
+      if (steep) {
+        const x0 = x - Math.floor(w / 2);
+        pixelRect(g, x0, y, w, 1, r.body);
+        setPixel(g, x0, y, r.lit);
+        if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
+      } else {
+        const y0 = y - Math.floor(w / 2);
+        pixelRect(g, x, y0, 1, w, r.body);
+        setPixel(g, x, y0, r.lit);
+        if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
+      }
     }
   };
   seg(from, mid);
@@ -462,6 +466,17 @@ const TORSO_AT: Cell = { x: 10, y: 15 };
 /** The upper body's offset in a figure: its drop and its lean. */
 const upper = (f: Figure): Cell => ({ x: f.lean, y: f.drop - f.breath });
 
+/**
+ * The near arm's sleeve: the baked shoulder and the live bow arm the rig
+ * hands to archer-bow.ts. One ramp for both, so the arm leaves the shoulder
+ * without a seam between two tones.
+ */
+function nearSleeve(look: Look, pal: Palette): Ramp {
+  return look === 'a'
+    ? { lit: pal.t!, body: pal.u!, dark: pal.U! }
+    : { lit: pal.i!, body: pal.I!, dark: pal.x! };
+}
+
 function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   const u = upper(f);
   const legLit: Ramp = { lit: pal.P!, body: pal.p!, dark: pal.o! };
@@ -510,8 +525,9 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   }
 
   // The near shoulder, which the live bow arm leaves from.
-  pixelRect(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, 3, 3, sleeve.body);
-  setPixel(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, sleeve.lit);
+  const near = nearSleeve(look, pal);
+  pixelRect(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, 3, 3, near.body);
+  setPixel(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, near.lit);
 }
 
 function paintLeg(g: PixelGrid, leg: Leg, ramp: Ramp, look: Look, pal: Palette): void {
@@ -689,11 +705,8 @@ const DROOP: readonly number[] = [0.9, 1.35];
 
 function archerRig(pose: Pose, look: Look): ArcherRig {
   const pal = PALETTES[look];
-  const sleeve = look === 'a'
-    ? { lit: pal.t!, body: pal.u!, dark: pal.U! }
-    : { lit: pal.i!, body: pal.I!, dark: pal.x! };
   const fig = figureOf(pose);
-  const base = { sleeve, skin: pal.s!, bracer: pal.l! };
+  const base = { sleeve: nearSleeve(look, pal), skin: pal.s!, bracer: pal.l! };
   if (fig === 'lying' || fig === 'settled') {
     return { ...base, bowShoulder: null, bowAim: null, drawElbow: { x: 0, y: 0 } };
   }

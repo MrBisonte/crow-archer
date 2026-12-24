@@ -33,8 +33,9 @@ export const holdingCharge = (frac: number): KnightCharge => ({ stage: 'holding'
 const THRUST_COIL = 0.2;
 
 /**
- * How far into the wind-up the coil reaches at its end: two thirds, so the
- * coil shows frames 0 and 1 and never the charge's frame 2.
+ * How far into the wind-up the coil reaches at its end: 0.6, short of the two
+ * thirds where frame 2 starts, so the coil shows frames 0 and 1 and never the
+ * charge's frame 2.
  */
 const COIL_REACH = 0.6;
 

@@ -66,7 +66,10 @@ function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void 
   for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
 }
 
-/** A limb three cells thick: shaded under, lit along its upper edge. */
+/**
+ * A limb two cells wide with a lit run laid a row above it and a shaded run a
+ * row below: on a level run, four rows, two lit, one body, one shaded.
+ */
 function plotLimb(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, ramp: SapperRig['sleeve'], wash: (c: string) => string): void {
   ctx.fillStyle = wash(ramp.dark);
   plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, 2);
@@ -138,18 +141,18 @@ export function paintSapperCharge(ctx: CanvasRenderingContext2D, p: ChargePose):
   const centre = chargeCentre(p);
   if (!centre) return;
   const hold = p.rig.hold;
-  if (hold.kind === 'aimed') {
-    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
-    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
+  // The fist, a forearm out along the aim from the elbow, while the arm is live.
+  const fist = hold.kind === 'aimed'
+    ? { x: hold.elbow.x + Math.cos(p.aim) * FOREARM, y: hold.elbow.y + Math.sin(p.aim) * FOREARM }
+    : null;
+  if (hold.kind === 'aimed' && fist) {
     plotLimb(ctx, hold.shoulder, hold.elbow, p.rig.sleeve, p.wash);
     plotLimb(ctx, hold.elbow, fist, p.rig.fore, p.wash);
   }
   plotCharge(ctx, centre, p.wash);
   plotFuse(ctx, centre, p);
-  if (hold.kind === 'aimed') {
+  if (fist) {
     // The fist closes over the charge's near side.
-    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
-    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
     ctx.fillStyle = p.wash(p.rig.fore.body);
     cell(ctx, fist.x, fist.y, 3);
     ctx.fillStyle = p.wash(p.rig.fore.lit);

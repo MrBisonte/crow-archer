@@ -268,21 +268,34 @@ interface Cell { readonly x: number; readonly y: number }
 /** A three-tone ramp for a limb: the lit edge, the body, the shaded edge. */
 interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
 
-/** One straight run of a limb, `w` cells thick, lit down its left edge. */
+/**
+ * One straight run of a limb, `w` cells thick, lit down its left edge, or
+ * along its top edge on a run flatter than 45 degrees. Steps along the long
+ * axis and lays the brush across it, so it never comes out thinner than `w`
+ * however it is angled. The rule is `segment`'s in ../guards/paint.ts.
+ */
 function limbSegment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
   const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
+  const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
   for (let i = 0; i <= n; i++) {
     const x = Math.round(a.x + ((b.x - a.x) * i) / n);
     const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-    const x0 = x - Math.floor(w / 2);
-    pixelRect(g, x0, y, w, 1, r.body);
-    setPixel(g, x0, y, r.lit);
-    if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
+    if (steep) {
+      const x0 = x - Math.floor(w / 2);
+      pixelRect(g, x0, y, w, 1, r.body);
+      setPixel(g, x0, y, r.lit);
+      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
+    } else {
+      const y0 = y - Math.floor(w / 2);
+      pixelRect(g, x, y0, 1, w, r.body);
+      setPixel(g, x, y0, r.lit);
+      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
+    }
   }
 }
 
-/** A limb from `from` to `to` bending through `mid`, one ramp for both runs. */
-function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
+/** A limb from `from` to `to` bending through `mid`, one ramp for both runs. Exported for its test. */
+export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
   limbSegment(g, from, mid, w, r);
   limbSegment(g, mid, to, w, r);
 }
