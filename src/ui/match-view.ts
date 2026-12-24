@@ -30,7 +30,7 @@ import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
 import { drawCharacter, headroom } from '../render/characters';
-import { Motion, selectPose, type Attack } from '../render/pose';
+import { ALIVE, Motion, down, selectPose, type Attack } from '../render/pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { lookFor } from '../render/heroes/looks';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
@@ -59,6 +59,7 @@ import {
 } from '../sim/weapons';
 import { MovementWorld } from '../sim/movement-world';
 import type { Transport } from '../net/transport';
+import { CrowFalls } from './crow-falls';
 
 /**
  * Wire code to the art that draws it. One entry per flavour, and no branch.
@@ -212,6 +213,8 @@ export class MatchView {
   /** Simulated time owed but not yet stepped, carried between frames. */
   #owedMs = 0;
   readonly #effects = new HitEffects();
+  /** Crows shot down, falling out of the air; see crow-falls.ts. */
+  readonly #crowFalls = new CrowFalls();
   /** When each body's third-ability phase began, for the art that times off it. */
   readonly #phases = new AbilityPhases();
   /** This character's second weapon, which the mode and the character decide. */
@@ -307,6 +310,7 @@ export class MatchView {
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
     this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
+    this.#crowFalls.observe(snap, this.#now());
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
   }
@@ -408,6 +412,9 @@ export class MatchView {
 
     for (const e of visible) {
       if (e.kind === EntityKind.PICKUP) this.#drawDrop(e, loopT);
+    }
+    for (const f of this.#crowFalls.active(now)) {
+      drawCrow(this.#ctx, { x: f.x, y: f.y, wingPhase: 0, life: down(f.secsDown) }, loopT, HUD_HEIGHT);
     }
     for (const e of visible) {
       if (e.kind === EntityKind.CROW) this.#drawBird(e, loopT);
@@ -703,7 +710,7 @@ export class MatchView {
   }
 
   #drawBird(e: EntitySnapshot, loopT: number): void {
-    drawCrow(this.#ctx, { x: e.x, y: e.y, wingPhase: loopT * 12 + e.id }, loopT, HUD_HEIGHT);
+    drawCrow(this.#ctx, { x: e.x, y: e.y, wingPhase: loopT * 12 + e.id, life: ALIVE }, loopT, HUD_HEIGHT);
   }
 
   /**
