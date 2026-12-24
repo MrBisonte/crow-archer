@@ -578,15 +578,20 @@ function paintCoatB(g: PixelGrid, f: Figure, pal: Palette): void {
 
 /** Look B's wolf-fur collar, heaped over both shoulders, ragged at the bottom edge. */
 function paintCollar(g: PixelGrid, u: Cell, pal: Palette): void {
+  // A pelt over the shoulders: heaped high behind the neck, hanging down the
+  // back in a ragged edge, and shortest at the chest so the arm is clear.
   const rows = [
-    '...IiiiI....',
-    '.IiiiIiiiI..',
-    'IiiIIiiIiIIx',
-    'xIIxIIxIIIxX',
-    'XxIxXxIxXx..',
-    '.X.X.XX.X...',
+    '....iiiI.....',
+    '..IiiiiiiI...',
+    '.IiiIiiiIiI..',
+    'IiiIIiiIiIIxI',
+    'iIIxIIxIIIxXx',
+    'IxIxXxIxIxXX.',
+    'xXxXxXxXx.X..',
+    'X.xX.X.xX....',
+    '.X..X..X.....',
   ];
-  stamp(g, rows, 10 + u.x, 14 + u.y, pal);
+  stamp(g, rows, 9 + u.x, 13 + u.y, pal);
 }
 
 /** Look B's hatchet, hanging head down from the back of the belt. */
