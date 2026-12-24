@@ -24,20 +24,20 @@ export interface Head { readonly rows: readonly string[]; readonly eye: Cell }
 
 // ── Heads ──────────────────────────────────────────────────────────────────
 
-/** A dented iron cap over a padded hood, and a stubbled jaw: the militia spearman. */
+/** An iron cap over a padded linen coif, and a stubbled jaw: the militia spearman. */
 export const IRON_CAP: Head = {
   eye: { x: 8, y: 7 },
   rows: [
-    '.....zZz.....',
-    '...zZZzzv....',
-    '..zZzzzzzv...',
-    '..zzzzvzzvV..',
+    '.....ZZz.....',
+    '...zZZZzv....',
+    '..zZZzzzzv...',
+    '..zzzzzzvvV..',
     '.VvvvvvvvvvV.',
-    '..cCccdkkSs..',
-    '..CccdksSSs..',
-    '..cccdkSeSs..',
-    '..cCcdksSSSs.',
-    '..dccdkKKKs..',
+    '..CCccdkkSs..',
+    '..CCcdksSSs..',
+    '..CCcdkSeSs..',
+    '..CCcdksSSSs.',
+    '..ccddkKKKs..',
     '...dddddKK...',
   ],
 };
@@ -68,40 +68,42 @@ export const EYE_WINCE = ['KK'];
 // ── Torsos ─────────────────────────────────────────────────────────────────
 
 /**
- * A quilted padded jack with the trim knotted at the throat as a scarf, in
- * blocks two cells square: trim, shade, trim. The scarf starts three columns
- * in, clear of the rank strap down the back.
+ * A padded linen jack, quilted in upright pads two cells wide or more, with a
+ * leather belt two rows deep and a brass buckle two cells square. The trim is
+ * knotted at the throat as a scarf, in blocks two cells square: trim, shade,
+ * trim. The scarf starts three columns in, clear of the rank strap down the
+ * back.
  */
 export const JACK: readonly string[] = [
   '...**##**.',
   '...**##**.',
-  '.CCcdCcdcd',
-  '.CCcdCcdcd',
-  '.CcCdccddd',
-  '.CCcdCcdcd',
-  '.MmmmmmgmM',
-  '.CCcdCcdcd',
-  '.CcCdccddd',
-  '.CCcdCcddD',
+  '.CCCccCCdd',
+  '.CCCccCCdd',
+  '.CCCccCCdd',
+  '.CCCccCCdd',
+  '.mmmmmggmm',
+  '.mmmmmggmm',
+  '.CCCccCCdd',
+  '.CCCccCCdd',
 ];
 
 /**
- * A friar's habit girdled with a cord in the trim, two rows deep, twisted in
- * blocks two cells square of the trim and its shade, knotted at the front.
- * The trim blocks fall either side of the chest cross's foot, clear of the
- * rank strap down the back.
+ * A friar's habit under the hood's shoulder cape, girdled with a cord in the
+ * trim, two rows deep, twisted in blocks of the trim and its shade two cells
+ * wide or more. The trim blocks fall either side of the chest cross's foot,
+ * clear of the rank strap down the back.
  */
 export const HABIT: readonly string[] = [
-  '..hHHHhh..',
-  '.hCCCCccd.',
+  '..HHHhhhh.',
+  '..HHHhhhh.',
   '.CCCCcccdd',
-  '.CCCccccdd',
-  '.CCCccccdd',
-  '.CCCccccdd',
-  '.##**##**q',
-  '.##**##**q',
-  '.CCCccccdd',
-  '.CCCccccdd',
+  '.CCCCcccdd',
+  '.CCCCcccdd',
+  '.CCCCcccdd',
+  '.##**##***',
+  '.##**##***',
+  '.CCCCcccdd',
+  '.CCCCcccdd',
 ];
 
 // ── Rank ───────────────────────────────────────────────────────────────────
@@ -150,8 +152,9 @@ export function paintSkirt(g: PixelGrid, pal: Palette, at: Cell, hem: number, sw
     setPixel(g, back, y, tone(pal, 'C'));
     setPixel(g, back + 1, y, tone(pal, t < 0.5 ? 'C' : 'c'));
     pixelRect(g, front - 2, y, 2, 1, tone(pal, 'd'));
-    // A fold that rides the sway, so it travels with the cloth.
-    if (t > 0.3) setPixel(g, Math.round(back + (front - back) * 0.4), y, tone(pal, 'd'));
+    // A fold two columns wide that rides the sway, so it travels with the
+    // cloth. A jack's skirt shows one row over its hem, too short to hold one.
+    if (rows > 2 && t > 0.3) pixelRect(g, Math.round(back + (front - back) * 0.4), y, 2, 1, tone(pal, 'd'));
   }
   const back = Math.round(at.x - (1 + sway));
   pixelRect(g, back, hem, at.x + 11 - back, 1, tone(pal, 'D'));

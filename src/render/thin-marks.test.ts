@@ -11,10 +11,10 @@ import { describe, expect, it } from 'vitest';
 import { makePixelGrid, type PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey } from './pose';
 import { CROSS_RED, guardGrid } from './guard-grids';
-import { paintArrow, paintChestCross, paintQuiver, paintRoundShield } from './guards/kits';
-import { paintLance, paintSaddleCloth } from './guards/mounted';
+import { paintArrow, paintChestCross, paintLantern, paintQuiver, paintRoundShield, paintSpear } from './guards/kits';
+import { paintLance, paintSaddleCloth, paintStirrup } from './guards/mounted';
 import { BOWSTRING, CROSS_SHADE, paletteFor } from './guards/palettes';
-import { HABIT, HOOD, IRON_CAP, JACK } from './guards/parts';
+import { HABIT, HOOD, IRON_CAP, JACK, paintSkirt } from './guards/parts';
 import { SOLDIER_ART, soldierPalette } from './soldier-grids';
 import { COMMANDER_ART, COMMANDER_COLOURS } from './commander-grids';
 import { stamp } from './paint-kit';
@@ -147,6 +147,73 @@ describe('thin marks', () => {
       const reins = (x: number, y: number): boolean => x >= 34 && x <= 41 && y < 30 && g[y]?.[x] === leather;
       expect(g.some((r, y) => r.some((_, x) => reins(x, y))), `${poseKey(pose)} has reins`).toBe(true);
       expectTwoThick(g, reins, poseKey(pose));
+    }
+  });
+});
+
+/**
+ * The guards' details that are not in the trim, painted alone: the part, and
+ * the letters of the marks on it.
+ */
+const GUARD_DETAILS: Readonly<Record<string, { readonly grid: PixelGrid; readonly letters: string }>> = {
+  'jack: quilting, belt and buckle': { grid: paintedAlone((g) => stamp(g, JACK, 2, 2, GUARD_PAL)), letters: 'Ccdmg' },
+  'habit: cowl, folds and cord': { grid: paintedAlone((g) => stamp(g, HABIT, 2, 2, GUARD_PAL)), letters: 'HhCcd' },
+  'iron cap: lit pads of the coif': { grid: paintedAlone((g) => stamp(g, IRON_CAP.rows, 2, 2, GUARD_PAL)), letters: 'C' },
+  'lantern: hook, caps and glass': { grid: paintedAlone((g) => paintLantern(g, GUARD_PAL, { x: 10, y: 10 }, 'dim')), letters: 'qg!' },
+  'quiver: mouth, base and arrows': { grid: paintedAlone((g) => paintQuiver(g, GUARD_PAL, { x: 8, y: 12 }, { x: 11, y: 23 })), letters: 'MRC' },
+  'spear upright: socket': { grid: paintedAlone((g) => paintSpear(g, GUARD_PAL, { x: 8, y: 27 }, { x: 8, y: 5 })), letters: 'vV' },
+  'spear level: socket': { grid: paintedAlone((g) => paintSpear(g, GUARD_PAL, { x: 4, y: 20 }, { x: 24, y: 18 })), letters: 'vV' },
+  'stirrup': { grid: paintedAlone((g) => paintStirrup(g, GUARD_PAL, { x: 24, y: 29 })), letters: 'V' },
+};
+
+describe('guard details are two cells across at least, in both axes', () => {
+  it.each(Object.keys(GUARD_DETAILS))('%s', (part) => {
+    const { grid: g, letters } = GUARD_DETAILS[part]!;
+    // A pair of socket tones is one mark in two tones, lit and shaded, so it is judged as one.
+    const marks = letters === 'vV' ? ['vV'] : [...letters];
+    for (const mark of marks) {
+      const colours = [...mark].map((ch) => GUARD_PAL[ch]!);
+      const is = (x: number, y: number): boolean => colours.includes(g[y]?.[x] ?? '');
+      expect(g.some((r, y) => r.some((_, x) => is(x, y))), `${mark} is painted`).toBe(true);
+      expect(oneCellWide(g, is, NOTHING_OVER), mark).toEqual([]);
+    }
+  });
+
+  it('the seams of the round shield\'s planks', () => {
+    // The shield's own shade is on its lower right. A dark cell left of the centre is a seam.
+    const at = { x: 12, y: 12 };
+    const g = paintedAlone((h) => paintRoundShield(h, GUARD_PAL, at));
+    const seam = (x: number, y: number): boolean => x < at.x && g[y]?.[x] === GUARD_PAL.q;
+    expect(oneCellWide(g, seam, NOTHING_OVER)).toEqual([]);
+  });
+
+  it('the fold in a skirt, at every sway', () => {
+    // A jack hangs its skirt two rows and a habit six. The fold follows the
+    // sway down in steps, so it is measured across: two columns on each of its
+    // rows, and two rows or none.
+    for (const hem of [2, 6])
+      for (let sway = -2; sway <= 3; sway++) {
+        const g = paintedAlone((h) => paintSkirt(h, GUARD_PAL, { x: 14, y: 10 }, 10 + hem, sway));
+        // The front edge is shaded two cells deep from column 22 on. Left of it the shade is the fold.
+        const widths = g.map((r) => r.filter((c, x) => x < 22 && c === GUARD_PAL.d).length).filter((n) => n > 0);
+        expect(widths.length, `hem ${hem} sway ${sway} rows`).not.toBe(1);
+        expect(widths.every((n) => n === 2), `hem ${hem} sway ${sway} widths ${widths.join()}`).toBe(true);
+      }
+  });
+
+  it('the horse\'s bridle and hooves', () => {
+    const pal = paletteFor('knight', TRIM);
+    const coat = ['1', '2', '3', '4', '5', '6'].map((ch) => pal[ch]!);
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+      const g = guardGrid('knight', pose, 0, TRIM);
+      // The bridle is ahead of column 34. The lance and its pennon pass over it.
+      const bridle = (x: number, y: number): boolean => x >= 34 && g[y]?.[x] === pal.m;
+      expect(g.some((r, y) => r.some((_, x) => bridle(x, y))), `${poseKey(pose)} has a bridle`).toBe(true);
+      expect(oneCellWide(g, bridle, paintedOtherThan(g, coat)), `${poseKey(pose)} bridle`).toEqual([]);
+    }
+    // At rest no near leg passes over a far hoof.
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'idle')) {
+      expect(oneAcross(guardGrid('knight', pose, 0, TRIM), pal['7']!), `${poseKey(pose)} hooves`).toEqual([]);
     }
   });
 });

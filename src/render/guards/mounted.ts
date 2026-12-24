@@ -126,8 +126,7 @@ function paintHorseLeg(g: PixelGrid, pal: Palette, hip: Cell, hoof: HoofAt, side
   const r: Ramp = side === 'near' ? ramp(pal, '1', '2', '3') : ramp(pal, '3', '3', '4');
   limb(g, top, add(joint, 0, -1), joint, 3, r);
   limb(g, joint, add(foot, 0, -1), foot, 2, r);
-  pixelRect(g, foot.x - 1, ground - 1, 3, 1, tone(pal, side === 'near' ? '2' : '4'));
-  pixelRect(g, foot.x - 1, ground, 3, 1, tone(pal, '7'));
+  pixelRect(g, foot.x - 1, ground - 1, 3, 2, tone(pal, '7'));
 }
 
 /** The horse's neck and head, from the withers up to the poll and down the face to the muzzle. */
@@ -148,7 +147,6 @@ function paintForehand(g: PixelGrid, pal: Palette, m: Mount): void {
     ball(g, p.x + (muzzle.x - p.x) * t, p.y + (muzzle.y - p.y) * t, 2.8 - 0.6 * t, 2.6 - 0.4 * t, c1, c2, c3, c4);
   }
   pixelRect(g, muzzle.x - 1, muzzle.y, 3, 2, tone(pal, '3'));
-  setPixel(g, muzzle.x + 1, muzzle.y, tone(pal, '4'));
   // Ear and eye. The eye is the horse's darkest coat tone, never the outline ink.
   pixelRect(g, p.x - 1, p.y - 4, 2, 3, c2);
   setPixel(g, p.x - 1, p.y - 4, c1);
@@ -160,8 +158,8 @@ function paintForehand(g: PixelGrid, pal: Palette, m: Mount): void {
     pixelRect(g, x, y, 2, 2, tone(pal, '5'));
     setPixel(g, x, y, tone(pal, '6'));
   }
-  // The bridle: a brow band and a noseband in leather.
-  pixelRect(g, p.x, p.y - 1, 2, 1, tone(pal, 'm'));
+  // The bridle: a brow band and a noseband in leather, two cells across each.
+  pixelRect(g, p.x, p.y - 1, 2, 2, tone(pal, 'm'));
   pixelRect(g, muzzle.x - 2, muzzle.y - 2, 2, 3, tone(pal, 'm'));
 }
 
@@ -237,6 +235,12 @@ export function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): v
   }
 }
 
+/** The rider's boot in its stirrup, its top-left at `at`. */
+export function paintStirrup(g: PixelGrid, pal: Palette, at: Cell): void {
+  pixelRect(g, at.x, at.y, 4, 2, tone(pal, 'b'));
+  pixelRect(g, at.x, at.y + 2, 4, 2, tone(pal, 'V'));
+}
+
 function paintRider(g: PixelGrid, pal: Palette, r: Rider, m: Mount, rank: number, layer: 'behind' | 'front'): void {
   const y = tilt(m, 22) + r.drop;
   const u = { x: r.lean, y };
@@ -249,8 +253,7 @@ function paintRider(g: PixelGrid, pal: Palette, r: Rider, m: Mount, rank: number
   // The near leg down the flank, in hose, and its stirrup.
   const hip = { x: 21, y: 21 + y };
   limb(g, hip, { x: 26, y: 24 + y }, { x: 25, y: 29 + y }, 3, ramp(pal, 'P', 'p', 'o'));
-  pixelRect(g, 24, 29 + y, 4, 2, tone(pal, 'b'));
-  pixelRect(g, 24, 31 + y, 4, 1, tone(pal, 'V'));
+  paintStirrup(g, pal, { x: 24, y: 29 + y });
   // The head's last row sits on the torso's first: the jack goes on after
   // it, so the scarf closes over the chin rather than under it.
   const head = IRON_CAP;

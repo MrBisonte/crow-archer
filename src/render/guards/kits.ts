@@ -112,9 +112,11 @@ export function paintArrow(g: PixelGrid, pal: Palette, nock: Cell, length: numbe
 }
 
 /**
- * A quiver from its mouth to its base, three cells across, with two
- * fletchings standing out of the mouth: one in the trim and a longer one in
- * the cream cloth, each two columns wide.
+ * A quiver from its mouth to its base, three cells across, bound in dark
+ * leather at both ends, each band two rows deep. It has no brass on it: it
+ * hangs beside the rank studs, and gold there would be miscounted. Two
+ * fletchings stand out of the mouth side by side, one in the trim and a longer
+ * one in the pale cloth, each two columns wide on a shaft two rows long.
  */
 export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell): void {
   const n = Math.max(Math.abs(base.x - mouth.x), Math.abs(base.y - mouth.y), 1);
@@ -122,11 +124,9 @@ export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell)
     x: Math.round(mouth.x + ((base.x - mouth.x) * k) / n),
     y: Math.round(mouth.y + ((base.y - mouth.y) * k) / n),
   });
-  for (const [dx, len, fl] of [[0, 5, 'C'], [-1, 4, '*']] as const) {
-    for (let k = 1; k <= len; k++) {
-      const c = at(-k);
-      pixelRect(g, c.x + dx, c.y, 2, 1, tone(pal, k > 1 ? fl : 'R'));
-    }
+  for (const [dx, len, fl] of [[-1, 7, 'C'], [-3, 5, '*']] as const) {
+    pixelRect(g, mouth.x + dx, mouth.y - 2, 2, 2, tone(pal, 'R'));
+    pixelRect(g, mouth.x + dx, mouth.y - len, 2, len - 2, tone(pal, fl));
   }
   for (let k = 0; k <= n; k++) {
     const c = at(k);
@@ -134,10 +134,7 @@ export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell)
     setPixel(g, c.x, c.y, tone(pal, 'l'));
     setPixel(g, c.x + 1, c.y, tone(pal, 'm'));
   }
-  pixelRect(g, at(0).x - 1, at(0).y, 3, 1, tone(pal, 'M'));
-  const band = at(Math.round(n * 0.6));
-  pixelRect(g, band.x - 1, band.y, 3, 1, tone(pal, 'g'));
-  pixelRect(g, at(n).x - 1, at(n).y, 3, 1, tone(pal, 'M'));
+  for (const c of [at(0), at(1), at(n - 1), at(n)]) pixelRect(g, c.x - 1, c.y, 3, 1, tone(pal, 'M'));
 }
 
 /** The archer's bow hand and draw hand on each attack frame, from the shoulders. */
@@ -212,15 +209,15 @@ const ARCHER: Kit = {
 export function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
   ball(g, c.x, c.y, 4.6, 5.6, tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'v'), tone(pal, 'V'));
   ball(g, c.x, c.y, 3.6, 4.6, tone(pal, 'R'), tone(pal, 'r'), tone(pal, 'r'), tone(pal, 'q'));
-  // Plank seams, two cells long each, so they survive the scale.
-  for (const dy of [-2, 2]) pixelRect(g, c.x - 3, c.y + dy, 2, 1, tone(pal, 'q'));
+  // Plank seams either side of the band, two cells square each.
+  for (const dy of [-3, 2]) pixelRect(g, c.x - 2, c.y + dy, 2, 2, tone(pal, 'q'));
   pixelRect(g, c.x - 3, c.y - 1, 5, 3, tone(pal, '*'));
   pixelRect(g, c.x + 2, c.y - 1, 2, 3, tone(pal, '#'));
   ball(g, c.x + 0.5, c.y + 0.5, 1.6, 1.6, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));
 }
 
 /** A spear whose head is at `tip`, its shaft running back through `hand` to `butt`. */
-function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
+export function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
   rod(g, butt, tip, [tone(pal, 'R'), tone(pal, 'q')], 1);
   const dx = tip.x - butt.x, dy = tip.y - butt.y;
   const len = Math.hypot(dx, dy) || 1;
@@ -234,7 +231,9 @@ function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
       setPixel(g, Math.round(cx + ox * (j - 1)), Math.round(cy + oy * (j - 1)), tone(pal, j === 0 ? 'Z' : 'z'));
     }
   }
-  setPixel(g, Math.round(tip.x - ux * 1), Math.round(tip.y - uy * 1), tone(pal, 'v'));
+  // The socket, two cells of darker steel back down the shaft.
+  const back = (k: number): Cell => ({ x: Math.round(tip.x - ux * k), y: Math.round(tip.y - uy * k) });
+  rod(g, back(1), back(2), [tone(pal, 'v'), tone(pal, 'V')], 1);
 }
 
 /** The spear on each attack frame: the hand from the far shoulder, levelled. */
@@ -311,15 +310,18 @@ const STAFF_LENGTH = 23;
 /** The lowest row the staff's top may sit on: the rows the lantern hook rises above it. */
 const STAFF_HEADROOM = 2;
 
-/** The staff head: a hook and a lantern hanging off it, lit. */
-function paintLantern(g: PixelGrid, pal: Palette, top: Cell, lit: 'dim' | 'bright'): void {
+/**
+ * The staff head: a hook and a lantern hanging off it, lit. The brass caps are
+ * two rows deep and the glass between them runs the lantern's full width, so
+ * no part of it is one cell across.
+ */
+export function paintLantern(g: PixelGrid, pal: Palette, top: Cell, lit: 'dim' | 'bright'): void {
   pixelRect(g, top.x, top.y - 2, 4, 2, tone(pal, 'q'));
   const at = add(top, 3, 0);
-  pixelRect(g, at.x - 1, at.y, 4, 1, tone(pal, 'g'));
-  pixelRect(g, at.x - 1, at.y + 1, 4, 4, tone(pal, 'm'));
-  pixelRect(g, at.x, at.y + 1, 2, 3, tone(pal, lit === 'bright' ? '!' : '?'));
-  pixelRect(g, at.x - 1, at.y + 5, 4, 1, tone(pal, 'g'));
-  if (lit === 'bright') paintGlow(g, pal, add(at, 1, 2), 2);
+  pixelRect(g, at.x - 1, at.y, 4, 2, tone(pal, 'g'));
+  pixelRect(g, at.x - 1, at.y + 2, 4, 3, tone(pal, '!'));
+  pixelRect(g, at.x - 1, at.y + 5, 4, 2, tone(pal, 'g'));
+  if (lit === 'bright') paintGlow(g, pal, add(at, 1, 3), 2);
 }
 
 /**
