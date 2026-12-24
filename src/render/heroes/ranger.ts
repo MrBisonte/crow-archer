@@ -33,7 +33,7 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
+import { LOOKS, lookFor, type Look } from './looks';
 
 export const RANGER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -829,10 +829,16 @@ function rangerRig(pose: Pose, look: Look): RangerRig {
 }
 
 /** The ranger, as a posed hero. */
-export const RANGER_ART: HeroArt<RangerRig> = {
+/**
+ * TEMPORARY, until the heroes branch merges: `HeroArt` no longer carries a
+ * look, so this hero binds the page's look and stays open to a test that names one.
+ */
+const rangerGrids = Object.fromEntries(LOOKS.map((l) => [l, memoGrids((pose: Pose, trim: string) => buildRanger(pose, trim, l))])) as Record<Look, (pose: Pose, trim: string) => PixelGrid>;
+
+export const RANGER_ART: HeroArt<RangerRig> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid; rig(pose: Pose, look?: Look): RangerRig } = {
   name: 'ranger',
   sprite: RANGER_SPRITE,
   originRow: RANGER_ORIGIN_ROW,
-  grid: memoGrids(buildRanger),
-  rig: rangerRig,
+  grid: (pose: Pose, trim: string, look: Look = lookFor('ranger')) => rangerGrids[look](pose, trim),
+  rig: (pose: Pose, look: Look = lookFor('ranger')) => rangerRig(pose, look),
 };

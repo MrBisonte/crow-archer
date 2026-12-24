@@ -39,7 +39,7 @@
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
+import { LOOKS, lookFor, type Look } from './looks';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
 
@@ -946,18 +946,27 @@ function rigFor(kind: KnightKind): (pose: Pose, look: Look) => KnightRig {
   };
 }
 
-function artFor(kind: KnightKind): HeroArt<KnightRig> {
+/**
+ * TEMPORARY, until the heroes branch merges: `HeroArt` no longer carries a
+ * look, so this hero binds the page's look and stays open to a test that names one.
+ */
+type KnightArt = HeroArt<KnightRig> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid; rig(pose: Pose, look?: Look): KnightRig };
+
+function artFor(kind: KnightKind): KnightArt {
+  const build = builderFor(kind);
+  const grids = Object.fromEntries(LOOKS.map((l) => [l, memoGrids((pose: Pose, trim: string) => build(pose, trim, l))])) as Record<Look, (pose: Pose, trim: string) => PixelGrid>;
+  const rig = rigFor(kind);
   return {
     name: kind === 'normal' ? 'knight' : `knight-${kind}`,
     sprite: KNIGHT_SPRITE,
     originRow: KNIGHT_ORIGIN_ROW,
-    grid: memoGrids(builderFor(kind)),
-    rig: rigFor(kind),
+    grid: (pose: Pose, trim: string, look: Look = lookFor('knight')) => grids[look](pose, trim),
+    rig: (pose: Pose, look: Look = lookFor('knight')) => rig(pose, look),
   };
 }
 
 /** The knight as a posed hero, one per kind: each kind is its own cache. */
-export const KNIGHT_ARTS: Readonly<Record<KnightKind, HeroArt<KnightRig>>> = {
+export const KNIGHT_ARTS: Readonly<Record<KnightKind, KnightArt>> = {
   normal: artFor('normal'),
   fireSword: artFor('fireSword'),
 };

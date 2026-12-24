@@ -11808,7 +11808,7 @@ function drawWizard() {
   // an idle breath, a cast or a recoil, picked by the one rule a match uses too.
   const wPose = wizardPose();
   const wLook = lookFor('wizard');
-  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard, wLook,
+  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(wBody.canvas, wBody.dx, wBody.dy);
   const wRig = WIZARD_ART.rig(wPose, wLook);
@@ -12045,7 +12045,7 @@ function drawPlayer() {
   // match uses too.
   const aPose = archerPose();
   const aLook = lookFor('archer');
-  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer, aLook,
+  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   // The bow is not part of the body grid: it swings to the aim, bends through a
@@ -12294,7 +12294,7 @@ function drawRanger() {
   // by the one rule a match uses too.
   const rPose = rangerPose();
   const rLook = lookFor('ranger');
-  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger, rLook,
+  const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   // Momentum's afterimage, under the body. The SAME cached canvas the body
   // uses, so a ghost costs one drawImage and no grid build at all -- which is
@@ -12384,7 +12384,7 @@ function drawSapper() {
   // walk, an idle breath, a throw or a recoil, picked by the rule a match uses.
   const sPose = sapperPose();
   const sLook = lookFor('sapper');
-  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper, sLook,
+  const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
@@ -12514,7 +12514,7 @@ function drawKnight() {
     wash,
   });
 
-  const body = heroCanvas(kArt, kPose, kTrim, kLook, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  const body = heroCanvas(kArt, kPose, kTrim, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Bloodlust, over the helm. Painted inside the mirrored transform, which is
@@ -13410,13 +13410,6 @@ function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
   ctx.restore();
 }
 
-/**
- * The look `heroCanvas` is handed for the soldiers and the commander. They have
- * one drawing each and their grids read the pose alone; the argument stays
- * only until `heroCanvas` stops taking a look.
- */
-const GARRISON_LOOK = undefined;
-
 /** The figures from CONFIG that time a soldier's attacks, for garrison-pose. */
 const SOLDIER_TIMING = {
   chargeSecs: CONFIG.soldierSpearChargeSecs, shotInterval: CONFIG.soldierArcherShotInterval,
@@ -13460,7 +13453,7 @@ function drawFallenSoldier(f) {
   ctx.translate(f.x, f.y + CONFIG.hudHeight);
   drawSoldierShadow();
   if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', GARRISON_LOOK, TRUE_COLOURS);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
@@ -13516,7 +13509,7 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', GARRISON_LOOK,
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
@@ -14283,7 +14276,7 @@ function drawCommander() {
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', GARRISON_LOOK,
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
   ctx.drawImage(body.canvas, body.dx, body.dy);

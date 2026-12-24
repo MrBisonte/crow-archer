@@ -8,10 +8,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ALL_POSES, poseKey } from './pose';
+import { ALL_POSES, poseKey, type Pose } from './pose';
 import { gridSize, installStubCanvas, raggedRows } from './grid-testkit';
 import type { HeroArt } from './heroes/hero-art';
-import { LOOKS } from './heroes/looks';
+import type { PixelGrid } from './pixel-grid';
+import { LOOKS, type Look } from './heroes/looks';
 import { ARCHER_ART } from './heroes/archer';
 import { KNIGHT_ARTS, KNIGHT_KINDS } from './heroes/knight';
 import { RANGER_ART } from './heroes/ranger';
@@ -22,7 +23,7 @@ installStubCanvas();
 
 const TRIM = '#39FF14';
 
-const ARTS: readonly HeroArt<unknown>[] = [
+const ARTS: readonly (HeroArt<unknown> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid })[] = [
   ARCHER_ART, WIZARD_ART, RANGER_ART, SAPPER_ART,
   ...KNIGHT_KINDS.map((kind) => KNIGHT_ARTS[kind]),
 ];

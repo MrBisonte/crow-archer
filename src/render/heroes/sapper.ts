@@ -31,7 +31,7 @@ import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } 
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
+import { LOOKS, lookFor, type Look } from './looks';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -899,12 +899,18 @@ function sapperRig(pose: Pose, look: Look): SapperRig {
 }
 
 /** The sapper, as a posed hero. */
-export const SAPPER_ART: HeroArt<SapperRig> = {
+/**
+ * TEMPORARY, until the heroes branch merges: `HeroArt` no longer carries a
+ * look, so this hero binds the page's look and stays open to a test that names one.
+ */
+const sapperGrids = Object.fromEntries(LOOKS.map((l) => [l, memoGrids((pose: Pose, trim: string) => buildSapper(pose, trim, l))])) as Record<Look, (pose: Pose, trim: string) => PixelGrid>;
+
+export const SAPPER_ART: HeroArt<SapperRig> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid; rig(pose: Pose, look?: Look): SapperRig } = {
   name: 'sapper',
   sprite: SAPPER_SPRITE,
   originRow: SAPPER_ORIGIN_ROW,
-  grid: memoGrids(buildSapper),
-  rig: sapperRig,
+  grid: (pose: Pose, trim: string, look: Look = lookFor('sapper')) => sapperGrids[look](pose, trim),
+  rig: (pose: Pose, look: Look = lookFor('sapper')) => sapperRig(pose, look),
 };
 
 // ── The throw, as an attack a runtime can hand to selectPose ──────────────────

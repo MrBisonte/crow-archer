@@ -29,7 +29,7 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
+import { LOOKS, lookFor, type Look } from './looks';
 
 export const WIZARD_SPRITE = { w: 32, h: 44 } as const;
 
@@ -1017,10 +1017,16 @@ export function wizardWorldShoulder(pose: Pose, look: Look, facing: 1 | -1): { x
 }
 
 /** The wizard, as a posed hero. */
-export const WIZARD_ART: HeroArt<WizardRig> = {
+/**
+ * TEMPORARY, until the heroes branch merges: `HeroArt` no longer carries a
+ * look, so this hero binds the page's look and stays open to a test that names one.
+ */
+const wizardGrids = Object.fromEntries(LOOKS.map((l) => [l, memoGrids((pose: Pose, trim: string) => buildWizard(pose, trim, l))])) as Record<Look, (pose: Pose, trim: string) => PixelGrid>;
+
+export const WIZARD_ART: HeroArt<WizardRig> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid; rig(pose: Pose, look?: Look): WizardRig } = {
   name: 'wizard',
   sprite: WIZARD_SPRITE,
   originRow: WIZARD_ORIGIN_ROW,
-  grid: memoGrids(buildWizard),
-  rig: wizardRig,
+  grid: (pose: Pose, trim: string, look: Look = lookFor('wizard')) => wizardGrids[look](pose, trim),
+  rig: (pose: Pose, look: Look = lookFor('wizard')) => wizardRig(pose, look),
 };

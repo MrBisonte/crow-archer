@@ -28,7 +28,7 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
+import { LOOKS, lookFor, type Look } from './looks';
 
 export const ARCHER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -731,10 +731,16 @@ export function archerWorldShoulder(pose: Pose, look: Look, facing: 1 | -1): { x
 }
 
 /** The archer, as a posed hero. */
-export const ARCHER_ART: HeroArt<ArcherRig> = {
+/**
+ * TEMPORARY, until the heroes branch merges: `HeroArt` no longer carries a
+ * look, so this hero binds the page's look and stays open to a test that names one.
+ */
+const archerGrids = Object.fromEntries(LOOKS.map((l) => [l, memoGrids((pose: Pose, trim: string) => buildArcher(pose, trim, l))])) as Record<Look, (pose: Pose, trim: string) => PixelGrid>;
+
+export const ARCHER_ART: HeroArt<ArcherRig> & { grid(pose: Pose, trim: string, look?: Look): PixelGrid; rig(pose: Pose, look?: Look): ArcherRig } = {
   name: 'archer',
   sprite: ARCHER_SPRITE,
   originRow: ARCHER_ORIGIN_ROW,
-  grid: memoGrids(buildArcher),
-  rig: archerRig,
+  grid: (pose: Pose, trim: string, look: Look = lookFor('archer')) => archerGrids[look](pose, trim),
+  rig: (pose: Pose, look: Look = lookFor('archer')) => archerRig(pose, look),
 };

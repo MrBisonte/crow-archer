@@ -332,7 +332,7 @@ function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the archer's drawn poses (see heroes/archer.ts),
   // and the bow arm leaves the shoulder that pose puts it at.
   const look = lookFor('archer');
-  const { canvas, dx, dy } = heroCanvas(ARCHER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(ARCHER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintArcherBow(ctx, {
     aim: p.aim, draw: p.draw, recoil: 0, trim: p.trim,
@@ -352,7 +352,7 @@ function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
  */
 function paintRanger(ctx: CanvasRenderingContext2D, p: Pose): void {
   const look = lookFor('ranger');
-  const { canvas, dx, dy } = heroCanvas(RANGER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(RANGER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintRangerCrossbow(ctx, {
     aim: p.aim, load: 'loaded', trim: p.trim,
@@ -369,7 +369,7 @@ function paintSapper(ctx: CanvasRenderingContext2D, p: Pose): void {
   // and the charge is held from the hand that pose puts it in. No cooldown
   // crosses the wire, so a networked sapper's fuse always burns.
   const look = lookFor('sapper');
-  const { canvas, dx, dy } = heroCanvas(SAPPER_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(SAPPER_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   paintSapperCharge(ctx, {
     aim: p.aim, fuse: 'lit', t: p.t, wash: (x) => shade(p, x), rig: SAPPER_ART.rig(p.body, look),
@@ -384,7 +384,7 @@ function paintWizard(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the wizard's drawn poses (see heroes/wizard.ts),
   // and the staff arm leaves the shoulder that pose puts it at.
   const look = lookFor('wizard');
-  const { canvas, dx, dy } = heroCanvas(WIZARD_ART, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(WIZARD_ART, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
   // No cooldown crosses the wire, so a networked wizard shows no charge ring.
   paintWizardStaff(ctx, {
@@ -413,6 +413,6 @@ function paintKnight(ctx: CanvasRenderingContext2D, p: Pose): void {
     rig: art.rig(p.body, look),
     wash: (x) => shade(p, x),
   });
-  const { canvas, dx, dy } = heroCanvas(art, p.body, p.trim, look, p.tint);
+  const { canvas, dx, dy } = heroCanvas(art, p.body, p.trim, p.tint);
   ctx.drawImage(canvas, dx, dy);
 }
