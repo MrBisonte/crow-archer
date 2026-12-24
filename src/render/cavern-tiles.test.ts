@@ -7,33 +7,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MAP_GEN } from '../sim/arena-map';
-import { noiseFor } from '../sim/noise';
-import { mulberry32 } from '../sim/rng';
-import { TILE, tilePassable, type TileId } from '../sim/tilemap';
+import { TILE, type TileId } from '../sim/tilemap';
 import { groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
 import { CAVERN_THEME } from './cavern-tiles';
+import { around, painted, siteAt, variants } from './grid-testkit';
 import { luma, makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
-import {
-  fillsOf, FRONT_ROWS, MOST_FILLS, originOf, paintTile, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite,
-} from './tile-kit';
+import { fillsOf, MOST_FILLS, originOf, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 const N = TILE_GRID;
-const EVERY_TILE = Object.values(TILE) as TileId[];
 
-/** A neighbourhood from a map of offsets to tiles; anything unnamed is `fill`. */
-const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}): TileAt =>
-  (dr, dc) => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
-
-const siteAt = (row: number, col: number, at: TileAt): TileSite => ({ seed: row * 97 + col * 31, row, col, at });
-
-const paint = (tile: TileId, site: TileSite): PixelGrid => {
-  const g = makePixelGrid(N, N);
-  CAVERN_THEME.tiles[tile]!(g, site);
-  return g;
-};
-
-const key = (g: PixelGrid): string => g.map((row) => row.join(',')).join('|');
+const paint = (tile: TileId, site: TileSite): PixelGrid => painted(CAVERN_THEME.tiles[tile]!, site);
 
 const RING = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as const;
 
@@ -41,75 +24,23 @@ const RING = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 
 const EVERY_RING: readonly TileAt[] = Array.from({ length: 256 }, (_, bits) =>
   around(undefined, Object.fromEntries(RING.map(([dr, dc], i) => [`${dr},${dc}`, bits & (1 << i) ? TILE.ROCK : TILE.EMPTY]))));
 
-/** A real cavern, and a site for each of its tiles. */
-function cavern(seed: number): { tile: TileId; site: TileSite }[] {
-  const grid = MAP_GEN.cavern.generate(33, 55, mulberry32(seed), noiseFor(seed));
-  return grid.flatMap((line, row) => line.map((tile, col) => ({ tile, site: siteAt(row, col, (dr, dc) => grid[row + dr]?.[col + dc]) })));
-}
-
-/** How many rects the real blit spends on a tile. */
-function fillsOnCanvas(tile: TileId, site: TileSite): number {
-  let fills = 0;
-  const ctx = { fillStyle: '', fillRect: () => { fills++; } } as unknown as CanvasRenderingContext2D;
-  paintTile(ctx, 0, 0, 32, CAVERN_THEME.tiles[tile]!, site);
-  return fills;
-}
-
 describe('the cavern theme', () => {
-  it('has a painter for exactly the tile kinds there are', () => {
-    expect(new Set(Object.keys(CAVERN_THEME.tiles).map(Number))).toEqual(new Set(EVERY_TILE));
-  });
-
-  it('fills every cell of every tile of a real map in under 80 rects', () => {
-    for (const seed of [1, 2]) {
-      for (const { tile, site } of cavern(seed)) {
-        expect(paint(tile, site).flat().includes(null), `tile ${tile} at ${site.row},${site.col}`).toBe(false);
-        expect(fillsOnCanvas(tile, site), `tile ${tile} at ${site.row},${site.col}`).toBeLessThan(80);
-      }
-    }
-  });
-
-  it('fills every cell of burnt, regrown and unused kinds too', () => {
-    for (const tile of [TILE.ASH, TILE.SAPLING, TILE.HUT, TILE.TREE, TILE.PATH])
-      for (let i = 0; i < 60; i++) {
-        const site = siteAt(i % 7, i, i % 2 ? around(tile, { '1,0': TILE.EMPTY }) : around(TILE.EMPTY));
-        expect(paint(tile, site).flat().includes(null)).toBe(false);
-        expect(fillsOnCanvas(tile, site)).toBeLessThan(80);
-      }
-  });
-
   it('draws a rock under any of the 256 rings of neighbours, whole and in budget', () => {
     EVERY_RING.forEach((at, i) => {
       const site = siteAt(3 + (i % 16), 5 + (i >> 4), at);
       expect(paint(TILE.ROCK, site).flat().includes(null), `ring ${i}`).toBe(false);
-      expect(fillsOnCanvas(TILE.ROCK, site), `ring ${i}`).toBeLessThan(80);
+      expect(fillsOf(paint(TILE.ROCK, site)), `ring ${i}`).toBeLessThanOrEqual(MOST_FILLS);
     });
   });
 
-  /** Seeds enough to meet every variant, on one spot so only the variant differs. */
-  const variants = (tile: TileId, at: TileAt): number =>
-    new Set(Array.from({ length: 300 }, (_, seed) => key(paint(tile, { seed: seed * 31, row: 4, col: 4, at })))).size;
-
   it('reaches six kinds of fungus and four lone rocks by seed', () => {
-    expect(variants(TILE.TREE, around(TILE.EMPTY))).toBe(6);
-    expect(variants(TILE.ROCK, around(TILE.EMPTY))).toBe(4);
+    expect(variants(CAVERN_THEME.tiles[TILE.TREE]!, around(TILE.EMPTY))).toBe(6);
+    expect(variants(CAVERN_THEME.tiles[TILE.ROCK]!, around(TILE.EMPTY))).toBe(4);
   });
 
   it('reaches at least four variants of whatever else repeats', () => {
     for (const tile of [TILE.EMPTY, TILE.FLOWERS, TILE.TALL_GRASS, TILE.MEADOW, TILE.SAPLING, TILE.ASH])
-      expect(variants(tile, around(tile)), `tile ${tile}`).toBeGreaterThanOrEqual(4);
-  });
-
-  it('draws in front of a body only over the lower rows of a tile that is walked on', () => {
-    for (const [tile, top] of Object.entries(CAVERN_THEME.tops)) {
-      expect(tilePassable(Number(tile) as TileId)).toBe(true);
-      for (let seed = 0; seed < 60; seed++) {
-        const g = makePixelGrid(N, N);
-        top(g, siteAt(seed, 3, around(TILE.EMPTY)));
-        expect(g.slice(0, N - FRONT_ROWS).flat().every((c) => c === null)).toBe(true);
-        expect(g.flat().some((c) => c !== null)).toBe(true);
-      }
-    }
+      expect(variants(CAVERN_THEME.tiles[tile]!, around(tile)), `tile ${tile}`).toBeGreaterThanOrEqual(4);
   });
 
   it('draws no seam along the top row or the left column of the floor', () => {
@@ -131,18 +62,13 @@ describe('the cavern theme', () => {
     for (let i = 0; i < 40; i++) for (const tile of [TILE.TREE, TILE.ROCK]) expect(brightest(tile, i)).toBeGreaterThan(meanFloor + 80);
   });
 
-  it('paints open water flat in the live colour', () => {
-    const open = paint(TILE.WATER, siteAt(5, 5, around(TILE.WATER)));
-    expect(new Set(open.flat())).toEqual(new Set([CAVERN_THEME.live.waterBase[0]]));
-  });
-
   const BLOCK: readonly (readonly [number, number, Record<string, TileId>])[] = [
     [0, 0, { '0,1': TILE.OAK, '1,0': TILE.OAK, '1,1': TILE.OAK }], [0, 1, { '0,-1': TILE.OAK, '1,0': TILE.OAK, '1,-1': TILE.OAK }],
     [1, 0, { '-1,0': TILE.OAK, '0,1': TILE.OAK, '-1,1': TILE.OAK }], [1, 1, { '-1,0': TILE.OAK, '0,-1': TILE.OAK, '-1,-1': TILE.OAK }],
   ];
   /** What stands on a block, without its floor: where the bright cells of its four quarters lie. */
   const objectAt = (row: number, col: number): string =>
-    BLOCK.map(([dr, dc, named]) => key(paint(TILE.OAK, siteAt(row + dr, col + dc, around(TILE.EMPTY, named)))
+    BLOCK.map(([dr, dc, named]) => JSON.stringify(paint(TILE.OAK, siteAt(row + dr, col + dc, around(TILE.EMPTY, named)))
       .map((line) => line.map((c) => (luma(c!) > 84 ? 'x' : ''))))).join('/');
 
   it('has three great objects, and draws one of them whole on each block', () => {
@@ -243,10 +169,6 @@ describe('keeping a tile cheap', () => {
     expect(fillsOf(g)).toBeLessThanOrEqual(MOST_FILLS);
     // #181818 is as near to #141414 as that is to #101010, but it is no ground.
     expect(g.flat().filter((c) => c === '#181818')).toHaveLength(9);
-  });
-
-  it('counts what the real blit draws', () => {
-    for (const { tile, site } of cavern(3).slice(0, 600)) expect(fillsOf(paint(tile, site))).toBe(fillsOnCanvas(tile, site));
   });
 
   it('holds every painter of a table to it', () => {

@@ -199,17 +199,11 @@ const LITTER: readonly (readonly string[])[] = [
 /** Litter is walked over, so it is painted a quarter darker than the same things standing up. */
 const LITTER_INKS = dimmed(INKS, 0.74);
 
-/** How many finds there are. */
-export const LITTER_COUNT = LITTER.length;
-
-/** Which find lies on a tile, evenly spread. */
-export const litterOf = (seed: number): number => pick(seed, 960, LITTER_COUNT);
-
 /** Bones, a snapped sword, a lost shield, rubble, a broken pot: one large find, and pebbles beside it. */
 const paintScatter: TilePainter = (grid, site) => {
   quietGround(grid, site);
   const { seed } = site;
-  const art = LITTER[litterOf(seed)]!;
+  const art = LITTER[pick(seed, 960, LITTER.length)]!;
   stamp(grid, art, 1 + pick(seed, 961, 7), 1 + pick(seed, 962, 7), LITTER_INKS);
   for (let i = 0; i < 3; i++) {
     const x = pick(seed, 963 + i, 14), y = pick(seed, 966 + i, 14);
@@ -413,17 +407,9 @@ function paintWall(grid: PixelGrid, site: TileSite): void {
 // Lone stones
 // ---------------------------------------------------------------------------
 
-/** What a stone standing alone was. */
-export const RUINS = ['column', 'stump', 'drum', 'statue', 'heap'] as const;
-
-/** One of RUINS. */
-export type Ruin = (typeof RUINS)[number];
-
-/** Which ruin a lone stone is, evenly spread. */
-export const ruinOf = (seed: number): Ruin => RUINS[pick(seed, 1030, RUINS.length)]!;
-
-const RUIN_ART: Record<Ruin, readonly string[]> = {
-  column: [
+/** What a stone standing alone was: a column, a stump, a drum, a statue, a heap. */
+const RUINS: readonly (readonly string[])[] = [
+  [
     '.6666655.554432.',
     '.55555555544321.',
     '..222222222211..',
@@ -441,7 +427,7 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
     '.44444444333321s',
     '..ssssssssssssss',
   ],
-  stump: [
+  [
     '................',
     '................',
     '....4..66.......',
@@ -459,7 +445,7 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
     '.65s.......s54s.',
     '.43s............',
   ],
-  drum: [
+  [
     '................',
     '................',
     '..........554...',
@@ -477,7 +463,7 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
     '...55.sssss.....',
     '...32s..........',
   ],
-  statue: [
+  [
     '......566.......',
     '......5654......',
     '......455.......',
@@ -495,7 +481,7 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
     '.44444gG4433321s',
     '..ssssssssssssss',
   ],
-  heap: [
+  [
     '................',
     '................',
     '.......66.......',
@@ -513,30 +499,22 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
     '..ssssssssssssss',
     '....sssssssss...',
   ],
-};
+];
 
 /** A rock: wall where it joins others or the rim, a ruin of something where it stands alone. */
 const paintRock: TilePainter = (grid, site) => {
   if (!standsAlone(site.at)) { paintWall(grid, site); return; }
   quietGround(grid, site);
-  stamp(grid, RUIN_ART[ruinOf(site.seed)], 0, 0, INKS);
+  stamp(grid, RUINS[pick(site.seed, 1030, RUINS.length)]!, 0, 0, INKS);
 };
 
 // ---------------------------------------------------------------------------
 // Cover that burns
 // ---------------------------------------------------------------------------
 
-/** What cover the last defenders piled up. */
-export const PILES = ['crate', 'barrels', 'sacks', 'stack', 'table', 'rack'] as const;
-
-/** One of PILES. */
-export type Pile = (typeof PILES)[number];
-
-/** Which pile a cover tile is, evenly spread. */
-export const pileOf = (seed: number): Pile => PILES[pick(seed, 1040, PILES.length)]!;
-
-const PILE_ART: Record<Pile, readonly string[]> = {
-  crate: [
+/** What cover the last defenders piled up: a crate, barrels, sacks, a stack of boxes, a table on its side, a weapon rack. */
+const PILES: readonly (readonly string[])[] = [
+  [
     '................',
     '..hhhhhhhhhhhhk.',
     '.hllmlllllmlllk.',
@@ -554,7 +532,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     '.kkkkkkkkkkkkkks',
     '..ssssssssssssss',
   ],
-  barrels: [
+  [
     '.........hhhh...',
     '........hdmmdl..',
     '........hllllmk.',
@@ -572,7 +550,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     '..kkkkkssss.....',
     '....sssss.......',
   ],
-  sacks: [
+  [
     '.....DDcDC......',
     '......DCc.......',
     '.....mmmmm......',
@@ -590,7 +568,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     '.kkkkkkkkkkkkkks',
     '..sssssssssssss.',
   ],
-  stack: [
+  [
     '....hhhhhhhk....',
     '...hllmllldk....',
     '...kkkkkkkkk....',
@@ -608,7 +586,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     'kkkkkkkkkkkkkkkk',
     'ssssssssssssssss',
   ],
-  table: [
+  [
     '..hk........hk..',
     '..lk........lk..',
     '..lk........lk..',
@@ -626,7 +604,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     'ssssssssssssssss',
     '.ssssssssssssss.',
   ],
-  rack: [
+  [
     '..J...J....J....',
     '.JIJ.JIJ..JIJ...',
     '..l...l....l....',
@@ -644,7 +622,7 @@ const PILE_ART: Record<Pile, readonly string[]> = {
     '.kkss.......kkss',
     '..sssssssssssss.',
   ],
-};
+];
 
 /** Boards over a breach in the hall's north wall, as high as the wall beside them. */
 const BARRICADES: readonly (readonly string[])[] = [
@@ -707,7 +685,7 @@ const BARRICADES: readonly (readonly string[])[] = [
 /** Cover: a pile on the floor, or boards across a breach in the north wall. */
 const paintCover: TilePainter = (grid, site) => {
   quietGround(grid, site);
-  const art = onTopRim(site.at) ? BARRICADES[pick(site.seed, 1041, BARRICADES.length)]! : PILE_ART[pileOf(site.seed)];
+  const art = onTopRim(site.at) ? BARRICADES[pick(site.seed, 1041, BARRICADES.length)]! : PILES[pick(site.seed, 1040, PILES.length)]!;
   stamp(grid, art, 0, 0, INKS);
 };
 

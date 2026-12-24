@@ -1,28 +1,23 @@
 /**
  * The rules of the maze's tiles beside the ones tiles.test.ts holds every map
- * to: whole carved mazes in budget, walls that stand up, and stone laid across
- * tiles.
+ * to: walls that stand up, and stone laid across tiles.
  */
 
 import { describe, expect, it } from 'vitest';
 
 import { Terrain } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
-import { TILE, tilePassable, type TileId, type TileMap } from '../sim/tilemap';
+import { TILE, type TileId, type TileMap } from '../sim/tilemap';
+import { around, painted, siteAt } from './grid-testkit';
 import { capField, flagstones, lineReach, thrifty } from './maze-parts';
 import { BRICK_FRONTS, brickFront, MAZE_THEME } from './maze-tiles';
-import { luma, makePixelGrid, setPixel, type PixelGrid } from './pixel-grid';
-import {
-  CAP_ROWS, FRONT_ROWS, hash01, MOST_FILLS, paintTile, showsFront, TILE_GRID as N, type TileAt, type TilePainter, type TileSite,
-} from './tile-kit';
-
-const EVERY_TILE = Object.values(TILE) as TileId[];
+import { luma, setPixel, type PixelGrid } from './pixel-grid';
+import { CAP_ROWS, fillsOf, hash01, MOST_FILLS, showsFront, TILE_GRID as N, type TileAt, type TilePainter, type TileSite } from './tile-kit';
 
 /** Real mazes, as a run carves them. */
 const MAZES: readonly TileMap[] = [7, 21].map((seed) => Terrain.fromSeed(seed, noiseFor, 'maze').map);
 
-const siteOf = (map: TileMap, row: number, col: number): TileSite =>
-  ({ seed: row * 97 + col * 31, row, col, at: (dr, dc) => map.get(row + dr, col + dc) });
+const siteOf = (map: TileMap, row: number, col: number): TileSite => siteAt(row, col, (dr, dc) => map.get(row + dr, col + dc));
 
 /** Every site of the test mazes that holds one kind of tile. */
 const sitesOf = (tile: TileId): TileSite[] => MAZES.flatMap((map) => {
@@ -31,73 +26,9 @@ const sitesOf = (tile: TileId): TileSite[] => MAZES.flatMap((map) => {
   return out;
 });
 
-const painted = (paint: TilePainter, site: TileSite): PixelGrid => {
-  const grid = makePixelGrid(N, N);
-  paint(grid, site);
-  return grid;
-};
-
-/** What a tile costs to blit, counted at the canvas. */
-function fillsOf(paint: TilePainter, site: TileSite): number {
-  let fills = 0;
-  const ctx = { fillStyle: '', fillRect: () => { fills++; } };
-  paintTile(ctx as unknown as CanvasRenderingContext2D, 0, 0, 32, paint, site);
-  return fills;
-}
-
-/** A neighbourhood of one kind, except the offsets named. */
-const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}): TileAt =>
-  (dr, dc) => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
-
 const rowLuma = (grid: PixelGrid, y: number): number => grid[y]!.reduce((sum, c) => sum + luma(c!), 0) / N;
 
 describe('the maze theme', () => {
-  it('has a painter for exactly the tile kinds there are', () => {
-    expect(new Set(Object.keys(MAZE_THEME.tiles).map(Number))).toEqual(new Set(EVERY_TILE));
-  });
-
-  it('paints every tile of a carved maze whole, in canvas colours, inside the fill budget', () => {
-    for (const map of MAZES)
-      for (let r = 0; r < map.rows; r++)
-        for (let c = 0; c < map.cols; c++) {
-          const paint = MAZE_THEME.tiles[map.get(r, c)!]!, site = siteOf(map, r, c);
-          expect(fillsOf(paint, site), `tile ${r},${c}`).toBeLessThan(80);
-          const cells = painted(paint, site).flat();
-          expect(cells.every((x) => x !== null && /^#[0-9a-f]{6}$/i.test(x)), `tile ${r},${c}`).toBe(true);
-        }
-  });
-
-  it.each(EVERY_TILE)('paints tile %i whole and inside the budget with anything around it', (tile) => {
-    const hoods = [around(undefined), around(TILE.EMPTY), around(TILE.ROCK), around(tile), around(TILE.EMPTY, { '-1,0': TILE.ROCK, '0,-1': tile })];
-    for (let i = 0; i < 40; i++)
-      for (const at of hoods) {
-        const site = { seed: i * 131 + 7, row: i % 9, col: i % 13, at };
-        expect(fillsOf(MAZE_THEME.tiles[tile]!, site), `seed ${site.seed}`).toBeLessThan(80);
-        expect(painted(MAZE_THEME.tiles[tile]!, site).flat()).not.toContain(null);
-      }
-  });
-
-  it('draws in front of a body only over the lower rows of a tile that is walked on', () => {
-    expect(Object.keys(MAZE_THEME.tops).map(Number)).toEqual([TILE.TALL_GRASS]);
-    for (const [tile, top] of Object.entries(MAZE_THEME.tops)) {
-      expect(tilePassable(Number(tile) as TileId)).toBe(true);
-      for (let seed = 0; seed < 60; seed++) {
-        const grid = painted(top, { seed, row: 3, col: 5, at: around(TILE.EMPTY) });
-        expect(grid.flat().some((c) => c !== null)).toBe(true);
-        expect(grid.slice(0, N - FRONT_ROWS).flat().filter((c) => c !== null)).toEqual([]);
-      }
-    }
-  });
-
-  it('keeps sapling, ash and tree apart, and starts open water in the live colour', () => {
-    const site: TileSite = { seed: 5, row: 1, col: 1, at: around(TILE.EMPTY) };
-    const [sapling, ash, tree] = [TILE.SAPLING, TILE.ASH, TILE.TREE].map((t) => painted(MAZE_THEME.tiles[t]!, site));
-    expect(sapling).not.toEqual(ash);
-    expect(sapling).not.toEqual(tree);
-    const water = painted(MAZE_THEME.tiles[TILE.WATER]!, { ...site, at: around(TILE.WATER) });
-    expect(new Set(water.flat())).toEqual(new Set([MAZE_THEME.live.waterBase[0]]));
-  });
-
   it('shows the front of a wall only where floor lies below it', () => {
     const wall = MAZE_THEME.tiles[TILE.ROCK]!;
     for (let col = 0; col < 40; col++) {
@@ -202,8 +133,8 @@ describe('the fill budget', () => {
       for (let y = 0; y < N; y++)
         for (let x = 0; x < N; x++) setPixel(grid, x, y, ['#101010', '#202020', '#303030'][Math.floor(hash01(y * N + x, 1) * 3)]!);
     };
-    expect(fillsOf(noise, site)).toBeGreaterThan(80);
-    expect(fillsOf(thrifty(noise), site)).toBeLessThanOrEqual(MOST_FILLS);
+    expect(fillsOf(painted(noise, site))).toBeGreaterThan(80);
+    expect(fillsOf(painted(thrifty(noise), site))).toBeLessThanOrEqual(MOST_FILLS);
     expect(painted(thrifty(noise), site).flat()).not.toContain(null);
   });
 

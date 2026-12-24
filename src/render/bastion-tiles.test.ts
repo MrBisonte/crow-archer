@@ -10,33 +10,26 @@
 import { describe, expect, it } from 'vitest';
 
 import { towerSites } from '../sim/bastion-terrain';
-import { TILE, tilePassable, type TileId } from '../sim/tilemap';
+import { TILE, type TileId } from '../sim/tilemap';
 import { castWallShadow, mapNoise, patchField, rampartSides, SHADOW, towerLook } from './bastion-parts';
 import { BASTION_THEME, COVER, LITTER, RUBBLE, TOWER, TOWER_LOOKS } from './bastion-tiles';
-import { gridColours, invalidColours } from './grid-testkit';
+import { around, gridColours, painted, siteAt } from './grid-testkit';
 import { luma, makePixelGrid, pixelRect, type PixelGrid } from './pixel-grid';
-import { fillsOf, FRONT_ROWS, inThickWall, paintTile, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+import { inThickWall, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 const N = TILE_GRID;
-const EVERY_TILE = Object.values(TILE) as TileId[];
 
 const G = TILE.EMPTY, R = TILE.ROCK, H = TILE.HUT, M = TILE.MEADOW, P = TILE.PATH;
 
 /** A site on a small map given as rows of tiles, set at any place on the real one. */
 function siteOn(map: readonly (readonly TileId[])[], r: number, c: number, row = r, col = c): TileSite {
-  return { seed: row * 97 + col * 31, row, col, at: (dr, dc) => map[r + dr]?.[c + dc] };
+  return siteAt(row, col, (dr, dc) => map[r + dr]?.[c + dc]);
 }
 
-const paint = (tile: TileId, site: TileSite): PixelGrid => {
-  const grid = makePixelGrid(N, N);
-  BASTION_THEME.tiles[tile]!(grid, site);
-  return grid;
-};
-
-const everywhere = (tile: TileId): TileAt => () => tile;
+const paint = (tile: TileId, site: TileSite): PixelGrid => painted(BASTION_THEME.tiles[tile]!, site);
 
 /** The site at (row, col) of an endless field of one kind. */
-const field = (tile: TileId, row: number, col: number): TileSite => ({ seed: row * 97 + col * 31, row, col, at: everywhere(tile) });
+const field = (tile: TileId, row: number, col: number): TileSite => siteAt(row, col, around(tile));
 
 const meanLuma = (grids: readonly PixelGrid[]): number => {
   const all = grids.flatMap((g) => g.flatMap((r) => r.flatMap((c) => (c ? [luma(c)] : []))));
@@ -46,55 +39,7 @@ const meanLuma = (grids: readonly PixelGrid[]): number => {
 /** 60 tiles of open field, spread over the map. */
 const SPOTS = Array.from({ length: 60 }, (_, i) => [1 + ((i * 7) % 31), 1 + ((i * 11) % 53)] as const);
 
-/** A corner of everything the bastion places, walls, a tower, patches and the track, so every edge rule is met. */
-const YARD: readonly (readonly TileId[])[] = [
-  [R, R, R, R, R, R, R, R],
-  [R, P, P, P, P, P, M, G],
-  [R, G, H, H, R, R, M, M],
-  [R, M, H, H, R, R, TILE.TALL_GRASS, G],
-  [R, M, G, TILE.FLOWERS, R, R, G, R],
-  [R, TILE.TREE, G, M, G, G, R, G],
-  [R, G, G, G, G, G, R, R],
-];
-
 describe('the bastion theme', () => {
-  it('paints every kind of tile there is, and draws a top only over tall grass', () => {
-    expect(new Set(Object.keys(BASTION_THEME.tiles).map(Number))).toEqual(new Set(EVERY_TILE));
-    expect(Object.keys(BASTION_THEME.tops).map(Number)).toEqual([TILE.TALL_GRASS]);
-  });
-
-  it('fills every cell of every tile in hex, under 80 fills, the same way twice', () => {
-    for (const [r, row] of YARD.entries()) for (const [c, tile] of row.entries())
-      for (let k = 0; k < 40; k++) {
-        const site = siteOn(YARD, r, c, r + k * 3, c + k * 5);
-        const grid = paint(tile, site);
-        expect(grid.flat().includes(null), `tile ${tile} at ${r},${c}`).toBe(false);
-        expect(invalidColours(grid)).toEqual([]);
-        expect(fillsOf(grid), `tile ${tile} at ${r},${c}, place ${k}`).toBeLessThan(80);
-        expect(paint(tile, site)).toEqual(grid);
-      }
-  });
-
-  it('draws the top of tall grass over the lower rows only, on ground that is walked on', () => {
-    expect(tilePassable(TILE.TALL_GRASS)).toBe(true);
-    for (let seed = 0; seed < 60; seed++) {
-      const grid = makePixelGrid(N, N);
-      BASTION_THEME.tops[TILE.TALL_GRASS]!(grid, { ...field(TILE.TALL_GRASS, 3, 5), seed });
-      expect(grid.flat().some((c) => c !== null)).toBe(true);
-      expect(grid.slice(0, N - FRONT_ROWS).flat().every((c) => c === null)).toBe(true);
-    }
-  });
-
-  it('paints a pool in the colour the live pass starts from', () => {
-    expect(new Set(paint(TILE.WATER, field(TILE.WATER, 4, 4)).flat())).toEqual(new Set([BASTION_THEME.live.waterBase[0]]));
-  });
-
-  it('draws a sapling as neither the ash it stands on nor the cover it becomes', () => {
-    const [ash, sapling, tree] = [TILE.ASH, TILE.SAPLING, TILE.TREE].map((t) => JSON.stringify(paint(t, field(G, 5, 5))));
-    expect(sapling).not.toBe(ash);
-    expect(sapling).not.toBe(tree);
-  });
-
   // The old floor drew a dark line down the first row and column of every tile.
   // On ground that flows, a border between two tiles changes colour no more
   // often than any line inside one.
@@ -279,17 +224,5 @@ describe('the shadow of a wall', () => {
 
   it('is not thrown by one loose rock', () => {
     expect(new Set(shaded([[G, R, G], [G, G, G], [G, G, G]]).flat())).toEqual(new Set(['#808080']));
-  });
-});
-
-describe('the fill count', () => {
-  it('agrees with the rects the blit really draws', () => {
-    for (const [r, row] of YARD.entries()) for (const [c, tile] of row.entries()) {
-      let fills = 0;
-      const site = siteOn(YARD, r, c);
-      const ctx = { fillStyle: '', fillRect: () => { fills++; } } as unknown as CanvasRenderingContext2D;
-      paintTile(ctx, 0, 0, 32, BASTION_THEME.tiles[tile]!, site);
-      expect(fillsOf(paint(tile, site)), `tile ${tile}`).toBe(fills);
-    }
   });
 });

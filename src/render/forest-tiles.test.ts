@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { TILE, type TileId } from '../sim/tilemap';
+import { TILE } from '../sim/tilemap';
 import {
   GRASS,
   MEADOW_BASE,
@@ -30,7 +30,7 @@ import {
   rockShape,
   treeLook,
 } from './forest-tiles';
-import { countFilled } from './grid-testkit';
+import { around, countFilled } from './grid-testkit';
 import { makePixelGrid, type PixelGrid } from './pixel-grid';
 import { BANK_PX, FRONT_ROWS, QUARTERS, openSides, quarterOf, type Quarter, type Side, type TileAt } from './tile-kit';
 
@@ -41,10 +41,6 @@ const SEEDS = Array.from({ length: 400 }, (_, i) => (i % 33) * 97 + Math.floor(i
 const grid16 = (): PixelGrid => makePixelGrid(N, N);
 const paint = (fn: (g: PixelGrid) => void): PixelGrid => { const g = grid16(); fn(g); return g; };
 const key = (g: PixelGrid): string => g.map((row) => row.join(',')).join('|');
-
-/** A neighbourhood from a map of offsets to tiles; anything unnamed is `fill`. */
-const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}) =>
-  (dr: number, dc: number): TileId | undefined => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
 
 const STEP: Record<Side, string> = { top: '-1,0', right: '0,1', bottom: '1,0', left: '0,-1' };
 

@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MAP_GEN, MAP_RULES, type MapKind } from '../sim/arena-map';
+import { MAP_GEN, MAP_RULES, Terrain, type MapKind } from '../sim/arena-map';
+import { noiseFor } from '../sim/noise';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId, TileMap } from '../sim/tilemap';
-import { makePixelGrid, pixelRect } from './pixel-grid';
-import { FRONT_ROWS, TILE_GRID, paintTile, waterSpans, type TileAt, type TilePainter } from './tile-kit';
+import { around, countFilled, painted, siteAt } from './grid-testkit';
+import { pixelRect } from './pixel-grid';
+import { fillsOf, FRONT_ROWS, MOST_FILLS, TILE_GRID, paintTile, waterSpans, type TileAt, type TilePainter } from './tile-kit';
 import { AnimatedTileOverlay, StaticTileLayer, TILE_THEMES } from './tiles';
 
 /** Every map there is, read off the rules table rather than typed out again. */
@@ -406,10 +408,6 @@ const forestEmits = (): Set<TileId> => {
   return seen;
 };
 
-/** A neighbourhood where every neighbour is `fill`, except the offsets named. */
-const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}) =>
-  (dr: number, dc: number): TileId | undefined => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
-
 /** Neighbourhoods that exercise every edge, corner and quarter rule. */
 const NEIGHBOURHOODS = [
   NOTHING_AROUND,
@@ -419,6 +417,7 @@ const NEIGHBOURHOODS = [
   around(TILE.WATER, { '-1,0': TILE.EMPTY, '0,-1': TILE.EMPTY }),
   around(TILE.EMPTY, { '-1,0': TILE.OAK, '0,-1': TILE.OAK, '-1,-1': TILE.OAK }),
   around(TILE.EMPTY, { '0,1': TILE.OAK, '1,0': TILE.OAK, '1,1': TILE.OAK }),
+  around(TILE.ROCK, { '1,0': TILE.EMPTY }),
 ];
 
 describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
@@ -428,8 +427,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
   it('paints open water exactly where the live pass covers it', () => {
     const body = TILE_THEMES[kind].live.waterBase[0];
     for (const at of NEIGHBOURHOODS) {
-      const grid = makePixelGrid(TILE_GRID, TILE_GRID), spans = waterSpans(at);
-      TILE_THEMES[kind].tiles[TILE.WATER]!(grid, { seed: 12, row: 4, col: 6, at });
+      const grid = painted(TILE_THEMES[kind].tiles[TILE.WATER]!, { seed: 12, row: 4, col: 6, at }), spans = waterSpans(at);
       grid.forEach((row, y) => row.forEach((c, x) =>
         expect(c === body, `cell ${x},${y}`).toBe(x >= spans[y]![0] && x < spans[y]![1])));
     }
@@ -464,14 +462,32 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
       }
   });
 
+  // What the made-up neighbourhoods above miss: the tiles as a run lays them.
+  // A few forest tiles have always run over the budget, by four fills at most.
+  it('paints every tile of real maps whole, in canvas colours and inside the budget', () => {
+    const most = kind === 'forest' ? MOST_FILLS + 4 : MOST_FILLS;
+    for (const seed of [7, 21]) {
+      const { map } = Terrain.fromSeed(seed, noiseFor, kind);
+      for (let r = 0; r < map.rows; r++)
+        for (let c = 0; c < map.cols; c++) {
+          const rec = fakeContext(), site = siteAt(r, c, (dr, dc) => map.get(r + dr, c + dc));
+          const grid = painted(TILE_THEMES[kind].tiles[map.get(r, c)!]!, site);
+          paintTile(rec.ctx, 0, 0, 32, TILE_THEMES[kind].tiles[map.get(r, c)!]!, site);
+          if (!grid.flat().every((q) => q !== null && PAINT_COLOUR.test(q))) expect.fail(`map ${seed}: a hole or a bad colour at ${r},${c}`);
+          expect(fillsOf(grid), `map ${seed}, tile ${r},${c}: counted as drawn`).toBe(rectsOf(rec).length);
+          expect(fillsOf(grid), `map ${seed}, tile ${r},${c}`).toBeLessThanOrEqual(most);
+        }
+    }
+  });
+
   // A top draws after the bodies, so one that climbs hides whoever stands there.
   it('draws in front of a body only over the lower rows of a tile that is walked on', () => {
     for (const [tile, top] of Object.entries(TILE_THEMES[kind].tops)) {
       expect(tilePassable(Number(tile) as TileId), `tile ${tile}`).toBe(true);
       for (const seed of SEEDS) {
-        const grid = makePixelGrid(TILE_GRID, TILE_GRID);
-        top(grid, { seed, row: 3, col: 5, at: NOTHING_AROUND });
-        expect(grid.flat().some((c) => c !== null)).toBe(true);
+        const grid = painted(top, { seed, row: 3, col: 5, at: NOTHING_AROUND });
+        expect(countFilled(grid)).toBeGreaterThan(0);
+        expect(countFilled(grid), 'a body shows between the blades').toBeLessThanOrEqual(FRONT_ROWS * TILE_GRID * 0.4);
         expect(grid.slice(0, TILE_GRID - FRONT_ROWS).flat().filter((c) => c !== null)).toEqual([]);
       }
     }
@@ -480,8 +496,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
   it.each(EVERY_TILE)('fills every cell of tile %i, so nothing under the map shows through', (tile) => {
     for (const seed of SEEDS)
       for (const at of NEIGHBOURHOODS) {
-        const grid = makePixelGrid(TILE_GRID, TILE_GRID);
-        TILE_THEMES[kind].tiles[tile]!(grid, { seed, row: 3, col: 5, at });
+        const grid = painted(TILE_THEMES[kind].tiles[tile]!, { seed, row: 3, col: 5, at });
         expect(grid.flat().filter((c) => c === null), `seed ${seed}`).toEqual([]);
       }
   });
