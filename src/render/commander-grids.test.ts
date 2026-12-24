@@ -86,14 +86,33 @@ describe('the commander, posed', () => {
         expect(new Set(idles).size).toBeGreaterThan(1);
       });
 
-      it('commands: four attack drawings, the first with the blade above the head', () => {
+      it('commands: four attack drawings, the first with the blade raised higher than at the walk', () => {
         const attacks = ALL_POSES.filter((p) => p.kind === 'attack').map((p) => JSON.stringify(grid(p, look)));
         expect(new Set(attacks).size).toBe(4);
         const blade = COMMANDER_PALETTES[look].I!;
         const shout = grid({ kind: 'attack', frame: 0 }, look);
         const walk = grid({ kind: 'walk', frame: 0 }, look);
         const highest = (g: PixelGrid) => g.findIndex((r) => r.includes(blade));
+        // findIndex answers -1 for a blade drawn wholly off the top, which is
+        // "less than" every row: the blade must be on the grid first.
+        expect(highest(shout)).toBeGreaterThanOrEqual(0);
         expect(highest(shout)).toBeLessThan(highest(walk));
+        // A blade whose top cell sits on row 0 may run on past the edge; a row
+        // of air above it proves none of it was cut.
+        expect(highest(shout)).toBeGreaterThan(0);
+      });
+
+      it('keeps the whole head on the grid with the eyes open: the circlet is never cut', () => {
+        // The eye is on the head stamp's sixth row, so the head's top row is
+        // five above it. The rider's eye is the leftmost eye: the horse's is
+        // on its head, ahead of him.
+        const eye = COMMANDER_PALETTES[look].e!;
+        const open = ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'attack' || (p.kind === 'idle' && p.frame < 3));
+        for (const pose of open) {
+          const cells = grid(pose, look).flatMap((r, y) => r.flatMap((c, x) => (c === eye ? [{ x, y }] : [])));
+          const rider = cells.reduce((a, b) => (b.x < a.x ? b : a));
+          expect(rider.y - 5, poseKey(pose)).toBeGreaterThanOrEqual(0);
+        }
       });
 
       it('goes down: the last death frame is low on the ground', () => {

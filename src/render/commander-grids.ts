@@ -310,7 +310,10 @@ function attackFigure(f: AttackFrame): Figure {
         },
         sway: 2,
       },
-      rider: { lean: -1, slump: -1, hand: { x: 30, y: 11 }, blade: -1.45, mouth: 'open', eye: 'open', cape: 2, pole: 1, sits: 'upright' },
+      // The rear lifts the seat two rows: the rider does not rise in the
+      // stirrups and the hand stays at the shoulder, so the circlet and the
+      // whole blade stay on the grid.
+      rider: { lean: -1, slump: 0, hand: { x: 30, y: 26 }, blade: -1.45, mouth: 'open', eye: 'open', cape: 2, pole: 1, sits: 'upright' },
     };
     case 1: return gallop(true);
     case 2: return gallop(false);
