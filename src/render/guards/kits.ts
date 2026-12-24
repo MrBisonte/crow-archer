@@ -331,11 +331,15 @@ export function paintChestCross(g: PixelGrid, u: Cell): void {
   r(2, 5, 2, 2, CROSS_SHADE);
 }
 
-/** The priest's free hand on each attack frame, the staff hand's lift, and the light. */
+/**
+ * The priest's free hand on each attack frame, the staff hand's lift, and the
+ * light. The light rides two rows over the hand with a rim two cells out, so
+ * the hand stays five rows under the top of the grid to keep the light whole.
+ */
 const CAST: readonly { hand: Cell; elbow: Cell; lift: number; glow: 'none' | 'hand' | 'staff' }[] = [
   { hand: { x: 9, y: 0 }, elbow: { x: 5, y: 2 }, lift: 0, glow: 'none' },
   { hand: { x: 9, y: -6 }, elbow: { x: 6, y: -1 }, lift: 2, glow: 'hand' },
-  { hand: { x: 8, y: -11 }, elbow: { x: 6, y: -5 }, lift: 4, glow: 'staff' },
+  { hand: { x: 8, y: -9 }, elbow: { x: 6, y: -4 }, lift: 4, glow: 'staff' },
   { hand: { x: 9, y: -3 }, elbow: { x: 6, y: 0 }, lift: 1, glow: 'hand' },
 ];
 

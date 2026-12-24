@@ -209,6 +209,18 @@ describe('guard grids', () => {
     }
   });
 
+  it('keeps the priest\'s blessing light inside the frame on every cast frame', () => {
+    // The light is the glow's two colours. The outline needs row 0 for its
+    // ink, so light on row 0 is light the top of the frame has cut.
+    const pal = paletteFor('priest', TRIM);
+    const light = new Set([pal['!']!, pal['?']!]);
+    for (const pose of poses('attack')) {
+      const g = guardGrid('priest', pose, 0, TRIM);
+      const top = g.findIndex((r) => r.some((c) => c !== null && light.has(c)));
+      expect(top, poseKey(pose)).toBeGreaterThan(0);
+    }
+  });
+
   it('keeps the spearman\'s resting spearhead on the grid on every walk and idle frame', () => {
     // The head is five rows of steel past the shaft's end. The shaft is the
     // leftmost wood under the head; the helmet's steel starts two columns
