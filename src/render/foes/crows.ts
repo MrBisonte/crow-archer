@@ -7,7 +7,7 @@
  *   shipped at, on the same origin: the body's centre sits on the world point.
  * - **The white crow**, the fast and dangerous one. Same frame, a different
  *   bird at a glance: pale where the black crow is dark, longer swept wings,
- *   a crest and two tail streamers, a red beak and a red eye.
+ *   a crest, a red beak and a red eye.
  * - **The crow king**, the boss. 90x62 cells, 1.4x the 64x44 he shipped at,
  *   with a crown, and a wing-spread screech as his attack.
  *
@@ -226,7 +226,6 @@ interface Build {
   readonly wing: WingBuild;
   readonly tail: {
     readonly root: Pt; readonly len: readonly number[]; readonly w: readonly [number, number];
-    readonly streamers: number;
   };
   readonly legs: { readonly at: Pt; readonly len: number; readonly w: number };
   readonly crest: number;
@@ -261,7 +260,7 @@ function crowBuild(kind: CrowKind, look: Look): Build {
   const tailLen = look === 'a' ? [3.8, 4.6, 5.2, 4.6, 3.8] : [4.4, 3, 5.2, 3.4, 4.4];
   return {
     ...CROW_BASE, species: 'crow', wing,
-    tail: { root: { x: -5.2, y: 0.3 }, len: tailLen, w: [3, 2], streamers: 0 },
+    tail: { root: { x: -5.2, y: 0.3 }, len: tailLen, w: [3, 2] },
     crest: white ? 3 : 0, ragged: torn, regalia: 'none',
   };
 }
@@ -285,7 +284,7 @@ function kingBuild(look: Look): Build {
     tail: {
       root: { x: -6.2 * u, y: 0.2 * u },
       len: look === 'a' ? [4.6 * u, 5.4 * u, 6 * u, 5.4 * u, 4.6 * u] : [4.8 * u, 3.6 * u, 6 * u, 4 * u, 5.2 * u],
-      w: [6, 5], streamers: 0,
+      w: [6, 5],
     },
     legs: { at: { x: 0.6 * u, y: 2.7 * u }, len: 2.8 * u, w: 4 },
     crest: 0, ragged: torn, regalia: look === 'a' ? 'gold-crown' : 'bone-crown',
@@ -551,12 +550,6 @@ function paintTail(g: PixelGrid, b: Build, f: Frame, fig: Figure, ink: Ink): voi
     // positive angle droops the tail.
     const end = place(f, { x: b.tail.root.x + Math.cos(a) * len, y: b.tail.root.y - Math.sin(a) * len });
     stroke(g, root, end, b.tail.w[0], b.tail.w[1], i % 2 === 0 ? ink.tail : ink.tailAlt);
-  }
-  for (let s = 0; s < b.tail.streamers; s++) {
-    const a = Math.PI + fig.tail.angle + (s === 0 ? -0.08 : 0.1);
-    const len = Math.max(...b.tail.len) + 4.5 + s;
-    const end = place(f, { x: b.tail.root.x + Math.cos(a) * len, y: b.tail.root.y - Math.sin(a) * len });
-    stroke(g, root, end, 2, 2, s === 0 ? ink.tail : ink.tailAlt);
   }
 }
 
