@@ -9,6 +9,7 @@ import {
   type ShotVisual,
 } from './entities';
 import { stamps } from './stamps';
+import { CROW_FADE_SECS, CROW_FALL_SECS, crowFallAlpha } from './foes/crows';
 import { ALIVE, down, type Life } from './pose';
 import { TICK_HZ } from '../sim/tick';
 import { SATCHEL_ARM_FUSE_TICKS } from '../sim/weapons';
@@ -295,6 +296,14 @@ describe('drawCrow', () => {
     expect(callsOf(falling, 'ellipse')).toEqual([]);
     expect(callsOf(falling, 'drawImage')).toHaveLength(1);
     expect(body(falling)).not.toBe(body(crow(0)));
+  });
+
+  it('fades a shot crow out at the end of its fall, as single player does', () => {
+    expect(setsOf(crow(0), 'globalAlpha')).toEqual([]);
+    expect(setsOf(crow(0, 0, down(0.1)), 'globalAlpha')).toEqual([crowFallAlpha(0.1)]);
+    const fading = CROW_FALL_SECS - CROW_FADE_SECS / 2;
+    expect(setsOf(crow(0, 0, down(fading)), 'globalAlpha')).toEqual([crowFallAlpha(fading)]);
+    expect(crowFallAlpha(fading)).toBeLessThan(1);
   });
 
   it('never blurs live, because a whole flock of them would cost the frame', () => {
