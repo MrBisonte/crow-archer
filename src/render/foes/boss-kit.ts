@@ -18,7 +18,7 @@
 
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import { poseKey, type Pose } from '../pose';
-import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import { memoBy } from '../paint-kit';
 
 /** A point in grid cells. */
@@ -324,25 +324,12 @@ export function ovalPts(cf: number, cu: number, rf: number, ru: number, n = 20):
   return out;
 }
 
-/** How the body is coloured this frame. */
-export type BossTint =
-  | { readonly kind: 'true' }
-  | { readonly kind: 'flat'; readonly colour: string };
-
-/** The body in its own colours. */
-export const BOSS_TRUE_COLOURS: BossTint = { kind: 'true' };
-/** The body as one flat colour: a hit flash. For JavaScript callers, where a literal kind widens to a string. */
-export const bossFlash = (colour: string): BossTint => ({ kind: 'flat', colour });
-
 /** The cached canvas for a posed boss, and where to draw it relative to the origin. */
-export function bossCanvas(
-  art: BossArt, pose: Pose, tint: BossTint,
-): { canvas: HTMLCanvasElement; dx: number; dy: number } {
-  const { w, h } = art.sprite;
-  const grid = art.grid(pose);
-  const key = `${art.name}|${poseKey(pose)}`;
-  const canvas = tint.kind === 'flat' ? spriteFlashCanvas(key, grid, w, h, tint.colour) : spriteCanvas(key, grid, w, h);
-  return { canvas, dx: -w / 2, dy: -art.originRow };
+export function bossCanvas(art: BossArt, pose: Pose, tint: Tint): Placed {
+  return posedCanvas({
+    key: `${art.name}|${poseKey(pose)}`, grid: art.grid(pose), sprite: art.sprite,
+    origin: { col: art.sprite.w / 2, row: art.originRow }, tint,
+  });
 }
 
 /** Converts a grid cell to pixels from the origin of a boss's sprite. */

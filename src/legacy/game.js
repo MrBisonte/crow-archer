@@ -26,7 +26,7 @@ import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
 import { escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
-  GUARD_ORIGIN_ROWS, GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardGrid, guardKey,
+  GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
   struckBeat, struckSecs, telegraphBeat,
 } from '../render/guard-grids';
 import { Regrowth } from '../sim/regrowth';
@@ -75,7 +75,6 @@ import {
   paintUltimateBlast, paintUltimateCast, paintUltimateCharge, paintVortex,
 } from '../render/ultimate-fx';
 import { ULTIMATE_ICON_ROWS } from '../render/ultimate-icons';
-import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
 import { animFrame3 } from '../render/pixel-grid';
 import {
   ARCHER_SPRITE,
@@ -95,9 +94,10 @@ import { paintRangerCrossbow } from '../render/ranger-crossbow';
 import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sapper';
 import { paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
-import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
+import { heroCanvas } from '../render/heroes/hero-art';
+import { TRUE_COLOURS, WHITE_FLASH, posedCanvas } from '../render/posed-canvas';
 import {
-  CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
+  CROW_ART, CROW_SPRITE, KING_ART, KING_SPRITE, birdCanvas,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
   closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
 } from '../render/foes/crows';
@@ -110,7 +110,7 @@ import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/fo
 import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
-import { bossCanvas, bossFlash, BOSS_TRUE_COLOURS } from '../render/foes/boss-kit';
+import { bossCanvas } from '../render/foes/boss-kit';
 import {
   advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing, Volley,
 } from '../render/foes/boss-pose';
@@ -11808,7 +11808,7 @@ function drawWizard() {
   // an idle breath, a cast or a recoil, picked by the one rule a match uses too.
   const wPose = wizardPose();
   const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard,
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   ctx.drawImage(wBody.canvas, wBody.dx, wBody.dy);
   const wRig = WIZARD_ART.rig(wPose);
 
@@ -12044,7 +12044,7 @@ function drawPlayer() {
   // match uses too.
   const aPose = archerPose();
   const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer,
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   // The bow is not part of the body grid: it swings to the aim, bends through a
   // held power shot and snaps forward on release. One painter, shared with the
@@ -12292,7 +12292,7 @@ function drawRanger() {
   // by the one rule a match uses too.
   const rPose = rangerPose();
   const body = heroCanvas(RANGER_ART, rPose, SP_TRIM.ranger,
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   // Momentum's afterimage, under the body. The SAME cached canvas the body
   // uses, so a ghost costs one drawImage and no grid build at all -- which is
   // what keeps a per-frame effect off the profile.
@@ -12381,7 +12381,7 @@ function drawSapper() {
   // walk, an idle breath, a throw or a recoil, picked by the rule a match uses.
   const sPose = sapperPose();
   const body = heroCanvas(SAPPER_ART, sPose, SP_TRIM.sapper,
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // 3. Shield halo, round the taller body.
@@ -12509,7 +12509,7 @@ function drawKnight() {
     wash,
   });
 
-  const body = heroCanvas(kArt, kPose, kTrim, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  const body = heroCanvas(kArt, kPose, kTrim, flashOn ? WHITE_FLASH : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Bloodlust, over the helm. Painted inside the mirrored transform, which is
@@ -13073,7 +13073,6 @@ function drawCrow(c) {
 
   const kind  = isWhite ? 'white' : 'normal';
   const pose  = crowPoseOf(c);
-  const grid  = CROW_ART.grid(kind, pose);
   const eyeCol   = isWhite ? '#FF1F1F' : '#FFB400';
   const glintCol = isWhite ? '#FFFFFF' : '#FF1F1F';
   const shadowFill = isWhite ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.35)';
@@ -13092,14 +13091,9 @@ function drawCrow(c) {
   // leftward, so that is the default.
   ctx.save();
   ctx.scale(c.facing || -1, 1);
-  const cSpriteDx = -CROW_SPRITE.w / 2;
-  const cSpriteDy = -CROW_ORIGIN_ROW + Math.round(bobY);
-  const cKey = `crow|${kind}|${poseKey(pose)}`;
-  const cCanvas = flashOn
-    ? spriteFlashCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h, '#ffffff')
-    : spriteCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h);
+  const cBody = birdCanvas(CROW_ART, kind, pose, flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(cCanvas, cSpriteDx, cSpriteDy);
+  ctx.drawImage(cBody.canvas, cBody.dx, cBody.dy + Math.round(bobY));
   ctx.shadowBlur = 0;
 
   // 3. Eye: stamped glow, one per (color, blur step) across the whole flock,
@@ -13164,14 +13158,12 @@ function drawCrowFalls() {
   for (const f of crowFalls) {
     // Like every other body, a fall is drawn only where the hero can see.
     if (!litAt(f.x, f.y)) continue;
-    const pose = crowFallPose(f.secs);
-    const grid = CROW_ART.grid(f.kind, pose);
+    const body = birdCanvas(CROW_ART, f.kind, crowFallPose(f.secs), TRUE_COLOURS);
     ctx.save();
     ctx.globalAlpha = crowFallAlpha(f.secs);
     ctx.translate(f.x, f.y + CONFIG.hudHeight);
     ctx.scale(f.facing, 1);
-    ctx.drawImage(spriteCanvas(`crow|${f.kind}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h),
-      -CROW_SPRITE.w / 2, -CROW_ORIGIN_ROW);
+    ctx.drawImage(body.canvas, body.dx, body.dy);
     ctx.restore();
   }
 }
@@ -13242,7 +13234,7 @@ function drawSkeleton(s) {
   }
 
   ctx.scale(s.facing || 1, 1);
-  const body = foeCanvas(art, pose, kind, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  const body = foeCanvas(art, pose, kind, flashOn ? WHITE_FLASH : TRUE_COLOURS);
   // #30's glow behind a flashing body, so a hit reads through a crowd.
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
@@ -13380,21 +13372,16 @@ function guardPose(gd) {
 
 /** One guard body in a pose: disc, mirrored sprite on its feet, optional flash. */
 function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
-  const trim = retinueTrim();
   const size = GUARD_SPRITES[kind];
-  const key = guardKey(kind, pose, rank, trim);
-  const grid = guardGrid(kind, pose, rank, trim);
   ctx.save();
   ctx.translate(x, y);
   // Wider body, wider disc: a mounted knight on a foot soldier's disc looks
   // like it is standing beside its own marker.
   drawTeamDisc(team, size.w > GUARD_SPRITES.archer.w ? 12 : 7);
   if (Math.cos(facing) < 0) ctx.scale(-1, 1);
-  const sprite = flash
-    ? spriteFlashCanvas(key, grid, size.w, size.h, '#ffffff')
-    : spriteCanvas(key, grid, size.w, size.h);
+  const body = guardCanvas(kind, pose, rank, retinueTrim(), flash ? WHITE_FLASH : TRUE_COLOURS);
   if (flash) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(sprite, -size.w / 2, -GUARD_ORIGIN_ROWS[kind]);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -13499,7 +13486,7 @@ function drawSoldier(s) {
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
   const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '',
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
@@ -13857,15 +13844,6 @@ function crowKingPoseOf(b) {
   return kingPose({ life: ALIVE, hurt, act, wingPhase: b.wingPhase, clock: loopT });
 }
 
-/** The king's grid as a cached canvas, flat white for a flash, with its draw offset. */
-function crowKingCanvas(pose, flash) {
-  const grid = KING_ART.grid('crowking', pose);
-  const key = `crowking|${poseKey(pose)}`;
-  return flash
-    ? spriteFlashCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h, '#ffffff')
-    : spriteCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h);
-}
-
 /**
  * The crow king falling out of the air while his death burst plays: he
  * tumbles through his death frames onto the ground under where he died and
@@ -13877,7 +13855,8 @@ function drawCrowKingFall(seq) {
   ctx.globalAlpha = Math.max(0, Math.min(1, (1.2 - seq.timer) / 0.3));
   ctx.translate(seq.bx, seq.by + CONFIG.hudHeight);
   ctx.scale(-(boss.facing || 1), 1);
-  ctx.drawImage(crowKingCanvas(pose, false), -KING_SPRITE.w / 2, -KING_ORIGIN_ROW);
+  const body = birdCanvas(KING_ART, 'crowking', pose, TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
 
@@ -13949,10 +13928,10 @@ function drawBoss() {
   // as the recoil pose, its first moment as a flat white silhouette.
   const bkPose = crowKingPoseOf(boss);
   const bkFlash = fl && boss.hitFlash > 0.15 - CONFIG.hitFlashWhiteSecs;
-  const bkDx = -KING_SPRITE.w / 2, bkDy = -KING_ORIGIN_ROW + Math.round(bobY);
+  const bkBody = birdCanvas(KING_ART, 'crowking', bkPose, bkFlash ? WHITE_FLASH : TRUE_COLOURS);
   ctx.save();
   ctx.scale(-1, 1);
-  ctx.drawImage(crowKingCanvas(bkPose, bkFlash), bkDx, bkDy);
+  ctx.drawImage(bkBody.canvas, bkBody.dx, bkBody.dy + Math.round(bobY));
 
   // 4. Eye: the same glow-stamp technique as the skeleton's, on the eye cell
   // the pose puts it at, with an amber core.
@@ -14072,7 +14051,7 @@ function posedBossFacing() {
 
 /** Draws a posed boss's body at the context's origin, facing +x, and the glow over its eyes. */
 function paintPosedBoss(art, pose, flashOn) {
-  const body = bossCanvas(art, pose, flashOn ? bossFlash('#ffffff') : BOSS_TRUE_COLOURS);
+  const body = bossCanvas(art, pose, flashOn ? WHITE_FLASH : TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   const eyes = art.rig(pose);
   if (flashOn || eyes.eyes.length === 0) return;
@@ -14134,7 +14113,7 @@ function drawDarkArcher() {
  * a canvas, so listing the builders here is what lets the headless tests read
  * the art itself — dimensions, palette, silhouette — with no DOM and no frame
  * loop, the same way devHooks exposes the simulation. A row carries the
- * sprite box the draw code passes to spriteCanvas, the exact kinds and frames
+ * sprite box the draw code passes to posedCanvas, the exact kinds and frames
  * its builder is ever called with, and one uniform way to build one; the
  * builders' own signatures differ, and the difference stops here.
  *
@@ -14264,7 +14243,7 @@ function drawCommander() {
 
   if (b.facing < 0) ctx.scale(-1, 1);
   const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '',
-    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+    flashOn ? WHITE_FLASH : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
@@ -15442,10 +15421,10 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // A weapon held behind the body (the knight's spear, out from behind his
   // shield) goes down first; every other weapon is painted over the body.
   if (panel.weaponLayer === 'under') _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose);
-  ctx.drawImage(
-    spriteCanvas(`preview|${key}`, grid, sprite.w, sprite.h, scale),
-    -(sprite.w * scale) / 2, -(sprite.h * scale) / 2,
-  );
+  const body = posedCanvas({
+    key: `preview|${key}`, grid, sprite, origin: { col: sprite.w / 2, row: sprite.h / 2 }, tint: TRUE_COLOURS, scale,
+  });
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   // A live weapon on a baked body. A weapon that has to move leaves the grid
   // for a painter, and without this the hero stands in the shop window empty
   // handed — which is exactly what happened to the archer when the bow came

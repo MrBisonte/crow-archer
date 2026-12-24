@@ -21,6 +21,7 @@
 
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
 import { memoFoe, stamp } from '../paint-kit';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
   WALK_FRAMES,
@@ -721,6 +722,14 @@ export const CROW_ART: BirdArt<CrowKind> = {
   grid: (kind, pose) => crowBuilt(pose, kind).grid,
   eye: (kind, pose) => fromOrigin(CROW_SPRITE, CROW_ORIGIN_ROW, crowBuilt(pose, kind).eye),
 };
+
+/** The cached canvas for a posed bird, and where to draw it relative to the origin. */
+export function birdCanvas<K extends string>(art: BirdArt<K>, kind: K, pose: Pose, tint: Tint): Placed {
+  return posedCanvas({
+    key: `${art.name}|${kind}|${poseKey(pose)}`, grid: art.grid(kind, pose), sprite: art.sprite,
+    origin: { col: art.sprite.w / 2, row: art.originRow }, tint,
+  });
+}
 
 /** The crow king. One kind. */
 export const KING_ART: BirdArt<'crowking'> = {

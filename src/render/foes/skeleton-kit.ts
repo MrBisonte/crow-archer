@@ -11,9 +11,8 @@
 
 import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-grid';
 import { lineCells, type Cell } from '../paint-kit';
-import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
-import type { Tint } from '../heroes/hero-art';
 
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
 export function turnLeft(rows: readonly string[]): string[] {
@@ -66,14 +65,11 @@ export interface FoeArt<K extends string> {
 /** The cached canvas for a posed foe, and where to draw it relative to the origin. */
 export function foeCanvas<K extends string>(
   art: FoeArt<K>, pose: Pose, kind: K, tint: Tint,
-): { canvas: HTMLCanvasElement; dx: number; dy: number } {
-  const { w, h } = art.sprite;
-  const grid = art.grid(pose, kind);
-  const key = `${art.name}|${kind}|${poseKey(pose)}`;
-  const canvas = tint.kind === 'flat'
-    ? spriteFlashCanvas(key, grid, w, h, tint.colour)
-    : spriteCanvas(key, grid, w, h);
-  return { canvas, dx: -art.originCol, dy: -art.originRow };
+): Placed {
+  return posedCanvas({
+    key: `${art.name}|${kind}|${poseKey(pose)}`, grid: art.grid(pose, kind), sprite: art.sprite,
+    origin: { col: art.originCol, row: art.originRow }, tint,
+  });
 }
 
 /** Converts a grid cell to pixels from the origin, for a sprite with its origin on `originCol`, `originRow`. */

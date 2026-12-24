@@ -39,6 +39,7 @@ import { buildFootGuard } from './guards/foot';
 import { MOUNTED_ORIGIN_ROW, MOUNTED_SPRITE, buildMountedGuard } from './guards/mounted';
 import { paletteFor } from './guards/palettes';
 import { memoBy, type Palette } from './paint-kit';
+import { posedCanvas, type Placed, type Tint } from './posed-canvas';
 
 export { GUARD_RHYTHM, QUIET, guardAttack, struckBeat, struckSecs, telegraphBeat } from './guards/rhythm';
 export { RANK_GOLD, CROSS_RED } from './guards/palettes';
@@ -94,3 +95,12 @@ export const guardGrid: (kind: GuardKind, pose: Pose, rank: number, trim: string
   guardKey,
   (kind, pose, rank, trim) => GUARD_BUILDERS[kind](pose, paletteFor(kind, trim), clampRank(rank)),
 );
+
+/** The cached canvas for one guard, and where to draw it relative to the origin. */
+export function guardCanvas(kind: GuardKind, pose: Pose, rank: number, trim: string, tint: Tint): Placed {
+  const sprite = GUARD_SPRITES[kind];
+  return posedCanvas({
+    key: guardKey(kind, pose, rank, trim), grid: guardGrid(kind, pose, rank, trim), sprite,
+    origin: { col: sprite.w / 2, row: GUARD_ORIGIN_ROWS[kind] }, tint,
+  });
+}

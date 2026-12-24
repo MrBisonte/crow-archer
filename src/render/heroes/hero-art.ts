@@ -10,7 +10,7 @@
  */
 
 import type { PixelGrid } from '../pixel-grid';
-import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import { poseKey, type Pose } from '../pose';
 import { memoBy } from '../paint-kit';
 
@@ -42,22 +42,12 @@ export function memoGrids(
   return memoBy((pose: Pose, trim: string) => `${poseKey(pose)}|${trim}`, build);
 }
 
-/** How the body is coloured this frame: its own colours, or one flat colour (a hit flash, a corpse). */
-export type Tint =
-  | { readonly kind: 'true' }
-  | { readonly kind: 'flat'; readonly colour: string };
-
-export const TRUE_COLOURS: Tint = { kind: 'true' };
-
 /** The cached canvas for a posed hero, and where to draw it relative to the origin. */
 export function heroCanvas<R>(
   art: HeroArt<R>, pose: Pose, trim: string, tint: Tint, scale = 1,
-): { canvas: HTMLCanvasElement; dx: number; dy: number } {
-  const { w, h } = art.sprite;
-  const grid = art.grid(pose, trim);
-  const key = `${art.name}|${poseKey(pose)}`;
-  const canvas = tint.kind === 'flat'
-    ? spriteFlashCanvas(key, grid, w, h, tint.colour, scale)
-    : spriteCanvas(`${key}|${trim}`, grid, w, h, scale);
-  return { canvas, dx: -(w * scale) / 2, dy: -art.originRow * scale };
+): Placed {
+  return posedCanvas({
+    key: `${art.name}|${poseKey(pose)}`, colourKey: `|${trim}`, grid: art.grid(pose, trim),
+    sprite: art.sprite, origin: { col: art.sprite.w / 2, row: art.originRow }, tint, scale,
+  });
 }
