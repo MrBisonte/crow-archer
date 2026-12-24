@@ -736,7 +736,7 @@ function buildCommander(pose: Pose, look: Look): PixelGrid {
   paintRider(g, seat, r, look, pal);
   if (r.sits === 'upright') paintRiderLeg(g, seat, r, look, pal);
   // The reins, from the bit back to the bridle hand under the sword arm.
-  for (const c of lineCells(bit, { x: seat.x + 3 + r.lean, y: seat.y - 4 + r.slump })) setPixel(g, c.x, c.y, pal.b!);
+  shaft(g, bit, { x: seat.x + 3 + r.lean, y: seat.y - 4 + r.slump }, pal.b!, pal.b!);
   return selectiveOutline(g, INK);
 }
 

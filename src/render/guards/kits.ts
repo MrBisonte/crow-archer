@@ -82,16 +82,17 @@ const STRING = '#E2D8BC';
 /**
  * A bow gripped at `grip`, `half` rows each side, its tips bent `bend`
  * columns back toward the archer. The string runs tip to tip, or to `nock`
- * when drawn.
+ * when drawn, two cells thick so the canvas keeps it.
  */
 function paintBow(g: PixelGrid, pal: Palette, grip: Cell, half: number, bend: number, nock: Cell | null): void {
   const at = (k: number): Cell => ({ x: grip.x - Math.round(bend * (k / half) ** 2), y: grip.y + k });
   const top = at(-half), bottom = at(half);
+  const string: Ramp = { lit: STRING, body: STRING, dark: STRING };
   if (nock) {
-    segment(g, top, nock, 1, { lit: STRING, body: STRING, dark: STRING });
-    segment(g, nock, bottom, 1, { lit: STRING, body: STRING, dark: STRING });
+    segment(g, top, nock, 2, string);
+    segment(g, nock, bottom, 2, string);
   } else {
-    segment(g, add(top, -1, 0), add(bottom, -1, 0), 1, { lit: STRING, body: STRING, dark: STRING });
+    segment(g, add(top, -1, 0), add(bottom, -1, 0), 2, string);
   }
   for (let k = -half; k <= half; k++) {
     const c = at(k);

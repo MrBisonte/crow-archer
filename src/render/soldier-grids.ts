@@ -803,12 +803,10 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
   }
   const [top, bottom] = ends as [Cell, Cell];
   const via = b.nock ?? { x: Math.round((top.x + bottom.x) / 2), y: Math.round((top.y + bottom.y) / 2) };
-  for (const seg of [[top, via], [via, bottom]] as const) {
-    const n = Math.max(Math.abs(seg[1].x - seg[0].x), Math.abs(seg[1].y - seg[0].y), 1);
-    for (let i = 0; i <= n; i++) {
-      setPixel(g, Math.round(seg[0].x + ((seg[1].x - seg[0].x) * i) / n), Math.round(seg[0].y + ((seg[1].y - seg[0].y) * i) / n), pal.Y!);
-    }
-  }
+  // The string, two cells thick, laid on the archer's side of the stave's tips.
+  const back = (c: Cell): Cell => ({ x: c.x - 1, y: c.y });
+  shaft(g, back(top), back(via), pal.Y!, pal.Y!);
+  shaft(g, back(via), back(bottom), pal.Y!, pal.Y!);
   if (b.arrow && b.nock) {
     shaft(g, { x: b.nock.x, y: b.nock.y }, { x: b.grip.x + 3, y: b.nock.y }, pal.W!, pal.V!);
     pixelRect(g, b.grip.x + 3, b.nock.y - 1, 2, 3, pal.i!);
@@ -834,13 +832,7 @@ function paintCrossbow(g: PixelGrid, b: BowKit, pal: Palette): void {
     const sweep = Math.abs(k) >= 3 ? 2 : Math.abs(k) >= 2 ? 1 : 0;
     return { x: Math.round(front.x + across.x * k + back.x * sweep), y: Math.round(front.y + across.y * k + back.y * sweep) };
   };
-  for (const k of [-3, 3]) {
-    const tip = prod(k);
-    const n = Math.max(Math.abs(tip.x - nut.x), Math.abs(tip.y - nut.y), 1);
-    for (let i = 0; i <= n; i++) {
-      setPixel(g, Math.round(tip.x + ((nut.x - tip.x) * i) / n), Math.round(tip.y + ((nut.y - tip.y) * i) / n), pal.Y!);
-    }
-  }
+  for (const k of [-3, 3]) shaft(g, prod(k), nut, pal.Y!, pal.Y!);
   shaft(g, butt, front, pal.W!, pal.V!);
   for (let k = -3; k <= 3; k++) {
     const c = prod(k);
