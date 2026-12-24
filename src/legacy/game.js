@@ -14161,9 +14161,6 @@ function drawDarkArcher() {
  */
 /** Every pose's key, for a posed sprite's row: its frames are its poses. */
 const POSE_KEYS = ALL_POSES.map(poseKey);
-/** The pose a key names, for building a posed sprite by its key. */
-function poseByKey(key) { return ALL_POSES.find((p) => poseKey(p) === key) || ALL_POSES[0]; }
-
 /** The pose a key names. Only a test asks by key, and an unknown one is a mistake in the test. */
 function poseOfKey(key) {
   const pose = ALL_POSES.find((p) => poseKey(p) === key);
@@ -14173,8 +14170,8 @@ function poseOfKey(key) {
 
 const SPRITE_GRIDS = {
   crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
-  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseByKey(frame), kind, 'a') },
-  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseByKey(frame), kind, 'a') },
+  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind, 'a') },
+  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind, 'a') },
   crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   // The posed bosses: a look for a kind and a pose key for a frame.
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },
