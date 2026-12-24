@@ -79,7 +79,7 @@ import {
   animFrame3, ANIM_FRAMES,
 } from '../render/pixel-grid';
 import {
-  ARCHER_SPRITE, buildArcherGrid,
+  ARCHER_SPRITE,
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
@@ -87,6 +87,12 @@ import {
   SPRITE_ORIGIN_ROW,
 } from '../render/character-grids';
 import { paintArcherBow } from '../render/archer-bow';
+import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
+import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
+import { lookFor } from '../render/heroes/looks';
+import {
+  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release,
+} from '../render/pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
@@ -1689,10 +1695,15 @@ const statPips = (value, peak) =>
 const CHAR_PANELS = [
   { char:'archer', key:'A', color:'#39FF14', bg:'rgba(57,255,20,0.08)',  dim:'#1a7a08',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.medium,
-    preview: (frame) => ({ grid: buildArcherGrid(frame, SP_TRIM.archer), sprite: ARCHER_SPRITE, key: `archer|${frame}` }),
+    // Posed (see src/render/pose.ts): the panel shows the pose the routine is
+    // in, and the bow leaves the shoulder that pose puts it at.
+    preview: (frame, pose) => ({
+      grid: ARCHER_ART.grid(pose, SP_TRIM.archer, lookFor('archer')), sprite: ARCHER_SPRITE,
+      key: `archer|${lookFor('archer')}|${poseKey(pose)}`, originRow: ARCHER_ORIGIN_ROW,
+    }),
     paintWeapon: (c, v) => paintArcherBow(c, {
       aim: v.aim, draw: v.act ? v.act.draw : 0, recoil: v.act ? v.act.recoil : 0,
-      trim: SP_TRIM.archer, wash: (colour) => colour,
+      trim: SP_TRIM.archer, wash: (colour) => colour, rig: ARCHER_ART.rig(v.pose, lookFor('archer')),
     }),
     hook: 'Longbow and quiver', range: 5, damage: 3,
     skills: { main: 'Longbow, three arrows in flight',
@@ -2089,6 +2100,13 @@ let archerDraw = { on: false, t0: 0 };
  * cadence of one at 200 and skated further with every level.
  */
 const WALK_CYCLE_PX = 64;
+
+/**
+ * Whether the player's body moved on the last step: moved, not keys held, so a
+ * hero pushing into a wall stands idle. Picks the walk pose over the idle one.
+ */
+/** @type {import('../render/pose').Motion} */
+let playerMotion = Motion.STILL;
 
 /** Radians of walk phase for a distance travelled. */
 function walkPhaseFor(distancePx) {
@@ -3842,6 +3860,7 @@ function drawAbilityFx() {
     if (archerDraw.on || archerLoose > 0) {
       paintPowerDraw(ctx, {
         x: player.x, y: player.y + CONFIG.hudHeight, aim: player.aimAngle,
+        shoulder: archerWorldShoulder(archerPose(), lookFor('archer'), player.facing === -1 ? -1 : 1),
         draw: archerDrawFrac(), recoil: archerLoose / ARCHER_LOOSE_SECS,
         power: archerLoosePower, t: loopT,
       });
@@ -5552,6 +5571,7 @@ function updatePlayer(dt) {
   // a paragraph explaining when it is stale. Zero while he is rooted, which is
   // the truth about a rooted hero.
   let movedPx = 0;
+  playerMotion = Motion.STILL;
 
   // Drawing and charging root their owners the same way sniper mode roots the
   // sapper. For the archer that root is the whole cost of the power shot, and
@@ -5591,6 +5611,7 @@ function updatePlayer(dt) {
     // paper -- which is the exact "earn a stance by leaning on terrain" this
     // comment claimed was prevented, and was not.
     movedPx = Math.hypot(player.x - fromX, player.y - fromY);
+    playerMotion = movedPx > MOVED_EPSILON ? Motion.MOVING : Motion.STILL;
     const meter = MOVEMENT_METERS[selectedChar];
     if (meter) meter(dt, movedPx);
     else braceLevel = 0;
@@ -11851,31 +11872,25 @@ function drawPlayer() {
   drawAimLine(px, py);
   drawHitFlashGhost(px, py);
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the bow are plotted on one cell lattice, and a
+  // fractional origin would blur every cell edge of the bow.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const localAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
 
   // Ground shadow
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 10, 10, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 10, 11, 2.5, 0, 0, Math.PI*2); ctx.fill();
 
-  // Pixel-art body (see buildArcherGrid). The reference bow is baked into the
-  // grid rather than rotated with aim, matching the rest of the aim feedback
-  // this game already draws (drawAimLine, the per-character reticle) rather
-  // than duplicating it on the sprite itself.
-  const aFrame = animFrame3(player.walkPhase || 0);
-  const grid = buildArcherGrid(aFrame, SP_TRIM.archer);
-  const spriteScale = 1;
-  const spriteDx = -(ARCHER_SPRITE.w * spriteScale) / 2;
-  // The body rises as the legs pass and drops on each contact, twice a stride.
-  // Whole pixels: a sprite on a half pixel is a sprite with a blurred edge.
-  const aBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const spriteDy = -22 + aBob;
-  const archerCanvas = flashOn
-    ? spriteFlashCanvas(`archer|${aFrame}`, grid, ARCHER_SPRITE.w, ARCHER_SPRITE.h, '#ffffff', spriteScale)
-    : spriteCanvas(`archer|${SP_TRIM.archer}|${aFrame}`, grid, ARCHER_SPRITE.w, ARCHER_SPRITE.h, spriteScale);
-  ctx.drawImage(archerCanvas, spriteDx, spriteDy);
+  // The body in this frame's pose (see src/render/heroes/archer.ts): a walk,
+  // an idle breath, a draw, a release or a recoil, picked by the one rule a
+  // match uses too.
+  const aPose = archerPose();
+  const aLook = lookFor('archer');
+  const body = heroCanvas(ARCHER_ART, aPose, SP_TRIM.archer, aLook,
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   // The bow is not part of the body grid: it swings to the aim, bends through a
   // held power shot and snaps forward on release. One painter, shared with the
   // multiplayer renderer, so the two cannot drift.
@@ -11885,15 +11900,16 @@ function drawPlayer() {
     recoil: archerLoose / ARCHER_LOOSE_SECS,
     trim: SP_TRIM.archer,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
+    rig: ARCHER_ART.rig(aPose, aLook),
   });
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT * 4;
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -6, 19 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
@@ -11906,14 +11922,35 @@ function drawPlayer() {
   // Dynamite charge bar
   // The draw wins the bar when both are somehow live: it is the one on a
   // cooldown, so it is the one whose timing the player is reading.
-  if (archerDraw.on) drawChargeBar(px, py, archerDrawFrac());
-  else if (charge.on) drawChargeBar(px, py, Math.min(1, (performance.now() - charge.t0) / 1000));
+  // Above the posed body's head, which stands twelve rows taller than the rest.
+  const barY = -34 - (ARCHER_ORIGIN_ROW - SPRITE_ORIGIN_ROW);
+  if (archerDraw.on) drawChargeBar(px, py, archerDrawFrac(), barY);
+  else if (charge.on) drawChargeBar(px, py, Math.min(1, (performance.now() - charge.t0) / 1000), barY);
+}
+
+/**
+ * The pose the archer is drawn in this frame, from the state the run keeps.
+ *
+ * Single player has no fall to draw: a run that loses its last hit point goes
+ * straight to the game-over screen, so the archer here is always alive.
+ */
+function archerPose() {
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: archerDraw.on ? windup(archerDrawFrac())
+      : archerLoose > 0 ? release(ARCHER_LOOSE_SECS - archerLoose) : NO_ATTACK,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /** Windup meter above a character's head. Shared by the archer's dynamite and
- * the knight's charge; both fill over their own hold and glow once full. */
-function drawChargeBar(px, py, frac) {
-  const bw = 28, bh = 4, bx = px - bw/2, by = py - 34;
+ * the knight's charge; both fill over their own hold and glow once full.
+ * `top` is how far above the origin the bar sits; a taller body passes more. */
+function drawChargeBar(px, py, frac, top = -34) {
+  const bw = 28, bh = 4, bx = px - bw/2, by = py + top;
   ctx.fillStyle = '#222'; ctx.fillRect(bx, by, bw, bh);
   ctx.fillStyle = frac < 0.5 ? '#ffcc00' : frac < 0.85 ? '#ff8800' : '#ff2200';
   if (frac >= 1) { ctx.shadowColor = '#ff2200'; ctx.shadowBlur = 6 + 3 * Math.sin(loopT * 18); }
@@ -15358,7 +15395,14 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // took four seconds a cycle, which read as a stuck sprite rather than a walk.
   // A hero mid-routine holds his stride still while he is planted.
   const walking = !act || act.walking;
-  const { grid, sprite, key } = panel.preview(walking ? animFrame3(t * 10) : 'mid');
+  // Posed heroes read the routine as a pose; the rest read the stride frame.
+  const pose = selectPose({
+    life: ALIVE, hurt: UNHURT,
+    attack: !act ? NO_ATTACK : act.draw > 0 ? windup(act.draw) : act.recoil > 0 ? release(0) : NO_ATTACK,
+    motion: walking ? Motion.MOVING : Motion.STILL,
+    walkPhase: t * 10, clock: t,
+  });
+  const { grid, sprite, key, originRow = SPRITE_ORIGIN_ROW } = panel.preview(walking ? animFrame3(t * 10) : 'mid', pose);
   const bob = Math.round(1.5 * Math.sin(t * 2));
   ctx.save(); ctx.translate(cx, cy + bob);
   ctx.drawImage(
@@ -15375,12 +15419,12 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // CHAR_PANELS, not another arm on a chain here.
   if (panel.paintWeapon) {
     ctx.save();
-    ctx.translate(0, -(sprite.h * scale) / 2 + SPRITE_ORIGIN_ROW * scale);
+    ctx.translate(0, -(sprite.h * scale) / 2 + originRow * scale);
     ctx.scale(scale, scale);
     // No routine means no aim to follow, and forward is the only safe default:
     // a hero must face the side he is aiming at, and this surface does not
     // mirror the body. See docs/character-rebuild-playbook.md.
-    panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0 });
+    panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0, pose });
     ctx.restore();
   }
   ctx.restore();

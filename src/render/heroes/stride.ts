@@ -25,7 +25,7 @@ export const BOOT_ROW = 30;
  * fuse for exactly one frame of the cycle — the frame nobody screenshots.
  * Three is the floor, and `strideOf` refuses a stance that cannot hold it.
  */
-const MIN_LEG_GAP = 3;
+export const MIN_LEG_GAP = 3;
 
 /** A cloth leg is two columns. Plate is thicker; see `strideOf`'s arithmetic. */
 const SHIN_W = 2;

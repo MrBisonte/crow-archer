@@ -27,7 +27,7 @@
  */
 export const SPRITE_ORIGIN_ROW = 22;
 
-export { ARCHER_SPRITE, buildArcherGrid } from './heroes/archer';
+export { ARCHER_SPRITE } from './heroes/archer';
 export { WIZARD_SPRITE, buildWizardGrid } from './heroes/wizard';
 export { RANGER_SPRITE, buildRangerGrid } from './heroes/ranger';
 export { KNIGHT_SPRITE, buildKnightGrid, type KnightKind } from './heroes/knight';

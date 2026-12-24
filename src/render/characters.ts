@@ -21,10 +21,14 @@ import { TEAM_COLOURS } from './palette';
 import type { CharacterKind } from '../net/protocol';
 import { animFrame3, type PixelGrid } from './pixel-grid';
 import { paintArcherBow } from './archer-bow';
+import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
+import { ARCHER_ART } from './heroes/archer';
+import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
+import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
 import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
-  ARCHER_SPRITE, SPRITE_ORIGIN_ROW, buildArcherGrid,
+  SPRITE_ORIGIN_ROW,
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
@@ -52,6 +56,14 @@ export interface CharacterVisual {
   swingProgress: number;
   /** Seconds of hit flash remaining, 0 when not flashing. */
   hitFlash: number;
+  /** Whether the body moved this frame. Picks a walk over an idle. */
+  motion: Motion;
+  /** How long ago the body was last hit, for the recoil pose. */
+  hurt: Hurt;
+  /** Where the body is in its attack, for the draw and release poses. */
+  attack: Attack;
+  /** Seconds since the body went down; `Infinity` when it was already down when first seen. */
+  downSecs: number;
 }
 
 /**
@@ -69,15 +81,19 @@ export function drawCharacter(
   hudHeight: number,
 ): void {
   const look = SILHOUETTES[v.character];
+  const posed = POSED.has(v.character);
   ctx.save();
-  ctx.translate(v.x, v.y + hudHeight);
+  // Whole pixels: a posed body and its weapon are plotted on one cell lattice,
+  // and a fractional origin would blur every cell edge of the weapon.
+  ctx.translate(Math.round(v.x), Math.round(v.y + hudHeight));
   ctx.scale(v.facing, 1);
   // A downed body fades as a whole, shadow included, so it reads as scenery
-  // rather than as a player who is about to act.
-  if (v.dead) ctx.globalAlpha = DOWN_ALPHA;
+  // rather than as a player who is about to act. A posed hero falls first, in
+  // its own colours, and fades once it lies still.
+  if (v.dead && (!posed || fallen(v))) ctx.globalAlpha = DOWN_ALPHA;
   paintContactShadow(ctx, look);
   ctx.save();
-  if (v.dead) collapse(ctx, look.shadowY);
+  if (v.dead && !posed) collapse(ctx, look.shadowY);
   PAINTERS[v.character](ctx, poseOf(v, loopT));
   ctx.restore();
   // The halo goes on last so it reads as a shell around the body, not a ring
@@ -140,7 +156,9 @@ interface Silhouette {
 }
 
 const SILHOUETTES: Record<CharacterKind, Silhouette> = {
-  archer: { shadowY: 9, shadowRX: 9, shadowRY: 2.5, haloY: -1, haloR: 16 },
+  // 1.4x taller since the pose rebuild, on the same feet: the halo centres on
+  // the taller body and grows with it, the shadow does not move.
+  archer: { shadowY: 9, shadowRX: 10, shadowRY: 2.5, haloY: -12, haloR: 24 },
   wizard: { shadowY: 11, shadowRX: 9, shadowRY: 2.5, haloY: 0, haloR: 16 },
   knight: { shadowY: 14, shadowRX: 13, shadowRY: 4, haloY: -6, haloR: 23 },
   // Same build as the archer: both are light, ranged fighters, and nothing
@@ -174,7 +192,36 @@ interface Pose {
   readonly grey: number;
   /** 0..1 through a melee swing. A pose, not a weapon state: the body leans. */
   readonly swing: number;
+  /** The pose a posed hero is drawn in. Heroes on the three-frame stride ignore it. */
+  readonly body: BodyPose;
+  /** The body's own colours, or the flat colour of a flash or a corpse. */
+  readonly tint: Tint;
+  /** Where the bow is in its draw, 0..1, for the archer. */
+  readonly draw: number;
 }
+
+/**
+ * Heroes drawn through the pose contract (`./pose.ts`), by their art. The rest
+ * keep their three-frame stride until their art is rebuilt on it; a rebuilt
+ * hero adds its row here.
+ */
+const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART };
+const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
+
+/**
+ * Rows a hero stands taller than the three-frame heroes, for anything drawn
+ * over the head: a posed hero is 1.4x taller on the same feet.
+ */
+export function headroom(character: CharacterKind): number {
+  const art = POSED_ART[character];
+  return art ? art.originRow - SPRITE_ORIGIN_ROW : 0;
+}
+
+/** Seconds a fall takes, after which a posed hero lies still and fades. */
+const FALL_SECS = DEATH_FRAMES * DEATH_FRAME_SECS;
+
+/** Whether a downed body has finished falling. */
+const fallen = (v: CharacterVisual): boolean => v.downSecs >= FALL_SECS;
 
 function poseOf(v: CharacterVisual, loopT: number): Pose {
   // Blink at 10 Hz rather than holding the flash: a solid white body for a
@@ -188,6 +235,18 @@ function poseOf(v: CharacterVisual, loopT: number): Pose {
     white: flashing ? FLASH_WASH : 0,
     grey: v.dead ? DOWN_WASH : 0,
     swing: Math.max(0, Math.min(v.swingProgress, 1)),
+    body: selectPose({
+      life: v.dead ? { kind: 'down', secsDown: v.downSecs } : { kind: 'alive' },
+      hurt: v.hurt,
+      attack: v.attack,
+      motion: v.motion,
+      walkPhase: v.walkPhase,
+      clock: loopT,
+    }),
+    tint: flashing ? { kind: 'flat', colour: WHITE }
+      : v.dead && fallen(v) ? { kind: 'flat', colour: CORPSE_GREY }
+      : TRUE_COLOURS,
+    draw: v.attack.stage === 'windup' ? Math.max(0, Math.min(v.attack.frac, 1)) : 0,
   };
 }
 
@@ -319,14 +378,15 @@ function walkBob(phase: number): number {
 }
 
 function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
-  // Stride is 3 baked frames off walk phase (see buildArcherGrid), the same
-  // technique the ranger's cloak swings on.
-  const frame = animFrame3(p.walk);
-  paintBakedBody(ctx, p, `archer|${frame}`, ARCHER_SPRITE, buildArcherGrid(frame, p.trim), walkBob(p.walk));
-  // No draw state crosses the wire yet, so a networked archer holds his bow
-  // at rest. The painter is the same one single-player drives with
-  // archerDrawFrac, so wiring it later is a field, not a second bow.
-  paintArcherBow(ctx, { aim: p.aim, draw: 0, recoil: 0, trim: p.trim, wash: (x) => shade(p, x) });
+  // Posed: the body is one of the archer's drawn poses (see heroes/archer.ts),
+  // and the bow arm leaves the shoulder that pose puts it at.
+  const look = lookFor('archer');
+  const { canvas, dx, dy } = heroCanvas(ARCHER_ART, p.body, p.trim, look, p.tint);
+  ctx.drawImage(canvas, dx, dy);
+  paintArcherBow(ctx, {
+    aim: p.aim, draw: p.draw, recoil: 0, trim: p.trim,
+    wash: (x) => shade(p, x), rig: ARCHER_ART.rig(p.body, look),
+  });
 }
 
 // ---------------------------------------------------------------------------

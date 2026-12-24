@@ -152,3 +152,29 @@ describe('the direction a hit is drawn in', () => {
     expect(effects.active(0)[0]!.effect.angle).toBeNull();
   });
 });
+
+describe('HitEffects, as the clock a posed body reads', () => {
+  let effects: HitEffects;
+
+  beforeEach(() => { effects = new HitEffects(); });
+
+  it('remembers when each body was last hit, for its recoil', () => {
+    effects.observe(snap(1, [player(0, 10), player(1, 10)]), 0);
+    effects.observe(snap(2, [player(0, 8), player(1, 10)]), 40);
+    effects.observe(snap(3, [player(0, 6), player(1, 10)]), 90);
+    expect(effects.struckAt(0)).toBe(90);
+    expect(effects.struckAt(1)).toBeUndefined();
+  });
+
+  it('remembers when a body went down, for its fall', () => {
+    effects.observe(snap(1, [player(0, 2)]), 0);
+    effects.observe(snap(2, [player(0, 0, PlayerState.DEAD)]), 70);
+    expect(effects.downAt(0)).toBe(70);
+  });
+
+  it('has no fall for a body already down when first seen', () => {
+    // A late joiner sees a corpse, not a death: it lies still from the start.
+    effects.observe(snap(1, [player(0, 0, PlayerState.DEAD)]), 50);
+    expect(effects.downAt(0)).toBeUndefined();
+  });
+});

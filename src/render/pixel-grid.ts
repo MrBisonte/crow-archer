@@ -68,6 +68,47 @@ export function pixelOutline(g: PixelGrid, c: string): PixelGrid {
   return out;
 }
 
+/**
+ * The same outline pass, coloured by what it outlines.
+ *
+ * Each outline cell takes the darkest colour it touches, mixed most of the way
+ * toward `ink`. A green cloak gets a green-black edge and a face a brown-black
+ * one, so the silhouette stays as dark as a flat outline while the parts inside
+ * it stop reading as one cut-out. Which cells are filled is exactly what
+ * `pixelOutline` fills, so the leg-gap arithmetic holds for both.
+ */
+export function selectiveOutline(g: PixelGrid, ink: string, amount = 0.72): PixelGrid {
+  const h = g.length, w = g[0]?.length ?? 0;
+  const out: (string | null)[][] = g.map((row) => row.slice());
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (g[y]?.[x]) continue;
+      let darkest: string | null = null;
+      for (const c of [g[y]?.[x - 1], g[y]?.[x + 1], g[y - 1]?.[x], g[y + 1]?.[x]]) {
+        if (c && (darkest === null || luma(c) < luma(darkest))) darkest = c;
+      }
+      const row = out[y];
+      if (darkest && row) row[x] = mixHex(darkest, ink, amount);
+    }
+  return out;
+}
+
+/** Relative brightness of a `#rrggbb` colour, 0 to 255. */
+function luma(hex: string): number {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+}
+
+/** A `#rrggbb` colour moved `t` of the way to another. */
+function mixHex(a: string, b: string, t: number): string {
+  let out = '#';
+  for (let i = 1; i < 7; i += 2) {
+    const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
+    out += Math.round(x + (y - x) * t).toString(16).padStart(2, '0').toUpperCase();
+  }
+  return out;
+}
+
 /** Fills an upward-pointing triangle, apex up, base centered at (cx, baseY). */
 export function pixelTriangleUp(g: PixelGrid, cx: number, baseY: number, halfW: number, h: number, c: string): void {
   for (let i = 0; i < h; i++) {

@@ -29,7 +29,10 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
-import { drawCharacter } from '../render/characters';
+import { drawCharacter, headroom } from '../render/characters';
+import { Motion, selectPose, type Attack } from '../render/pose';
+import { archerWorldShoulder } from '../render/heroes/archer';
+import { lookFor } from '../render/heroes/looks';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
@@ -475,10 +478,12 @@ export class MatchView {
   #drawBody(e: EntitySnapshot, loopT: number): void {
     const start = this.#starts.find((s) => s.id === e.id);
     const visual = unpackPlayerState(e.state);
-    const walk = this.#walkPhaseOf(e);
+    const { phase: walk, moved } = this.#walkPhaseOf(e);
     const character = start?.character ?? 'archer';
     const now = this.#now();
     const ability = this.#phases.observe(e.id, visual.ability, e.x, e.y, visual.aim, now);
+    const struck = this.#effects.struckAt(e.id);
+    const down = this.#effects.downAt(e.id);
     if (!visual.dead && character === 'knight' && ability.phase === AbilityPhase.WINDING) {
       this.#drawWindUp(e, visual, phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS), loopT);
     }
@@ -498,6 +503,10 @@ export class MatchView {
         dead: visual.dead,
         swingProgress: visual.swing,
         hitFlash: 0,
+        motion: moved > 0 ? Motion.MOVING : Motion.STILL,
+        hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
+        attack: attackOf(character, ability, now),
+        downSecs: down === undefined ? Infinity : (now - down) / 1000,
       },
       loopT,
       HUD_HEIGHT,
@@ -505,7 +514,7 @@ export class MatchView {
     if (!visual.dead) {
       this.#drawAbility(e, character, visual, ability, now, loopT);
       const maxHp = CHARACTER_STATS[character].maxHp;
-      this.#drawHealthBar(e, e.y + HUD_HEIGHT, visual.shielded, maxHp);
+      this.#drawHealthBar(e, e.y + HUD_HEIGHT - headroom(character), visual.shielded, maxHp);
       if (visual.marked) paintMark(this.#ctx, e.x, e.y + HUD_HEIGHT, loopT);
     }
   }
@@ -548,7 +557,14 @@ export class MatchView {
     const y = e.y + HUD_HEIGHT;
     if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
       const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
-      paintPowerDraw(ctx, { x: e.x, y, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
+      // The shoulder the body's draw pose holds the bow from, so the gathering
+      // sits on the nock the bow painter put there.
+      const pose = selectPose({
+        life: { kind: 'alive' }, hurt: { kind: 'unhurt' }, attack: { stage: 'windup', frac: draw },
+        motion: Motion.STILL, walkPhase: 0, clock: 0,
+      });
+      const shoulder = archerWorldShoulder(pose, lookFor('archer'), Math.cos(visual.aim) >= 0 ? 1 : -1);
+      paintPowerDraw(ctx, { x: e.x, y, shoulder, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
     }
     if (character === 'knight' && ability.phase === AbilityPhase.SURGING) {
       const secs = (now - ability.since) / 1000;
@@ -582,13 +598,13 @@ export class MatchView {
    * be inferred from the fact that the body moved. Kept per id here, so four
    * players do not march in step.
    */
-  #walkPhaseOf(e: EntitySnapshot): number {
+  #walkPhaseOf(e: EntitySnapshot): { phase: number; moved: number } {
     const last = this.#lastSeen.get(e.id);
     const moved = last ? Math.hypot(e.x - last.x, e.y - last.y) : 0;
     const phase = (this.#walkPhase.get(e.id) ?? 0) + moved * 0.12;
     this.#walkPhase.set(e.id, phase);
     this.#lastSeen.set(e.id, { x: e.x, y: e.y });
-    return phase;
+    return { phase, moved };
   }
 
   #drawShotEntity(e: EntitySnapshot, loopT: number): void {
@@ -895,6 +911,23 @@ export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate:
     snipe: live && !!keys[THIRD_KEY],
     aimAngle: gate.aimAngle,
   };
+}
+
+/**
+ * Where a body is in its attack, read off the third-ability phase the wire
+ * carries.
+ *
+ * Only the archer's power draw crosses the wire. An ordinary shot carries no
+ * state, so a networked archer shows the release of a power shot and not the
+ * release of a plain one.
+ */
+export function attackOf(character: CharacterKind, ability: BodyAbility, now: number): Attack {
+  if (character !== 'archer') return { stage: 'none' };
+  if (ability.phase === AbilityPhase.WINDING) {
+    return { stage: 'windup', frac: clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS)) };
+  }
+  if (ability.previous === AbilityPhase.WINDING) return { stage: 'release', secsAgo: (now - ability.since) / 1000 };
+  return { stage: 'none' };
 }
 
 function blankInput(): RawInput {

@@ -29,6 +29,7 @@ import { HIT_FX_SECS } from '../render/hit-fx';
 import { ONE_SECOND, aimAt, clearArena, press, stepPast } from './arena-testkit';
 import { boot, devHooks as g } from './game.js';
 import { ANIM_FRAMES, type PixelGrid } from '../render/pixel-grid';
+import type { Pose } from '../render/pose';
 import { variationProfile, type VariationProfile } from '../render/sound-variation';
 import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
 import {
@@ -2853,7 +2854,7 @@ interface CharPanel {
   damage: number;
   skills: { main: string; secondary: string; shift: string; passive: string };
   statBars: ReadonlyArray<{ label: string; pips: number }>;
-  preview: (frame: 'a' | 'mid' | 'b') => { grid: PixelGrid; sprite: { w: number; h: number }; key: string };
+  preview: (frame: 'a' | 'mid' | 'b', pose: Pose) => { grid: PixelGrid; sprite: { w: number; h: number }; key: string };
 }
 
 const charPanels = (): readonly CharPanel[] => g.charPanels() as readonly CharPanel[];
@@ -2905,10 +2906,16 @@ describe('character-select panel data', () => {
     }
   });
 
+  /**
+   * The walk pose shown beside each stride frame. A posed hero reads the
+   * pose, a three-frame hero the stride frame; the panel is handed both.
+   */
+  const STRIDE_POSES: Record<number, Pose> = [{ kind: 'walk', frame: 0 }, { kind: 'walk', frame: 2 }, { kind: 'walk', frame: 4 }];
+
   it('gives every panel a portrait out of its own row', () => {
     for (const p of charPanels()) {
-      for (const frame of ANIM_FRAMES) {
-        const shown = p.preview(frame);
+      for (const [i, frame] of ANIM_FRAMES.entries()) {
+        const shown = p.preview(frame, STRIDE_POSES[i]!);
         expect(shown.key, `${p.char}|${frame}`).toBeTruthy();
         expect(gridSize(shown.grid), `${p.char}|${frame}`)
           .toEqual({ w: shown.sprite.w, h: shown.sprite.h });
@@ -2925,8 +2932,8 @@ describe('character-select panel data', () => {
     // Pinning the wizard's legs to one frame still leaves his robe swaying,
     // so a whole-grid check goes green on the bug it exists to catch.
     for (const p of charPanels()) {
-      const feet = ANIM_FRAMES.map((f) => {
-        const { grid } = p.preview(f);
+      const feet = ANIM_FRAMES.map((f, i) => {
+        const { grid } = p.preview(f, STRIDE_POSES[i]!);
         return JSON.stringify(grid.slice(grid.length - 4));
       });
       expect(new Set(feet).size, `${p.char} plants the same feet every frame`).toBe(3);
@@ -2939,7 +2946,7 @@ describe('character-select panel data', () => {
     // was drawn first. Three grids behind one key is a hero frozen mid-step,
     // and nothing else in the suite would see it.
     for (const p of charPanels()) {
-      const keys = new Set(ANIM_FRAMES.map((f) => p.preview(f).key));
+      const keys = new Set(ANIM_FRAMES.map((f, i) => p.preview(f, STRIDE_POSES[i]!).key));
       expect(keys.size, `${p.char} reuses a cache key across frames`).toBe(3);
     }
   });

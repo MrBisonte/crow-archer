@@ -59,3 +59,16 @@ describe('phaseAge', () => {
     expect(phaseAge({ since: 0 }, 3000, 1)).toBe(3);
   });
 });
+
+describe('AbilityPhases, as the clock a posed body reads', () => {
+  it('remembers the phase before this one, so an ended draw reads as a release', () => {
+    const phases = new AbilityPhases();
+    phases.observe(1, AbilityPhase.WINDING, 0, 0, 0, 100);
+    const after = phases.observe(1, AbilityPhase.NONE, 0, 0, 0, 900);
+    expect(after).toMatchObject({ phase: AbilityPhase.NONE, previous: AbilityPhase.WINDING, since: 900 });
+  });
+
+  it('starts a body it has never seen with nothing before', () => {
+    expect(new AbilityPhases().observe(4, AbilityPhase.NONE, 0, 0, 0, 0).previous).toBe(AbilityPhase.NONE);
+  });
+});

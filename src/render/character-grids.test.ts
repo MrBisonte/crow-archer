@@ -1,5 +1,8 @@
 /**
- * The four heroes' pixel art, checked as data (see grid-testkit.ts for why).
+ * The heroes still on the three-frame stride, checked as data (see
+ * grid-testkit.ts for why). A hero rebuilt on the pose contract leaves this
+ * table for a test file of its own beside its module; the archer's is
+ * `heroes/archer.test.ts`.
  *
  * The `before` counts are the filled-cell totals measured on the commit this
  * detail pass was cut from. They are what makes "the sprite got more detailed"
@@ -10,7 +13,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ARCHER_SPRITE, buildArcherGrid,
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
@@ -68,7 +70,6 @@ interface HeroSpec {
  * catches a later change that flattens a hero back out.
  */
 const HEROES: readonly HeroCase[] = ([
-  { name: 'archer', sprite: ARCHER_SPRITE, build: (f) => buildArcherGrid(f, TRIM), before: 340 },
   { name: 'wizard', sprite: WIZARD_SPRITE, build: (f) => buildWizardGrid(f, TRIM), before: 320 },
   { name: 'ranger', sprite: RANGER_SPRITE, build: (f) => buildRangerGrid(f, TRIM), before: 350 },
   { name: 'sapper', sprite: SAPPER_SPRITE, build: (f) => buildSapperGrid(f, TRIM), before: 380 },
@@ -88,12 +89,12 @@ const HEROES: readonly HeroCase[] = ([
 );
 
 describe('hero pixel grids', () => {
-  it('covers every hero the char-select screen can offer, in every frame', () => {
+  it('covers every three-frame hero the char-select screen can offer, in every frame', () => {
     // Compared against the exact key set rather than a length: a length check
     // catches a deletion and misses an addition, and a sixth hero arriving
     // with no rows here is precisely the gap that left the sapper unchecked.
     const expected = new Set<string>();
-    for (const hero of ['archer', 'wizard', 'ranger', 'sapper']) {
+    for (const hero of ['wizard', 'ranger', 'sapper']) {
       for (const frame of ANIM_FRAMES) expected.add(`${hero}|${frame}`);
     }
     for (const kind of KNIGHT_KINDS) {

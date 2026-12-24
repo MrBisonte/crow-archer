@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
 import type { CharacterKind } from '../net/protocol';
-import { drawCharacter, type CharacterVisual } from './characters';
+import { drawCharacter, headroom, type CharacterVisual } from './characters';
+import { Motion, NO_ATTACK, UNHURT, struck, windup } from './pose';
 
 // ---------------------------------------------------------------------------
 // A recording stand-in for CanvasRenderingContext2D
@@ -196,6 +197,7 @@ const KINDS: readonly CharacterKind[] = ['archer', 'wizard', 'knight'];
 const visual = (over: Partial<CharacterVisual> = {}): CharacterVisual => ({
   x: 0, y: 0, character: 'archer', facing: 1, aimAngle: 0, walkPhase: 0,
   team: 0, shielded: false, dead: false, swingProgress: 0, hitFlash: 0,
+  motion: Motion.STILL, hurt: UNHURT, attack: NO_ATTACK, downSecs: Infinity,
   ...over,
 });
 
@@ -320,8 +322,8 @@ describe('drawCharacter', () => {
     });
 
     it('is faded and tipped over, unlike a live one', () => {
-      const live = draw({ character: 'archer' });
-      const down = draw({ character: 'archer', dead: true });
+      const live = draw({ character: 'wizard' });
+      const down = draw({ character: 'wizard', dead: true });
       expect(down.valuesOf('globalAlpha')).toContain(0.42);
       expect(live.valuesOf('globalAlpha')).toHaveLength(0);
       expect(down.countOf('rotate')).toBe(live.countOf('rotate') + 1);
@@ -330,9 +332,24 @@ describe('drawCharacter', () => {
     it('is greyed rather than painted in its own colours', () => {
       // Down bakes a corpse-grey silhouette (see paintBakedBody), a
       // different cached canvas from the body's own colours.
+      for (const character of KINDS) {
+        const live = draw({ character });
+        const down = draw({ character, dead: true });
+        expect(bodyCanvas(down), character).not.toBe(bodyCanvas(live));
+      }
+    });
+
+    it('falls in its own colours when posed, then lies faded and grey', () => {
+      // The archer's fall is drawn, not rotated: no tip-over, and no fade until
+      // the last frame lands, so the fall itself is seen.
+      const falling = draw({ character: 'archer', dead: true, downSecs: 0.05 });
+      const lying = draw({ character: 'archer', dead: true, downSecs: 3 });
       const live = draw({ character: 'archer' });
-      const down = draw({ character: 'archer', dead: true });
-      expect(bodyCanvas(down)).not.toBe(bodyCanvas(live));
+      expect(falling.countOf('rotate')).toBe(live.countOf('rotate'));
+      expect(falling.valuesOf('globalAlpha')).toHaveLength(0);
+      expect(lying.valuesOf('globalAlpha')).toContain(0.42);
+      expect(bodyCanvas(falling)).not.toBe(bodyCanvas(live));
+      expect(bodyCanvas(lying)).not.toBe(bodyCanvas(falling));
     });
   });
 
@@ -376,16 +393,26 @@ describe('drawCharacter', () => {
   });
 
   it('swings the archer bow onto the aim', () => {
-    // Aiming straight down, so the grip is directly below the body and the
-    // stave lies across it: one limb tip to the left, the other to the right.
+    // Aiming straight down, the bow hangs below the shoulder and its stave
+    // lies across the body: cells far out to both sides at one depth.
     const rec = draw({ character: 'archer', aimAngle: Math.PI / 2 });
-    const stave = rec.calls.find((c) => c.name === 'quadraticCurveTo');
-    expect(stave).toBeDefined();
-    const [cpx, cpy, tipX, tipY] = (stave?.args ?? []).map((n) => Math.round(Number(n)));
-    // Control point sits beyond the grip along the aim: the belly of the bow.
-    expect([cpx, cpy]).toEqual([0, 9]);
-    // Far tip is out to the side at grip depth, not along the aim.
-    expect([tipX, tipY]).toEqual([10, 4]);
+    const xs = rec.calls.filter((c) => c.name === 'fillRect').map((c) => Number(c.args[0]));
+    expect(Math.min(...xs)).toBeLessThan(-8);
+    expect(Math.max(...xs)).toBeGreaterThan(14);
+  });
+
+  it('poses the archer from what the frame says about him', () => {
+    // Walking, drawing and reeling are three drawings, so three cached canvases.
+    const still = bodyCanvas(draw({ character: 'archer' }));
+    const walking = bodyCanvas(draw({ character: 'archer', motion: Motion.MOVING, walkPhase: 1 }));
+    const drawing = bodyCanvas(draw({ character: 'archer', attack: windup(1) }));
+    const reeling = bodyCanvas(draw({ character: 'archer', hurt: struck(0) }));
+    expect(new Set([still, walking, drawing, reeling]).size).toBe(4);
+  });
+
+  it('lifts what is drawn over the head by the posed body\'s extra rows', () => {
+    expect(headroom('archer')).toBe(12);
+    expect(headroom('wizard')).toBe(0);
   });
 
   it('draws every combination of kind, facing and state without throwing', () => {

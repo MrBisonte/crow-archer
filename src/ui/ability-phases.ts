@@ -26,6 +26,8 @@ export interface BodyAbility {
   readonly aimAtStart: number;
   /** How long the phase before this one lasted, in ms: the hold behind a dash. */
   readonly heldMs: number;
+  /** The phase before this one: a wind-up that just ended is a release. */
+  readonly previous: AbilityPhase;
 }
 
 interface Seen {
@@ -48,8 +50,9 @@ export class AbilityPhases {
       return seen.record;
     }
     const record: BodyAbility = seen
-      ? { phase, since: now, fromX: seen.x, fromY: seen.y, aimAtStart: seen.aim, heldMs: now - seen.record.since }
-      : { phase, since: now, fromX: x, fromY: y, aimAtStart: aim, heldMs: 0 };
+      ? { phase, since: now, fromX: seen.x, fromY: seen.y, aimAtStart: seen.aim, heldMs: now - seen.record.since,
+          previous: seen.record.phase }
+      : { phase, since: now, fromX: x, fromY: y, aimAtStart: aim, heldMs: 0, previous: AbilityPhase.NONE };
     this.#bodies.set(id, { record, x, y, aim });
     return record;
   }
