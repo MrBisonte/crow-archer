@@ -214,6 +214,18 @@ describe('guard grids', () => {
     }
   });
 
+  it('keeps the household priest\'s gilt cross whole on the grid in every standing pose', () => {
+    // The finial is a 2x7 upright and a 6x2 crossbar sharing four cells: 22
+    // gilt cells, and nothing else on the priest is gilt. A cross lifted past
+    // row 0, or a blessing's glow painted over it, shows fewer.
+    const pal = paletteFor('priest', 'a', TRIM);
+    const gilt = new Set([pal.g!, pal.G!]);
+    for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
+      const g = guardGrid('priest', pose, 0, TRIM, 'a');
+      expect(g.flat().filter((c) => c !== null && gilt.has(c)).length, poseKey(pose)).toBe(22);
+    }
+  });
+
   it('puts the knight on a horse that is actually visible', () => {
     for (const look of LOOKS) {
       const coat = new Set(['1', '2', '3', '4'].map((k) => HORSE[look][k]!));

@@ -366,6 +366,12 @@ function paintGlow(g: PixelGrid, pal: Palette, c: Cell, r: number): void {
   ball(g, c.x, c.y, r, r, tone(pal, '!'), tone(pal, '!'), tone(pal, '!'), tone(pal, '?'));
 }
 
+/** Rows from the staff's top to its foot. */
+const STAFF_LENGTH = 23;
+
+/** The lowest row the staff's top may sit on: the rows its head rises above it. */
+const STAFF_HEADROOM: Readonly<Record<Look, number>> = { a: 6, b: 2 };
+
 /** Look A's staff head: a gilt cross. */
 function paintCrossFinial(g: PixelGrid, pal: Palette, top: Cell): void {
   pixelRect(g, top.x, top.y - 6, 2, 7, tone(pal, 'g'));
@@ -432,15 +438,19 @@ const PRIEST: Kit = {
     const arm = cast
       ? { elbow: add(s.near, 1, 3 - cast.lift), hand: add(s.near, 3, 6 - cast.lift) }
       : carryHand(s);
-    const top = add(arm.hand, 0, -15);
-    rod(s.g, top, add(arm.hand, 0, 8), tone(s.pal, 'R'), tone(s.pal, 'q'));
+    // The staff rides 15 rows above the hand. Where that would lift the head
+    // off the grid, the staff stops and the hand slides up it instead.
+    const top = { x: arm.hand.x, y: Math.max(STAFF_HEADROOM[s.look], arm.hand.y - 15) };
+    // The blessing's light goes down first, so the staff, its cross and the
+    // near arm stand in front of it. The far arm reaches past the chest on the
+    // far side of the body, so the body painter has drawn it behind the torso
+    // and the chest cross stays whole.
+    if (cast?.glow === 'staff' && s.look === 'a') paintGlow(s.g, s.pal, add(top, 1, -3), 2);
+    if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
+    rod(s.g, top, add(top, 0, STAFF_LENGTH), tone(s.pal, 'R'), tone(s.pal, 'q'));
     if (s.look === 'a') paintCrossFinial(s.g, s.pal, top);
     else paintLantern(s.g, s.pal, top, cast?.glow === 'staff' ? 'bright' : 'dim');
-    if (cast?.glow === 'staff' && s.look === 'a') paintGlow(s.g, s.pal, add(top, 1, -3), 2);
     nearArm(s, arm, 'robe');
-    // The far arm reaches past the chest on the far side of the body, so the
-    // body painter has drawn it behind the torso and the cross stays whole.
-    if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
   },
   dropped(g, pal, look, floor, falling) {
     const y = falling === 'falling' ? floor - 3 : floor;
