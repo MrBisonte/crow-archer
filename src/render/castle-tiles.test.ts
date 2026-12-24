@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest';
 import { MAP_COLS, MAP_ROWS, Terrain } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
-import { CAP_ROWS, coursesOf, depthInside, flagAt, rockRole, runnerMember, wallView } from './castle-parts';
+import { coursesOf, depthInside, flagAt, runnerMember } from './castle-parts';
 import { CASTLE_THEME, hangingOf, LITTER_COUNT, litterOf, pileOf, PILES, ruinOf, RUINS, wreckOf } from './castle-tiles';
 import { countFilled } from './grid-testkit';
 import { luma, makePixelGrid, type PixelGrid } from './pixel-grid';
-import { BANK_PX, FRONT_ROWS, paintTile, type TileAt, type TileSite, type TileTheme } from './tile-kit';
+import { BANK_PX, CAP_ROWS, FRONT_ROWS, paintTile, showsFront, type TileAt, type TileSite, type TileTheme } from './tile-kit';
 
 const N = 16;
 const EVERY_TILE = Object.values(TILE) as TileId[];
@@ -248,17 +248,10 @@ describe('the castle theme', () => {
 });
 
 describe('castle shapes', () => {
-  it('takes a rock for wall beside rock or on the rim, and for a lone stone elsewhere', () => {
-    expect(rockRole(around(TILE.EMPTY))).toBe('lone');
-    expect(rockRole(around(TILE.EMPTY, { '1,1': TILE.ROCK }))).toBe('lone');
-    expect(rockRole(around(TILE.EMPTY, { '0,1': TILE.ROCK }))).toBe('wall');
-    expect(rockRole(around(TILE.EMPTY, { '-1,0': undefined }))).toBe('wall');
-  });
-
   it('sees a wall from the front only over an open tile that is on the map', () => {
-    expect(wallView(around(TILE.ROCK, { '1,0': TILE.TREE }))).toBe('topAndFront');
-    expect(wallView(around(TILE.ROCK))).toBe('top');
-    expect(wallView(around(TILE.ROCK, { '1,0': undefined }))).toBe('top');
+    expect(showsFront(around(TILE.ROCK, { '1,0': TILE.TREE }))).toBe(true);
+    expect(showsFront(around(TILE.ROCK))).toBe(false);
+    expect(showsFront(around(TILE.ROCK, { '1,0': undefined }))).toBe(false);
   });
 
   it('runs a carpet up to the shrine or wall it ends at, and stops it short of open floor', () => {
@@ -281,10 +274,10 @@ describe('castle shapes', () => {
       }
   });
 
-  it('measures depth from the nearest open side, round corners inside and out', () => {
+  it('measures depth from the nearest open side, round an inside corner too', () => {
     const open = (dr: number, dc: number): boolean => !(dr === -1 || dc === -1);
-    const d = depthInside(open, 5, 4);
-    expect(d[0]![0]).toBe(0);
+    const d = depthInside(open, 5);
+    expect(d[0]![0]).toBe(1);
     expect(d[0]![10]).toBe(1);
     expect(d[3]![12]).toBe(4);
     expect(d[12]![12]).toBe(5);

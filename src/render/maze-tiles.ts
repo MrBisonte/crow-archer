@@ -15,14 +15,15 @@
 
 import { TILE } from '../sim/tilemap';
 import {
-  armsOf, capField, capRim, contact, coursed, eachCap, fadeRim, flagstones, footShade, FRONT_TOP, lineReach, patchDepth, remembered,
-  runOf, showsFront, standsOut, thrifty, wallReach, type Coursed, type Courses, type Field, type Flags, type Rim,
+  armsOf, capField, capRim, contact, coursed, eachCap, fadeRim, flagstones, footShade, lineReach, patchDepth, runOf, standsOut, thrifty,
+  wallReach, type Coursed, type Courses, type Flags, type Rim,
 } from './maze-parts';
 import { stamp, type Palette } from './paint-kit';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, FRONT_ROWS, hash01, latticeSeed, line, paintBigQuarter, paintPool, pick, shade, shadedBlob, smoothNoise, TILE_GRID, wholeBig,
-  type AnimatedPalette, type PoolTones, type TilePainter, type TilePainters, type TileSite, type TileTheme, type Tones,
+  CAP_ROWS, dim, FRONT_ROWS, hash01, latticeSeed, line, paintBigQuarter, paintPool, pick, remembered, shade, shadedBlob, showsFront,
+  smoothNoise, TILE_GRID, wholeBig, type AnimatedPalette, type Field, type PoolTones, type TilePainter, type TilePainters,
+  type TileSite, type TileTheme, type Tones,
 } from './tile-kit';
 
 const N = TILE_GRID;
@@ -287,10 +288,10 @@ function brickTone(stone: number, topRow: boolean): string {
 
 /** The front of a wall: three courses under the shadow of the lip, damp at the foot. */
 function paintBrickFront(grid: PixelGrid, site: TileSite): void {
-  pixelRect(grid, 0, FRONT_TOP, N, 1, BRICK.deep);
-  for (let y = FRONT_TOP + 1; y < N; y++)
+  pixelRect(grid, 0, CAP_ROWS, N, 1, BRICK.deep);
+  for (let y = CAP_ROWS + 1; y < N; y++)
     for (let x = 0; x < N; x++) {
-      const b = coursed(FRONT_BOND, site.col * N + x, site.row * 9 + y - FRONT_TOP + 1);
+      const b = coursed(FRONT_BOND, site.col * N + x, site.row * 9 + y - CAP_ROWS + 1);
       const c = b.joint ? BRICK.joint : brickTone(b.stone, b.v === 1);
       const wet = y > 12 && smoothNoise(site.col * N + x, site.row * N, 9, 12) > 0.45;
       setPixel(grid, x, y, wet ? shade(c, 0.72) : c);
@@ -334,8 +335,8 @@ function frontRoots(grid: PixelGrid, seed: number): void {
     let x = 1 + i * 4 + pick(seed, 120 + i, 3);
     const len = 3 + pick(seed, 124 + i, 6);
     for (let k = 0; k < len; k++) {
-      setPixel(grid, x + 1, FRONT_TOP + k, k > len - 3 ? BRICK.deep : ROOT.dark);
-      setPixel(grid, x, FRONT_TOP + k, k > len - 2 ? ROOT.body : ROOT.lit);
+      setPixel(grid, x + 1, CAP_ROWS + k, k > len - 3 ? BRICK.deep : ROOT.dark);
+      setPixel(grid, x, CAP_ROWS + k, k > len - 2 ? ROOT.body : ROOT.lit);
       if (pick(seed, 130 + i * 9 + k, 3) === 0) x += pick(seed, 131 + i * 9 + k, 2) === 0 ? 1 : -1;
     }
   }
@@ -361,7 +362,7 @@ function furnishFront(grid: PixelGrid, site: TileSite, what: BrickFront): void {
     case 'gap': case 'drain': case 'chains': case 'skull': case 'lamp': {
       const rows = FRONT_STAMPS[what];
       const spare = 2 + pick(site.seed, 14, N - 3 - rows[0]!.length);
-      stamp(grid, rows, spare, FRONT_TOP + 1, WALL_BITS);
+      stamp(grid, rows, spare, CAP_ROWS + 1, WALL_BITS);
     }
   }
 }

@@ -10,52 +10,15 @@
 import { TILE, type TileId } from '../sim/tilemap';
 import { setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, hash01, latticeSeed, MOST_FILLS, pick, smoothNoise, TILE_GRID, tileRects, type RunRect, type TileAt, type TilePainter, 
-  type TileSite,
+  CAP_ROWS, dim, hash01, inThickWall, isWall, latticeSeed, MOST_FILLS, pick, remembered, showsFront, smoothNoise, TILE_GRID, tileRects,
+  type Field, type RunRect, type TileAt, type TilePainter, type TileSite,
 } from './tile-kit';
 
 const N = TILE_GRID;
 
 // ---------------------------------------------------------------------------
-// Fields over a tile
-// ---------------------------------------------------------------------------
-
-/** What a cell of a tile holds, asked by column and row. */
-export type Field<T> = (x: number, y: number) => T;
-
-/** Cells of a remembered field, from -1 to 16 both ways. */
-const SPAN = N + 2;
-
-/**
- * A field that works each cell out once. An edge test asks for a cell and its
- * four neighbours, so without this a map of moss is computed five times over,
- * and a map is painted in the frame a match starts.
- */
-export function remembered<T>(of: Field<T>): Field<T> {
-  const known: (T | undefined)[] = new Array<T | undefined>(SPAN * SPAN);
-  return (x, y) => {
-    const i = (y + 1) * SPAN + x + 1;
-    let v = known[i];
-    if (v === undefined) { v = of(x, y); known[i] = v; }
-    return v;
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Walls: the top, the front, and what the floor below makes of them
 // ---------------------------------------------------------------------------
-
-/** Rows of a wall tile that show its top when floor lies below it; the rest is its front. */
-export const CAP_ROWS = 6;
-
-/** The first row of a front, under the lip of the top. */
-export const FRONT_TOP = CAP_ROWS;
-
-/** Whether a neighbour is wall. Off the grid counts as wall, so the map's rim draws no edge. */
-export const isWall = (t: TileId | undefined): boolean => t === undefined || t === TILE.ROCK;
-
-/** Whether a wall tile shows its front: only where floor lies below it. */
-export const showsFront = (at: TileAt): boolean => !isWall(at(1, 0));
 
 /** The rows that show a wall's top in each of the nine tiles around a site, by row and column offset plus one. */
 function capRows(at: TileAt): readonly (readonly number[])[] {
@@ -82,15 +45,12 @@ export function capField(at: TileAt): Field<boolean> {
 /** How a wall runs through a tile, which decides the way its top is laid. */
 export type Run = 'across' | 'down' | 'corner' | 'solid';
 
-/** The four diagonal neighbours; with the tile and the two between, each closes a 2x2 block. */
-const CORNER_STEPS = [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const;
-
 /**
  * The run of a wall tile: across, down, a corner stone where runs meet or end
  * alone, or solid where the wall is two tiles thick, which only the rim is.
  */
 export function runOf(at: TileAt): Run {
-  if (CORNER_STEPS.some(([dr, dc]) => isWall(at(dr, 0)) && isWall(at(0, dc)) && isWall(at(dr, dc)))) return 'solid';
+  if (inThickWall(at)) return 'solid';
   const across = isWall(at(0, -1)) || isWall(at(0, 1));
   const down = isWall(at(-1, 0)) || isWall(at(1, 0));
   if (across === down) return 'corner';
@@ -241,7 +201,7 @@ const upright = (c: Courses, course: number, shift: number, i: number): number =
 export function patchDepth(at: TileAt, inside: (t: TileId | undefined) => boolean): Field<number> {
   const out = (dr: number, dc: number): boolean => !inside(at(dr, dc));
   const left = out(0, -1), right = out(0, 1), up = out(-1, 0), down = out(1, 0);
-  const corners = CORNER_STEPS.filter(([dr, dc]) => out(dr, dc));
+  const corners = ([[-1, -1], [-1, 1], [1, -1], [1, 1]] as const).filter(([dr, dc]) => out(dr, dc));
   return (x, y) => {
     const dx = Math.min(left ? x : N, right ? N - 1 - x : N);
     const dy = Math.min(up ? y : N, down ? N - 1 - y : N);

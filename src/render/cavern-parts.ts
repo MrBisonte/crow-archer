@@ -12,9 +12,10 @@
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
+import { memoBy } from './paint-kit';
 import { setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, fillsOf, hash01, latticeSeed, MOST_FILLS, QUARTER_ORIGIN, quarterOf, shade, smoothNoise, TILE_GRID, type TileAt, 
+  dim, fillsOf, hash01, latticeSeed, MOST_FILLS, QUARTER_ORIGIN, quarterOf, shade, smoothNoise, TILE_GRID, type TileAt,
   type TilePainters, type TileSite,
 } from './tile-kit';
 
@@ -51,25 +52,8 @@ export function plateAt(x: number, y: number, w: number, h: number, salt: number
   return { id: hash01(latticeSeed(nx, ny), salt + 2), joint: Math.sqrt(next) - Math.sqrt(near), dx, dy };
 }
 
-/** Cells of margin a remembered pattern keeps around its tile, for painters that compare a cell with the ones near it. */
-const MARGIN = 3;
-
-/**
- * A pattern worked out once per cell of a tile and a margin around it. Ledges
- * and beds are found by comparing neighbouring cells, which would otherwise
- * sample the same noise five times over.
- */
-export function remembered(site: TileSite, f: (mx: number, my: number) => number): (mx: number, my: number) => number {
-  const ox = site.col * N - MARGIN, oy = site.row * N - MARGIN, w = N + MARGIN * 2;
-  const known = new Array<number | undefined>(w * w);
-  return (mx, my) => (known[(my - oy) * w + mx - ox] ??= f(mx, my));
-}
-
 /** A colour for each cell of a tile, row by row. */
 export type TileColours = readonly string[];
-
-/** Columns a map row may hold in a kept pattern's key; wider than any map. */
-const KEY_COLS = 4096;
 
 /**
  * A pattern that depends only on where it lies, worked out once per tile and
@@ -78,16 +62,11 @@ const KEY_COLS = 4096;
  * wall falls in is a frame dropped. It holds one array per map position.
  */
 export function keptPerTile(patternOf: (site: TileSite) => (mx: number, my: number) => string): (site: TileSite) => TileColours {
-  const kept = new Map<number, TileColours>();
-  return (site) => {
-    const key = site.row * KEY_COLS + site.col;
-    const known = kept.get(key);
-    if (known) return known;
+  return memoBy((site: TileSite) => `${site.row}|${site.col}`, (site: TileSite) => {
     const colours: string[] = [], colourAt = patternOf(site);
     eachCell(site, (_x, _y, mx, my) => colours.push(colourAt(mx, my)));
-    kept.set(key, colours);
     return colours;
-  };
+  });
 }
 
 /** The map pixel of a tile's top-left cell. */
@@ -243,31 +222,9 @@ export function layMass(grid: PixelGrid, site: TileSite, mass: Mass, paint: Mass
   });
 }
 
-/** Whether a rock tile stands alone: no rock on any of its four sides, and none beyond the grid. */
-export function standsAlone(at: TileAt): boolean {
-  return ([[-1, 0], [1, 0], [0, -1], [0, 1]] as const).every(([dr, dc]) => {
-    const t = at(dr, dc);
-    return t !== undefined && t !== TILE.ROCK;
-  });
-}
-
 // ---------------------------------------------------------------------------
 // What stands beside a floor tile
 // ---------------------------------------------------------------------------
-
-/** Distance in pixels from a cell to the nearest neighbour tile that passes `is`; Infinity with none. */
-export function distanceTo(at: TileAt, is: Belongs): (x: number, y: number) => number {
-  const boxes: (readonly [number, number])[] = [];
-  for (let dr = -1; dr <= 1; dr++)
-    for (let dc = -1; dc <= 1; dc++) {
-      const t = dr === 0 && dc === 0 ? undefined : at(dr, dc);
-      if (t !== undefined && is(t)) boxes.push([dr * N, dc * N]);
-    }
-  return (x, y) => boxes.reduce((best, [by, bx]) => {
-    const dx = Math.max(bx - x, x - (bx + N - 1), 0), dy = Math.max(by - y, y - (by + N - 1), 0);
-    return Math.min(best, Math.hypot(dx, dy));
-  }, Infinity);
-}
 
 /** How far a mass throws its contact shadow: right and down, away from the light. */
 const CAST = { x: 2, y: 3 } as const;

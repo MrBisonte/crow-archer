@@ -13,7 +13,9 @@ import { describe, expect, it } from 'vitest';
 
 import { GUARD_KINDS, MAX_RANK, type GuardKind } from '../sim/guards';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
-import { BASTION_TILE_GRID, paintBastionGround } from './bastion-tiles';
+import { TILE } from '../sim/tilemap';
+import { BASTION_THEME } from './bastion-tiles';
+import { TILE_GRID } from './tile-kit';
 import { luma, makePixelGrid, type PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey, type Pose } from './pose';
 import {
@@ -269,8 +271,8 @@ describe('guard grids', () => {
 
     /** The mean brightness of the floor the game paints. */
     const floor = mean(Array.from({ length: FLOOR_SEEDS }, (_, seed) => {
-      const tile = makePixelGrid(BASTION_TILE_GRID, BASTION_TILE_GRID);
-      paintBastionGround(tile, seed);
+      const tile = makePixelGrid(TILE_GRID, TILE_GRID);
+      BASTION_THEME.tiles[TILE.EMPTY]!(tile, { seed, row: Math.floor(seed / 40), col: seed % 40, at: () => TILE.EMPTY });
       return mean(tile.flatMap((r) => r.flatMap((c) => (c ? [luma(c)] : []))));
     }));
 

@@ -10,10 +10,12 @@ import { describe, expect, it } from 'vitest';
 import { MAP_GEN } from '../sim/arena-map';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
-import { groundTones, massOf, pathExits, remembered, settle, standsAlone, thrifty, type Outline } from './cavern-parts';
+import { originOf, groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
 import { CAVERN_THEME } from './cavern-tiles';
 import { luma, makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
-import { fillsOf, FRONT_ROWS, MOST_FILLS, paintTile, smoothNoise, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+import {
+  fillsOf, FRONT_ROWS, MOST_FILLS, paintTile, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite,
+} from './tile-kit';
 
 const N = TILE_GRID;
 const EVERY_TILE = Object.values(TILE) as TileId[];
@@ -256,7 +258,7 @@ describe('keeping a tile cheap', () => {
   it('works a remembered pattern out once per cell, with the same answer', () => {
     let calls = 0;
     const f = (mx: number, my: number): number => { calls++; return smoothNoise(mx, my, 9, 1); };
-    const kept = remembered(siteAt(2, 3, around(TILE.EMPTY)), f);
+    const kept = remembered(f, ...originOf(siteAt(2, 3, around(TILE.EMPTY))));
     const first = kept(50, 34);
     expect(kept(50, 34)).toBe(first);
     expect(first).toBe(smoothNoise(50, 34, 9, 1));

@@ -9,8 +9,8 @@
 import { TILE, type TileId } from '../sim/tilemap';
 import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, eased, fillsOf, FRONT_ROWS, hash01, latticeSeed, MOST_FILLS, pick, quarterOf, QUARTERS, TILE_GRID, type TileAt, 
-  type TilePainter, type TileSite,
+  dim, fillsOf, FRONT_ROWS, hash01, inThickWall, isWall, latticeSeed, MOST_FILLS, pick, quarterOf, QUARTERS, smoothNoise, TILE_GRID,
+  type Field, type TileAt, type TilePainter, type TileSite,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -20,42 +20,19 @@ const N = TILE_GRID;
 // Patterns larger than one tile
 // ---------------------------------------------------------------------------
 
-/**
- * Reads a value in [0, 1) at a cell of the tile, or of a neighbour up to REACH
- * cells beyond the border.
- */
-export type CellField = (x: number, y: number) => number;
-
-/** How far past the tile's border a field may be read: half a tile, where the next centre is. */
-const REACH = N / 2;
-
-/** Whether a field can be read at a cell. */
-export const readable = (x: number, y: number): boolean => Math.min(x, y) >= -REACH && Math.max(x, y) < N + REACH;
+/** A value in [0, 1) for each cell. */
+export type CellField = Field<number>;
 
 /**
  * Soft noise over the whole map, read at this tile's cells. `stretch` widens a
  * lump along the row, for marks that run the way the assault walks. Its lattice
  * is fixed to the map and not to the tile, so a stain crosses a border unbroken.
  */
-export function mapNoise(site: TileSite, size: number, salt: number, stretch = 1): CellField {
-  const w = size * stretch;
-  const x0 = Math.floor((site.col * N - REACH) / w), y0 = Math.floor((site.row * N - REACH) / size);
-  const across = Math.ceil((N + 2 * REACH) / w) + 2, down = Math.ceil((N + 2 * REACH) / size) + 2;
-  const knots = Array.from({ length: down }, (_, j) =>
-    Array.from({ length: across }, (_, i) => hash01(latticeSeed(x0 + i, y0 + j), salt)));
-  return (x, y) => {
-    const u = (site.col * N + x) / w - x0, v = (site.row * N + y) / size - y0;
-    const i = Math.floor(u), j = Math.floor(v), fx = eased(u - i), fy = eased(v - j);
-    const near = knots[j]!, far = knots[j + 1]!;
-    return (near[i]! * (1 - fx) + near[i + 1]! * fx) * (1 - fy) + (far[i]! * (1 - fx) + far[i + 1]! * fx) * fy;
-  };
-}
+export const mapNoise = (site: TileSite, size: number, salt: number, stretch = 1): CellField =>
+  (x, y) => smoothNoise((site.col * N + x) / stretch, site.row * N + y, size, salt);
 
 /** A slow curve along a row or a column, in [0, 1), the same for every tile it crosses. */
-export function wander(along: number, size: number, salt: number): number {
-  const i = Math.floor(along / size), e = eased(along / size - i);
-  return hash01(latticeSeed(i, salt), 9) * (1 - e) + hash01(latticeSeed(i + 1, salt), 9) * e;
-}
+export const wander = (along: number, size: number, salt: number): number => smoothNoise(along, salt * size, size, 9);
 
 /** The tones of bare ground: the body, a stain either way, and an old rut with its lit lower lip. */
 export interface GroundTones {
@@ -159,17 +136,12 @@ export function scatterMarks(grid: PixelGrid, site: TileSite, salt: number, perT
 // Rock: rampart or rubble
 // ---------------------------------------------------------------------------
 
-/** Rock, or beyond the map, where the rim wall goes on. */
-const isMass = (t: TileId | undefined): boolean => t === undefined || t === TILE.ROCK;
-
 /**
  * Whether the rock on this tile is part of a rampart. The generator builds
  * walls two tiles thick, or one thick along the edge of the map, and scatters
  * loose rock one tile at a time: rock that fills any 2x2 block is a rampart.
  */
-export function isRampart(at: TileAt): boolean {
-  return [-1, 1].some((dr) => [-1, 1].some((dc) => isMass(at(dr, 0)) && isMass(at(0, dc)) && isMass(at(dr, dc))));
-}
+export const isRampart = inThickWall;
 
 /**
  * Which piece of gear stands on a rampart tile, or null for most of them. The
@@ -192,9 +164,9 @@ export interface RampartSides {
 /** Which sides of a rampart tile are open. Loose rubble against a wall leaves that side open. */
 export function rampartSides(at: TileAt): RampartSides {
   const goesOn = (dr: number, dc: number): boolean => {
-    if (!isMass(at(dr, dc))) return false;
+    if (!isWall(at(dr, dc))) return false;
     const flanks: readonly (readonly [number, number])[] = dr === 0 ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]];
-    return flanks.some(([r, c]) => isMass(at(r, c)) && isMass(at(dr + r, dc + c)));
+    return flanks.some(([r, c]) => isWall(at(r, c)) && isWall(at(dr + r, dc + c)));
   };
   return { top: !goesOn(-1, 0), right: !goesOn(0, 1), bottom: !goesOn(1, 0), left: !goesOn(0, -1) };
 }
@@ -251,18 +223,6 @@ export function sketch(rows: readonly string[], ink: Readonly<Record<string, str
     if (c) setPixel(g, x, y, c);
   }));
   return g;
-}
-
-/** Keeps each drawing a builder makes, by its number, so a map repaint builds every variant once. */
-export function memoArt(build: (variant: number) => PixelGrid): (variant: number) => PixelGrid {
-  const made = new Map<number, PixelGrid>();
-  return (variant) => {
-    const known = made.get(variant);
-    if (known) return known;
-    const art = build(variant);
-    made.set(variant, art);
-    return art;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -339,13 +299,6 @@ export function towerLook(site: TileSite, looks: number): number {
 export function stampQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId, shadow: string): void {
   const i = QUARTERS.indexOf(quarterOf(at, kind));
   stamp(grid, whole, i % 2 === 1 ? -N : 0, i > 1 ? -N : 0, shadow);
-}
-
-/** A rect filled in one tone with its top row lit and its bottom row in shade: one dressed block or board. */
-export function block(grid: PixelGrid, x: number, y: number, w: number, h: number, body: string, lit: string, shade: string): void {
-  pixelRect(grid, x, y, w, h, body);
-  pixelRect(grid, x, y, w, 1, lit);
-  pixelRect(grid, x, y + h - 1, w, 1, shade);
 }
 
 // ---------------------------------------------------------------------------

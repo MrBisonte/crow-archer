@@ -11,15 +11,15 @@
  */
 
 import { TILE } from '../sim/tilemap';
+import { memoBy } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  furrows, groundedArt, inReach, isRampart, mapNoise, memoArt, raggedPatch, rampartGear, rampartSides, readable, scatterMarks, SHADOW,
-  sketch, sootOver, stainedGround, stalks, stalksFront, stamp, stampQuarter, towerLook, wander, type CellField, type MarkPainter, 
-  type RampartSides,
+  furrows, groundedArt, inReach, isRampart, mapNoise, raggedPatch, rampartGear, rampartSides, scatterMarks, SHADOW, sketch, sootOver,
+  stainedGround, stalks, stalksFront, stamp, stampQuarter, towerLook, wander, type CellField, type MarkPainter, type RampartSides,
 } from './bastion-parts';
 import {
-  hash01, latticeSeed, line, paintPool, pick, TILE_GRID, trunk, type AnimatedPalette, type PoolTones, type TilePainters, 
-  type TileSite, type TileTheme, type Tones,
+  hash01, latticeSeed, line, paintPool, pick, TILE_GRID, trunk, type AnimatedPalette, type PoolTones, type TilePainter,
+  type TilePainters, type TileSite, type TileTheme, type Tones,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -61,7 +61,6 @@ const INK: Readonly<Record<string, string>> = {
 // Ground
 // ---------------------------------------------------------------------------
 
-type TileArt = (grid: PixelGrid, site: TileSite) => void;
 
 const isSnow = (t: number | undefined): boolean => t === TILE.MEADOW;
 const isRoad = (t: number | undefined): boolean => t === TILE.PATH;
@@ -91,7 +90,7 @@ const puddle: MarkPainter = (g, x, y, s) => {
 };
 
 /** Puddles where the mud lies low, over any tile border. */
-const puddles: TileArt = (grid, site) => scatterMarks(grid, site, 50, 0.2, puddle);
+const puddles: TilePainter = (grid, site) => scatterMarks(grid, site, 50, 0.2, puddle);
 
 /** How deep in old snow a cell is, its edge ragged; above 0.42 is inside. */
 const snowDepth = (site: TileSite): CellField => raggedPatch(site, isSnow, 55, 0.5);
@@ -115,7 +114,7 @@ function snow(grid: PixelGrid, site: TileSite): void {
 function snowMarks(grid: PixelGrid, site: TileSite): void {
   const depth = snowDepth(site), worn = wornThrough(site);
   scatterMarks(grid, site, 58, 3.2, (g, x, y, s) => {
-    if (!readable(x, y) || depth(x, y) < 0.56 || worn(x, y) > 0.68) return;
+    if (depth(x, y) < 0.56 || worn(x, y) > 0.68) return;
     const kind = pick(s, 1, 4);
     if (kind === 0) { pixelRect(g, x, y, 1, 2, SEDGE.back); setPixel(g, x + 1, y - 1, SEDGE.lit); }
     else if (kind === 1) pixelRect(g, x, y, 3, 1, SLUSH.lit);
@@ -409,7 +408,7 @@ const LIMBS: readonly (readonly [number, number, number, number])[] = [
 ];
 
 /** A great bare oak with snow along its limbs, two tiles a side. The generator places none. */
-const bigTree = memoArt(() => {
+const bigTree = memoBy(() => 'tree', () => {
   const g = makePixelGrid(N * 2, N * 2);
   pixelEllipse(g, 17, 28.5, 11, 2.8, SHADOW);
   for (const [x0, y0, x1, y1] of LIMBS) {
@@ -505,7 +504,7 @@ const GEAR_AT: readonly (readonly [number, number])[] = [[21, 14], [5, 13], [7, 
 const ROOF_HOLE = sketch(['..kk...', '.kckck.', 'kckkckk', 'kckkckk', '.kkckk.'], INK);
 
 /** One whole tower: shadow, foot, door, loft, roof, then what tells it from the next one. */
-export const TOWER = memoArt((look) => {
+export const TOWER = memoBy(String, (look: number) => {
   const g = makePixelGrid(N * 2, N * 2);
   pixelEllipse(g, 19, 28, 12, 3.4, SHADOW);
   stoneFoot(g);
@@ -537,7 +536,7 @@ const TILES: TilePainters = {
   },
   [TILE.TREE]: standing((grid, { seed }) => stamp(grid, COVER[pick(seed, 14, COVER.length)]!, 0, 0, MUD.shadow)),
   [TILE.HUT]: standing((grid, site) => stampQuarter(grid, TOWER(towerLook(site, TOWER_LOOKS)), site.at, TILE.HUT, MUD.shadow)),
-  [TILE.OAK]: standing((grid, site) => stampQuarter(grid, bigTree(0), site.at, TILE.OAK, MUD.shadow)),
+  [TILE.OAK]: standing((grid, site) => stampQuarter(grid, bigTree(), site.at, TILE.OAK, MUD.shadow)),
   [TILE.ASH]: ash,
   [TILE.SAPLING]: sapling,
   [TILE.WATER]: (grid, site) => paintPool(grid, site.seed, site.at, POOL, (g) => pixelRect(g, 0, 0, N, N, MUD.base)),
@@ -556,18 +555,3 @@ export const BASTION_THEME: TileTheme = {
   tops: { [TILE.TALL_GRASS]: (grid, { seed }) => stalksFront(grid, seed, SEDGE) },
   live: LIVE,
 };
-
-/** Art pixels per tile side. */
-export const BASTION_TILE_GRID = TILE_GRID;
-
-/** Columns the numbered tiles of `paintBastionGround` are laid out in. */
-const FIELD_COLS = 40;
-
-/**
- * Open ground number `n` of a field with nothing else on it. The guards are
- * drawn to stand clear of this floor, and guard-grids.test.ts measures it here.
- */
-export function paintBastionGround(grid: PixelGrid, n: number): void {
-  const row = Math.floor(n / FIELD_COLS), col = n % FIELD_COLS;
-  BASTION_THEME.tiles[TILE.EMPTY]?.(grid, { seed: n, row, col, at: () => TILE.EMPTY });
-}

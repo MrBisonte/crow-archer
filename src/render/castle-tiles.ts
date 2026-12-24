@@ -10,13 +10,14 @@
 
 import { TILE, type TileId } from '../sim/tilemap';
 import {
-  CAP_ROWS, coursesOf, cellHash, depthInside, dimmed, driftAt, flagAt, N, onTopRim, paintPlane, rockRole, runnerMember, stamp, wallShadow,
-  wallView, type Flag, type Inks, type Laying,
+  coursesOf, cellHash, depthInside, dimmed, driftAt, flagAt, N, onTopRim, paintPlane, runnerMember, wallShadow, type Flag, type Laying,
 } from './castle-parts';
+import { stamp, type Palette } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  blockSeed, breakBorder, FRONT_ROWS, hash01, openSides, paintBigQuarter, pick, roundBanks, sideRect, SIDES, wholeBig, 
-  type AnimatedPalette, type Border, type Side, type TilePainter, type TilePainters, type TileSite, type TileTheme,
+  blockSeed, breakBorder, CAP_ROWS, FRONT_ROWS, hash01, openSides, paintBigQuarter, pick, roundBanks, showsFront, sideRect, SIDES,
+  standsAlone, wholeBig, type AnimatedPalette, type Border, type Side, type TilePainter, type TilePainters, type TileSite,
+  type TileTheme,
 } from './tile-kit';
 
 // ---------------------------------------------------------------------------
@@ -42,7 +43,7 @@ const BLADE = { back: '#262d1f', body: '#434a2d', lit: '#5f6438', tip: '#838048'
 const CHAR = { base: '#1b191a', deep: '#121112', ash: '#2d2a2a', pale: '#3d3a39', ember: '#6b2d14' } as const;
 
 /** The letters every sprite of the castle is drawn with. */
-const INKS: Inks = {
+const INKS: Palette = {
   s: '#1b1c21',
   1: '#15171b', 2: '#2a2d34', 3: '#434851', 4: '#5e646f', 5: '#7e8591', 6: '#a4aab4',
   g: MOSS.body, G: MOSS.tip,
@@ -210,7 +211,7 @@ const paintScatter: TilePainter = (grid, site) => {
   quietGround(grid, site);
   const { seed } = site;
   const art = LITTER[litterOf(seed)]!;
-  stamp(grid, art, LITTER_INKS, 1 + pick(seed, 961, 7), 1 + pick(seed, 962, 7));
+  stamp(grid, art, 1 + pick(seed, 961, 7), 1 + pick(seed, 962, 7), LITTER_INKS);
   for (let i = 0; i < 3; i++) {
     const x = pick(seed, 963 + i, 14), y = pick(seed, 966 + i, 14);
     if (FIND_COLOURS.has(grid[y]![x]!)) continue;
@@ -277,7 +278,7 @@ function carpetCell(depth: number, wx: number, wy: number): string | null {
 /** A threadbare red runner over the flags: gold rubbed off, holes where the floor shows. */
 const paintRunner: TilePainter = (grid, site) => {
   bareFloor(grid, site);
-  const depth = depthInside(runnerMember(site.at), 6, 0);
+  const depth = depthInside(runnerMember(site.at), 6);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const c = carpetCell(depth[y]![x]!, site.col * N + x, site.row * N + y);
@@ -391,10 +392,10 @@ function paintWall(grid: PixelGrid, site: TileSite): void {
   const { at, seed } = site;
   const sides = openSides(at, TILE.ROCK);
   paintPlane(grid, site, capCell);
-  const view = wallView(at);
+  const front = showsFront(at);
   if (pick(seed, 1021, 3) === 0)
-    stamp(grid, BITES[pick(seed, 1022, BITES.length)]!, INKS, 1 + pick(seed, 1023, 5), view === 'top' ? 2 + pick(seed, 1024, 8) : 0);
-  if (view === 'top') { capEdges(grid, sides, N, seed); wornCorners(grid, site, sides); return; }
+    stamp(grid, BITES[pick(seed, 1022, BITES.length)]!, 1 + pick(seed, 1023, 5), front ? 0 : 2 + pick(seed, 1024, 8), INKS);
+  if (!front) { capEdges(grid, sides, N, seed); wornCorners(grid, site, sides); return; }
   for (let y = CAP_ROWS; y < N; y++)
     for (let x = 0; x < N; x++) {
       const wx = site.col * N + x, wy = site.row * N + y;
@@ -407,7 +408,7 @@ function paintWall(grid: PixelGrid, site: TileSite): void {
   if (sides.has('right')) pixelRect(grid, N - 1, CAP_ROWS + 1, 1, 9, WALL.foot);
   pixelRect(grid, 0, N - 1, N, 1, WALL.foot);
   const art = HANGINGS[hangingOf(seed)];
-  if (art) stamp(grid, art, INKS, 3, CAP_ROWS + 1);
+  if (art) stamp(grid, art, 3, CAP_ROWS + 1, INKS);
 }
 
 // ---------------------------------------------------------------------------
@@ -518,9 +519,9 @@ const RUIN_ART: Record<Ruin, readonly string[]> = {
 
 /** A rock: wall where it joins others or the rim, a ruin of something where it stands alone. */
 const paintRock: TilePainter = (grid, site) => {
-  if (rockRole(site.at) === 'wall') { paintWall(grid, site); return; }
+  if (!standsAlone(site.at)) { paintWall(grid, site); return; }
   quietGround(grid, site);
-  stamp(grid, RUIN_ART[ruinOf(site.seed)], INKS);
+  stamp(grid, RUIN_ART[ruinOf(site.seed)], 0, 0, INKS);
 };
 
 // ---------------------------------------------------------------------------
@@ -709,7 +710,7 @@ const BARRICADES: readonly (readonly string[])[] = [
 const paintCover: TilePainter = (grid, site) => {
   quietGround(grid, site);
   const art = onTopRim(site.at) ? BARRICADES[pick(site.seed, 1041, BARRICADES.length)]! : PILE_ART[pileOf(site.seed)];
-  stamp(grid, art, INKS);
+  stamp(grid, art, 0, 0, INKS);
 };
 
 // ---------------------------------------------------------------------------
@@ -906,12 +907,12 @@ const CINDERS: readonly (readonly string[])[] = [
   ['z.z..z..', 'x.x..x..', 'x.xzzx..', '..e.....'],
 ];
 
-const CINDER_INKS: Inks = { z: '#3a302b', x: '#0c0b0b', e: CHAR.ember, a: CHAR.ash, A: CHAR.pale };
+const CINDER_INKS: Palette = { z: '#3a302b', x: '#0c0b0b', e: CHAR.ember, a: CHAR.ash, A: CHAR.pale };
 
 const paintAsh: TilePainter = (grid, site) => {
   scorch(grid, site);
   const { seed } = site;
-  stamp(grid, CINDERS[pick(seed, 1072, CINDERS.length)]!, CINDER_INKS, 2 + pick(seed, 1073, 6), 3 + pick(seed, 1074, 8));
+  stamp(grid, CINDERS[pick(seed, 1072, CINDERS.length)]!, 2 + pick(seed, 1073, 6), 3 + pick(seed, 1074, 8), CINDER_INKS);
 };
 
 /** Cover coming back: a few fresh boards and the low start of a crate. Knee high, so it reads as walked over. */
@@ -927,7 +928,7 @@ const NEW_BOARDS: readonly string[] = [
 
 const paintRebuilt: TilePainter = (grid, site) => {
   scorch(grid, site);
-  stamp(grid, NEW_BOARDS, INKS, 2 + pick(site.seed, 1075, 3), 7);
+  stamp(grid, NEW_BOARDS, 2 + pick(site.seed, 1075, 3), 7, INKS);
 };
 
 // ---------------------------------------------------------------------------

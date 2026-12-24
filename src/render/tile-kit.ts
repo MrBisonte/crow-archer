@@ -178,6 +178,22 @@ export function smoothNoise(x: number, y: number, cell: number, salt: number): n
   return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
 }
 
+/** What a cell holds, asked by column and row. */
+export type Field<T> = (x: number, y: number) => T;
+
+/** Cells of margin a remembered field keeps around its tile, for painters that compare a cell with the ones near it. */
+const MARGIN = 3;
+
+/**
+ * A field worked out once per cell of a tile and a margin around it, with the
+ * tile's first cell at (x0, y0). An edge test asks for a cell and its four
+ * neighbours, so without this the same noise is sampled five times over.
+ */
+export function remembered<T>(of: Field<T>, x0 = 0, y0 = 0): Field<T> {
+  const w = N + MARGIN * 2, known = new Array<T | undefined>(w * w);
+  return (x, y) => (known[(y - y0 + MARGIN) * w + x - x0 + MARGIN] ??= of(x, y));
+}
+
 const _shades = new Map<number, Map<string, string>>();
 
 /** A colour scaled toward black, kept: a repaint asks for the same few thousands of times. */
@@ -354,6 +370,37 @@ export function breakBorder(grid: PixelGrid, seed: number, at: TileAt, b: Border
 // ---------------------------------------------------------------------------
 // Neighbours: walls and pools
 // ---------------------------------------------------------------------------
+
+/** Whether a neighbour is wall. Off the grid counts as wall, so the map's rim draws no edge. */
+export const isWall = (t: TileId | undefined): boolean => t === undefined || t === TILE.ROCK;
+
+/** Whether a wall tile shows its front: only where floor lies below it. */
+export const showsFront = (at: TileAt): boolean => !isWall(at(1, 0));
+
+/** Rows of a wall tile its top takes when the front shows. The other ten are the front. */
+export const CAP_ROWS = 6;
+
+/** Whether a rock tile stands alone: no wall on any of its four sides. */
+export const standsAlone = (at: TileAt): boolean => SIDES.every((s) => !isWall(at(...STEP[s])));
+
+/** Whether a wall tile is part of a 2x2 block of wall. */
+export const inThickWall = (at: TileAt): boolean =>
+  [-1, 1].some((dr) => [-1, 1].some((dc) => isWall(at(dr, 0)) && isWall(at(0, dc)) && isWall(at(dr, dc))));
+
+/**
+ * Distance in pixels from a cell to the nearest of the eight neighbours that
+ * `is` accepts by its offset; Infinity with none. The distance is taken to
+ * whole tiles and not cell by cell: a map is painted in the frame a match starts.
+ */
+export function distanceTo(is: (dr: number, dc: number) => boolean): Field<number> {
+  const boxes: (readonly [number, number])[] = [];
+  for (let dr = -1; dr <= 1; dr++)
+    for (let dc = -1; dc <= 1; dc++) if ((dr !== 0 || dc !== 0) && is(dr, dc)) boxes.push([dr * N, dc * N]);
+  return (x, y) => boxes.reduce((best, [by, bx]) => {
+    const dx = Math.max(bx - x, x - (bx + N - 1), 0), dy = Math.max(by - y, y - (by + N - 1), 0);
+    return Math.min(best, Math.hypot(dx, dy));
+  }, Infinity);
+}
 
 /**
  * The sides of a tile that meet something other than its own kind. Off the grid

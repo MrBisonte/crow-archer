@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { towerSites } from '../sim/bastion-terrain';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
 import { castWallShadow, isRampart, mapNoise, patchField, rampartSides, SHADOW, towerLook } from './bastion-parts';
-import { BASTION_THEME, COVER, LITTER, paintBastionGround, RUBBLE, TOWER, TOWER_LOOKS } from './bastion-tiles';
+import { BASTION_THEME, COVER, LITTER, RUBBLE, TOWER, TOWER_LOOKS } from './bastion-tiles';
 import { gridColours, invalidColours } from './grid-testkit';
 import { luma, makePixelGrid, pixelRect, type PixelGrid } from './pixel-grid';
 import { fillsOf, FRONT_ROWS, paintTile, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
@@ -280,14 +280,6 @@ describe('the shadow of a wall', () => {
 
   it('is not thrown by one loose rock', () => {
     expect(new Set(shaded([[G, R, G], [G, G, G], [G, G, G]]).flat())).toEqual(new Set(['#808080']));
-  });
-});
-
-describe('the floor the guards stand on', () => {
-  it('is the one the game draws', () => {
-    const grid = makePixelGrid(N, N);
-    paintBastionGround(grid, 87);
-    expect(grid).toEqual(paint(G, { seed: 87, row: 2, col: 7, at: everywhere(G) }));
   });
 });
 

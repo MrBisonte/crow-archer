@@ -9,12 +9,12 @@
 import { isGrass, TILE } from '../sim/tilemap';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  blockSeed, hash01, pick, roundBanks, smoothNoise, wholeBig, type TilePainter, type TilePainters, type TileSite, type TileTheme,
+  blockSeed, distanceTo, hash01, pick, remembered, roundBanks, smoothNoise, standsAlone, wholeBig, type TilePainter, type TilePainters,
+  type TileSite, type TileTheme,
 } from './tile-kit';
 import {
-  CAST_SHADE, CLUMP_LAYOUTS, curve, distanceTo, eachCell, groundTones, keptPerTile, layMass, layQuarter, layRockShadow, massOf, N,
-  openingsOf, originOf, outlineOf, pathExits, plateAt, remembered, stamp, standsAlone, thrifty, type Inks, type MassPaint, type Outline,
-  type Sprite,
+  CAST_SHADE, CLUMP_LAYOUTS, curve, eachCell, groundTones, keptPerTile, layMass, layQuarter, layRockShadow, massOf, N, openingsOf,
+  originOf, outlineOf, pathExits, plateAt, stamp, thrifty, type Inks, type MassPaint, type Outline, type Sprite,
 } from './cavern-parts';
 
 // ---------------------------------------------------------------------------
@@ -82,7 +82,7 @@ function layFloor(grid: PixelGrid, site: TileSite): void {
  * purpose: it follows the square of the tile, and the pool's corners are round.
  */
 function shoreline(grid: PixelGrid, site: TileSite): void {
-  const far = distanceTo(site.at, (t) => t === TILE.WATER);
+  const far = distanceTo((dr, dc) => site.at(dr, dc) === TILE.WATER);
   if (far(8, 8) === Infinity) return;
   eachCell(site, (x, y, mx, my) => {
     if (far(x, y) <= smoothNoise(mx, my, 6, 21) * 6 + 1.1) setPixel(grid, x, y, FLOOR.damp);
@@ -182,7 +182,7 @@ const MASS: MassPaint = {
   rim: TOP[5],
   lee: TOP[0],
   top: keptPerTile((site) => {
-    const ledge = remembered(site, ledgeAt);
+    const ledge = remembered(ledgeAt, ...originOf(site));
     return (mx, my) => (mossOnTop(mx, my) ? MOSSED : TOP)[topTone(mx, my, ledge)]!;
   }),
   front: (mx, _my, down, up) => FRONT[frontTone(mx, down, up)]!,
@@ -373,27 +373,24 @@ const paintMoss: TilePainter = (grid, site) => {
   }
 };
 
-/** One small thing on the floor. */
-type Bit = Sprite;
-
-const SHROOM_TALL: Bit = ['.kkk..', 'khllk.', 'hwlmdk', 'kmmmdk', '.kgtk.', '..ts..', '.,,s,.'];
-const SHROOM_MID: Bit = ['.hl.', 'hlmk', 'kmdk', '.ts.', '.,,.'];
-const SHROOM_BUD: Bit = ['hl', 'mk', 's,'];
-const SHARD_BIG: Bit = ['...w..', '..hlk.', 'h.hlk.', 'lkhlkh', 'lkhmkl', 'kmkmkm', '.,,,,.'];
-const SHARD_SMALL: Bit = ['.h..', '.lkh', 'hlkl', 'kmkm', ',,,.'];
-const CHIP: Bit = ['hl', ',,'];
-const SKULL: Bit = ['.tts.', 'tttss', 'tktks', '.tss,', ',,,,.'];
-const BONE: Bit = ['tt....', 'tst...', ',,st..', '..,st.', '...,tt', '....t.'];
-const RIB: Bit = ['.tt.', 't..s', 's,,.'];
-const PICK: Bit = ['.hllk..', 'k...lk.', '....clk', '...c.k.', '..c,...', '.c,....', 'c,.....'];
-const STONE: Bit = ['.hh.', 'hlmk', 'kmdk', ',,,.'];
+const SHROOM_TALL: Sprite = ['.kkk..', 'khllk.', 'hwlmdk', 'kmmmdk', '.kgtk.', '..ts..', '.,,s,.'];
+const SHROOM_MID: Sprite = ['.hl.', 'hlmk', 'kmdk', '.ts.', '.,,.'];
+const SHROOM_BUD: Sprite = ['hl', 'mk', 's,'];
+const SHARD_BIG: Sprite = ['...w..', '..hlk.', 'h.hlk.', 'lkhlkh', 'lkhmkl', 'kmkmkm', '.,,,,.'];
+const SHARD_SMALL: Sprite = ['.h..', '.lkh', 'hlkl', 'kmkm', ',,,.'];
+const CHIP: Sprite = ['hl', ',,'];
+const SKULL: Sprite = ['.tts.', 'tttss', 'tktks', '.tss,', ',,,,.'];
+const BONE: Sprite = ['tt....', 'tst...', ',,st..', '..,st.', '...,tt', '....t.'];
+const RIB: Sprite = ['.tt.', 't..s', 's,,.'];
+const PICK: Sprite = ['.hllk..', 'k...lk.', '....clk', '...c.k.', '..c,...', '.c,....', 'c,.....'];
+const STONE: Sprite = ['.hh.', 'hlmk', 'kmdk', ',,,.'];
 
 const CRYSTAL: Inks = { w: '#d8fbf6', h: '#9adfe0', l: '#58a9b4', m: '#35707f', k: '#1b414c' };
 const BONES: Inks = { t: '#8d998e', s: '#5f6d68', k: '#18242b' };
 const TOOL: Inks = { h: '#8a9eaa', l: '#5f7582', k: '#33454f', c: '#5e4a38', m: '#3f5363', d: '#2a3a47' };
 
 /** What a tile of scatter holds: one story per tile, each thing with its corner. */
-const SCATTER: readonly { readonly inks: Inks; readonly bits: readonly (readonly [Bit, number, number])[] }[] = [
+const SCATTER: readonly { readonly inks: Inks; readonly bits: readonly (readonly [Sprite, number, number])[] }[] = [
   { inks: TEAL, bits: [[SHROOM_TALL, 2, 1], [SHROOM_MID, 9, 5], [SHROOM_BUD, 6, 11]] },
   { inks: TEAL, bits: [[SHROOM_MID, 5, 2], [SHROOM_MID, 2, 8], [SHROOM_TALL, 8, 7]] },
   { inks: BLUE, bits: [[SHROOM_TALL, 7, 4], [SHROOM_MID, 3, 8], [SHROOM_BUD, 5, 3]] },

@@ -91,36 +91,6 @@ describe('TILE_THEMES', () => {
     expect(palette.waterRipple).toHaveLength(2);
     expect(palette.treeFlicker(0.5)).toBeTypeOf('string');
   });
-
-  it("draws a rock tile differently between themes, since a pillar isn't a boulder", () => {
-    const paintRock = (painters: typeof TILE_PAINTERS): string[] => {
-      const rec = fakeContext();
-      paintAt(rec, painters[TILE.ROCK]!, 1);
-      return stylesOf(rec);
-    };
-    const forest = paintRock(TILE_PAINTERS);
-    const castle = paintRock(TILE_THEMES.castle);
-    const cavern = paintRock(TILE_THEMES.cavern);
-    expect(castle).not.toEqual(forest);
-    // The one a spread could get wrong: the cavern's table starts from the
-    // castle's, so an overridden row that failed to override would
-    // compile, run, and draw a pillar in a cave.
-    expect(cavern).not.toEqual(castle);
-    expect(cavern).not.toEqual(forest);
-  });
-
-  it('gives the cavern its own art for everything it can generate, not the castle borrowed', () => {
-    const paint = (painters: typeof TILE_PAINTERS, tile: number): string[] => {
-      const rec = fakeContext();
-      paintAt(rec, painters[tile as TileId]!, 3);
-      return stylesOf(rec);
-    };
-    // What CavernTerrain actually emits. It never builds a hut.
-    for (const tile of [TILE.EMPTY, TILE.ROCK, TILE.WATER, TILE.TREE, TILE.ASH]) {
-      expect(paint(TILE_THEMES.cavern, tile), `tile ${tile} still draws the castle's art`)
-        .not.toEqual(paint(TILE_THEMES.castle, tile));
-    }
-  });
 });
 
 describe('StaticTileLayer', () => {

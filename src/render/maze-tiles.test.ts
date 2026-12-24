@@ -9,10 +9,12 @@ import { describe, expect, it } from 'vitest';
 import { Terrain } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { TILE, tilePassable, type TileId, type TileMap } from '../sim/tilemap';
-import { CAP_ROWS, capField, flagstones, FRONT_TOP, lineReach, showsFront, thrifty } from './maze-parts';
+import { capField, flagstones, lineReach, thrifty } from './maze-parts';
 import { BRICK_FRONTS, brickFront, MAZE_THEME } from './maze-tiles';
 import { luma, makePixelGrid, setPixel, type PixelGrid } from './pixel-grid';
-import { FRONT_ROWS, hash01, MOST_FILLS, paintTile, TILE_GRID as N, type TileAt, type TilePainter, type TileSite } from './tile-kit';
+import {
+  CAP_ROWS, FRONT_ROWS, hash01, MOST_FILLS, paintTile, showsFront, TILE_GRID as N, type TileAt, type TilePainter, type TileSite,
+} from './tile-kit';
 
 const EVERY_TILE = Object.values(TILE) as TileId[];
 
@@ -103,10 +105,10 @@ describe('the maze theme', () => {
       const front = painted(wall, { seed: col * 31, row: 6, col, at: at(TILE.EMPTY) });
       const top = painted(wall, { seed: col * 31, row: 6, col, at: at(TILE.ROCK) });
       // The row under the lip lies in its shadow, but for the roots and moss that hang through it.
-      const inShadow = (grid: PixelGrid): number => grid[FRONT_TOP]!.filter((c) => luma(c!) < 30).length;
+      const inShadow = (grid: PixelGrid): number => grid[CAP_ROWS]!.filter((c) => luma(c!) < 30).length;
       expect(inShadow(front), `col ${col}`).toBeGreaterThanOrEqual(N / 4);
       expect(inShadow(top), `col ${col}`).toBe(0);
-      expect(rowLuma(front, CAP_ROWS - 1), `col ${col}`).toBeGreaterThan(rowLuma(front, FRONT_TOP + 1));
+      expect(rowLuma(front, CAP_ROWS - 1), `col ${col}`).toBeGreaterThan(rowLuma(front, CAP_ROWS + 1));
     }
   });
 
