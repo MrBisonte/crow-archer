@@ -1,19 +1,15 @@
 /**
  * The dark knight, the castle's second boss, in profile facing +x, in every
- * pose and in two looks.
+ * pose.
  *
  * A figure 1.3x as tall as the 40x70 frame he shipped at, three tiles of
  * armour, in a 92x102 box: wide so a two-handed blade has room to swing. His
  * feet stand 24 rows below the origin, as they did: the sole is row 100 and
  * the origin row 76. The hitbox is unchanged; the sprite towers over it.
  *
- * - **A, the black knight.** The hero knight in black iron: full plate with a
- *   violet sheen, a great helm whose visor slit burns purple, a torn purple
- *   plume lying along the helm, a purple tabard and cape, and a greatsword
- *   with a rune burning down its fuller.
- * - **B, the bone warlord.** Rust-red iron and bone: a ram's skull for a helm
- *   with horns curled back, a bear pelt heaped over the shoulders, a blood-red
- *   loincloth, and a notched iron cleaver on a bone hilt. Ember eyes.
+ * The bone warlord: rust-red iron and bone, a ram's skull for a helm with
+ * horns curled back, a bear pelt heaped over the shoulders, a blood-red
+ * loincloth, and a notched iron cleaver on a bone hilt. Ember eyes.
  *
  * The weapon is baked: it is held two-handed and swung with the whole body,
  * so its every position is a pose. It rests on his shoulder as he walks,
@@ -22,7 +18,6 @@
 
 import type { PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import type { Look } from '../heroes/looks';
 import {
   partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts, joint,
   type Axis, type BossArt, type Cell, type Drawn, type Tone4,
@@ -42,44 +37,30 @@ const GROUND = 96 + MARGIN.y;
 /** The ground in the figure tables, which are written without the margin. */
 const FIG_GROUND = 96;
 
-// ── Palettes ────────────────────────────────────────────────────────────────
+// ── The palette ─────────────────────────────────────────────────────────────
 
 interface Palette {
   readonly plate: Tone4; readonly plateDeep: string;
   readonly helm: Tone4;
   readonly trim: Tone4;
-  readonly cloth: Tone4; readonly clothDeep: string;
+  readonly cloth: Tone4;
   readonly cape: Tone4; readonly capeDeep: string;
   readonly blade: Tone4;
   readonly hilt: Tone4;
   readonly glow: string; readonly glowHot: string; readonly glowCore: string;
   readonly slit: string;
-  readonly kind: 'iron' | 'bone';
 }
 
-const PALETTES: Record<Look, Palette> = {
-  a: {
-    plate: ['#807A9C', '#4E4966', '#34304A', '#211D32'], plateDeep: '#141119',
-    helm: ['#9A94B6', '#625C7E', '#423D5A', '#2A2640'],
-    trim: ['#B49AD0', '#7A60A0', '#523C74', '#34244E'],
-    cloth: ['#7A3A8E', '#5A2870', '#401A52', '#280E36'], clothDeep: '#180822',
-    cape: ['#4A2A62', '#341C4A', '#241236', '#160A22'], capeDeep: '#0C0614',
-    blade: ['#B0AAC8', '#6E6888', '#4A4462', '#2C283E'],
-    hilt: ['#6A4C5C', '#4A3240', '#34222E', '#22141E'],
-    glow: '#B040E0', glowHot: '#E890FF', glowCore: '#FFE8FF',
-    slit: '#0A0610', kind: 'iron',
-  },
-  b: {
-    plate: ['#A87A5C', '#7C5440', '#5A3A2C', '#3C241A'], plateDeep: '#24150E',
-    helm: ['#F4EAD2', '#D8CAA6', '#B09E7A', '#7C6C50'],
-    trim: ['#E8DCC0', '#C4B48E', '#9C8A66', '#6A5A40'],
-    cloth: ['#B23A2A', '#8A2418', '#661810', '#440E08'], clothDeep: '#2C0804',
-    cape: ['#8A7458', '#66543E', '#4A3C2C', '#30261C'], capeDeep: '#1E1810',
-    blade: ['#B49C8A', '#7E6858', '#5A4638', '#3A2A20'],
-    hilt: ['#E8DCC0', '#C4B48E', '#9C8A66', '#6A5A40'],
-    glow: '#FF6A1E', glowHot: '#FFA040', glowCore: '#FFE8A0',
-    slit: '#1A120A', kind: 'bone',
-  },
+const PALETTE: Palette = {
+  plate: ['#A87A5C', '#7C5440', '#5A3A2C', '#3C241A'], plateDeep: '#24150E',
+  helm: ['#F4EAD2', '#D8CAA6', '#B09E7A', '#7C6C50'],
+  trim: ['#E8DCC0', '#C4B48E', '#9C8A66', '#6A5A40'],
+  cloth: ['#B23A2A', '#8A2418', '#661810', '#440E08'],
+  cape: ['#8A7458', '#66543E', '#4A3C2C', '#30261C'], capeDeep: '#1E1810',
+  blade: ['#B49C8A', '#7E6858', '#5A4638', '#3A2A20'],
+  hilt: ['#E8DCC0', '#C4B48E', '#9C8A66', '#6A5A40'],
+  glow: '#FF6A1E', glowHot: '#FFA040', glowCore: '#FFE8A0',
+  slit: '#1A120A',
 };
 
 // ── The figure ──────────────────────────────────────────────────────────────
@@ -249,8 +230,8 @@ const mask = (): Mask => partMask(DARK_KNIGHT_SPRITE);
 const torsoOf = (f: Figure): Axis => ({ o: f.hip, ang: f.lean });
 const headOf = (f: Figure): Axis => ({ o: on(torsoOf(f), 0.5, TORSO_LEN), ang: f.lean + f.nod });
 
-function paint(f: Figure, look: Look): Drawn {
-  const pal = PALETTES[look];
+function paint(f: Figure): Drawn {
+  const pal = PALETTE;
   const g = blank(DARK_KNIGHT_SPRITE);
   const t = torsoOf(f);
   const backShoulder = on(t, -3, 23), frontShoulder = on(t, 1, 23);
@@ -267,9 +248,9 @@ function paint(f: Figure, look: Look): Drawn {
 
   // ---- body --------------------------------------------------------------
   paintTorso(g, t, pal);
-  if (pal.kind === 'bone') paintPelt(g, t, pal);
+  paintPelt(g, t, pal);
   paintLeg(g, on(t, 2, 1), f.front, pal.plate, pal);
-  paintTabard(g, f, pal);
+  paintLoincloth(g, f, pal);
   const eyes = paintHead(g, headOf(f), f.eyes, pal);
 
   // ---- the weapon arm, in front ------------------------------------------
@@ -308,8 +289,8 @@ function paintLeg(g: PixelGrid, hip: Cell, leg: Leg, tone: Tone4, pal: Palette):
   shade(g, mask().taper(hip, knee, 10, 8), tone);
   shade(g, mask().taper(knee, leg.ankle, 8, 6), tone);
   shade(g, mask().ellipse(knee.x + 1, knee.y, 5, 4.5), tone);
-  if (pal.kind === 'iron') fill(g, mask().rect(Math.round(knee.x), Math.round(knee.y) - 1, 2, 2), pal.glow);
-  else shade(g, mask().poly([add(knee, 2, -3), add(knee, 7, -1), add(knee, 2, 2)]), pal.trim);
+  // A bone spike off the knee cop.
+  shade(g, mask().poly([add(knee, 2, -3), add(knee, 7, -1), add(knee, 2, 2)]), pal.trim);
   const a = leg.ankle;
   shade(g, mask().poly([
     add(a, -3.5, -2), add(a, 3, -2), add(a, 7.5, 2.5), add(a, 7.5, 4), add(a, -3.5, 4),
@@ -329,77 +310,52 @@ function paintTorso(g: PixelGrid, t: Axis, pal: Palette): void {
   fill(g, mask().line(on(t, 7, 5), on(t, 10, 17), 2), pal.plate[0]);
   // The belt.
   shade(g, mask().poly(polyOn(t, [[-9.5, 0], [8, 0], [8.5, 3.5], [-10, 3.5]])), pal.trim);
-  if (pal.kind === 'iron') {
-    // A rune worked into the breastplate, burning.
-    fill(g, mask().line(on(t, 3, 21), on(t, 6, 16), 2).line(on(t, 6, 16), on(t, 3, 11), 2).line(on(t, 3, 16), on(t, 6, 16), 2), pal.glow);
-  } else {
-    // A rib cage of bone lashed over the rusted plate.
-    for (const u of [12, 15.5, 19]) shade(g, mask().line(on(t, -6, u + 1), on(t, 8, u - 1), 2), pal.trim);
-    shade(g, mask().line(on(t, 7, 10), on(t, 7, 22), 3), pal.trim);
-  }
+  // A rib cage of bone lashed over the rusted plate.
+  for (const u of [12, 15.5, 19]) shade(g, mask().line(on(t, -6, u + 1), on(t, 8, u - 1), 2), pal.trim);
+  shade(g, mask().line(on(t, 7, 10), on(t, 7, 22), 3), pal.trim);
 }
 
 function paintPauldron(g: PixelGrid, t: Axis, pal: Palette): void {
   const p = mask().poly(polyOn(t, ovalPts(-0.5, 24, 9.5, 6.5)));
   // Two lames stepping down the arm.
   p.poly(polyOn(t, [[-8, 21], [7, 21], [6, 15], [-7, 15]]));
-  if (pal.kind === 'bone') {
-    // Rusted iron, three horns lashed to the top.
-    shade(g, p, pal.plate, 0.45);
-    fill(g, mask().line(on(t, -7, 19.5), on(t, 6, 19.5), 2), pal.plate[3]);
-    const horns = mask();
-    for (const fwd of [-6, -1.5, 3]) horns.poly(polyOn(t, [[fwd - 2, 28], [fwd - 1, 36], [fwd + 2, 28]]));
-    shade(g, horns, pal.trim, 0.5);
-    return;
-  }
+  // Rusted iron, three horns lashed to the top.
   shade(g, p, pal.plate, 0.45);
-  fill(g, mask().line(on(t, -6, 19.5), on(t, 5, 19.5), 2), pal.plate[3]);
-  shade(g, mask().line(on(t, -7, 26), on(t, 5, 27.5), 2), pal.trim);
+  fill(g, mask().line(on(t, -7, 19.5), on(t, 6, 19.5), 2), pal.plate[3]);
+  const horns = mask();
+  for (const fwd of [-6, -1.5, 3]) horns.poly(polyOn(t, [[fwd - 2, 28], [fwd - 1, 36], [fwd + 2, 28]]));
+  shade(g, horns, pal.trim, 0.5);
 }
 
 function paintHead(g: PixelGrid, h: Axis, eyes: Eyes, pal: Palette): Cell[] {
   const eye = [on(h, 6, 8), on(h, 7, 8)];
-  // A gorget under it, either way.
+  // A gorget under it.
   shade(g, mask().poly(polyOn(h, [[-6, -2], [6, -2], [6, 3], [-6, 3]])), pal.plate);
-  if (pal.kind === 'iron') {
-    // The plume first, lying back along the helm and torn at the end.
-    const plume = mask().poly(polyOn(h, [[2, 14], [-3, 16.5], [-12, 15], [-16, 10], [-13, 11], [-14, 6], [-9, 10], [-4, 11]]));
-    shade(g, plume, pal.cloth);
-    // A great helm, flat-faced, its crown domed.
-    const helm = mask().poly(polyOn(h, [[-6, 0], [7, 0], [8.5, 6], [8.5, 11], [6, 14], [-3, 15], [-7, 12], [-7.5, 4]]));
-    shade(g, helm, pal.helm, 0.45);
-    // The visor: an eye slit and breaths, and a nasal bar.
-    fill(g, mask().poly(polyOn(h, [[1, 7], [9, 7], [9, 9.2], [1, 9.2]])), pal.slit);
-    fill(g, mask().line(on(h, 3, 4), on(h, 8, 4), 2), pal.slit);
-    shade(g, mask().line(on(h, -5, 11.5), on(h, 6.5, 11.5), 2), pal.trim);
-  } else {
-    // A ram's skull: cranium, muzzle, and horns curled back round the ears.
-    const skull = mask().poly(polyOn(h, ovalPts(0.5, 8, 6.5, 6.5)))
-      .poly(polyOn(h, [[3, 11], [10.5, 8.5], [10.5, 3], [4, 1]]));
-    shade(g, skull, pal.helm, 0.45);
-    fill(g, mask().poly(polyOn(h, ovalPts(5.5, 7.8, 2.2, 1.8))), pal.slit);
-    for (const fwd of [6, 9]) fill(g, mask().line(on(h, fwd, 3.5), on(h, fwd, 1.5), 2), pal.helm[0]);
-    const horn = mask();
-    const curl: [number, number][] = [[0, 13], [-5, 17.5], [-11, 17], [-15, 12], [-13, 5], [-8, 3], [-5, 5.5], [-6, 8.5]];
-    for (let i = 0; i < curl.length - 1; i++) {
-      horn.taper(on(h, ...curl[i]!), on(h, ...curl[i + 1]!), 7 - i * 0.6, 7 - (i + 1) * 0.6);
-    }
-    shade(g, horn, pal.trim, 0.45);
-    for (let i = 1; i < curl.length - 1; i++) {
-      const c = on(h, ...curl[i]!);
-      fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 2, 2), pal.trim[3]);
-    }
+  // A ram's skull: cranium, muzzle, and horns curled back round the ears.
+  const skull = mask().poly(polyOn(h, ovalPts(0.5, 8, 6.5, 6.5)))
+    .poly(polyOn(h, [[3, 11], [10.5, 8.5], [10.5, 3], [4, 1]]));
+  shade(g, skull, pal.helm, 0.45);
+  fill(g, mask().poly(polyOn(h, ovalPts(5.5, 7.8, 2.2, 1.8))), pal.slit);
+  for (const fwd of [6, 9]) fill(g, mask().line(on(h, fwd, 3.5), on(h, fwd, 1.5), 2), pal.helm[0]);
+  const horn = mask();
+  const curl: [number, number][] = [[0, 13], [-5, 17.5], [-11, 17], [-15, 12], [-13, 5], [-8, 3], [-5, 5.5], [-6, 8.5]];
+  for (let i = 0; i < curl.length - 1; i++) {
+    horn.taper(on(h, ...curl[i]!), on(h, ...curl[i + 1]!), 7 - i * 0.6, 7 - (i + 1) * 0.6);
+  }
+  shade(g, horn, pal.trim, 0.45);
+  for (let i = 1; i < curl.length - 1; i++) {
+    const c = on(h, ...curl[i]!);
+    fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 2, 2), pal.trim[3]);
   }
   const lit = eyes === 'flare' ? pal.glowCore : pal.glowHot;
   if (eyes !== 'shut') for (const c of eye) fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 1, 1), lit);
   return eye.map((c) => ({ x: Math.round(c.x), y: Math.round(c.y) }));
 }
 
-/** A cape (A) or a pelt (B) hung from the shoulders, torn at the hem. */
+/** A pelt hung from the shoulders, torn at the hem. */
 function paintCape(g: PixelGrid, f: Figure, pal: Palette): void {
   const t = torsoOf(f);
-  const bone = pal.kind === 'bone';
-  const len = bone ? 20 : 30;
+  const len = 20;
   const cape = mask().poly(polyOn(t, [
     [-9, 27], [4, 27], [2, 12], [0, -len + 6], [-8, -len], [-17 - f.sway, -len + 2], [-13, 10],
   ]));
@@ -419,7 +375,7 @@ function paintCape(g: PixelGrid, f: Figure, pal: Palette): void {
   }
 }
 
-/** Look B's bear pelt, heaped over the back and shoulders, shaggy at its edge. */
+/** A bear pelt, heaped over the back and shoulders, shaggy at its edge. */
 function paintPelt(g: PixelGrid, t: Axis, pal: Palette): void {
   const heap = mask().poly(polyOn(t, ovalPts(-5, 24, 10, 7))).poly(polyOn(t, [[-14, 24], [-6, 30], [2, 28], [-4, 12], [-13, 14]]));
   for (const c of heap.cells()) if ((c.x * 3 + Math.floor(c.y / 2)) % 4 === 0 && !heap.has(c.x, c.y + 1)) heap.clear(c.x, c.y);
@@ -427,42 +383,26 @@ function paintPelt(g: PixelGrid, t: Axis, pal: Palette): void {
   for (const c of heap.cells()) if ((c.x * 3 + Math.floor(c.y / 3)) % 5 === 0 && heap.has(c.x, c.y - 1)) fill(g, mask().set(c.x, c.y), pal.cape[3]);
 }
 
-/** A tabard (A) or a loincloth (B) hanging from the belt, front and back. */
-function paintTabard(g: PixelGrid, f: Figure, pal: Palette): void {
+/** A loincloth hanging from the belt at the front. */
+function paintLoincloth(g: PixelGrid, f: Figure, pal: Palette): void {
   const t = torsoOf(f);
-  const drop = pal.kind === 'bone' ? 20 : 17;
+  const drop = 20;
   const front = mask().poly(polyOn(t, [[1, 2], [9, 2], [10 + f.sway * 0.2, -drop], [6, -drop + 2], [3, -drop], [1, -drop + 3]]));
   shade(g, front, pal.cloth);
-  if (pal.kind === 'iron') {
-    // A rune stitched in the tabard, burning.
-    fill(g, mask().line(on(t, 5.5, -4), on(t, 5.5, -11), 2).line(on(t, 3.5, -7), on(t, 7.5, -7), 2), pal.glow);
-  }
 }
 
 /** The blade along its axis: hilt below the grip, guard, and the blade itself up the axis. */
 function paintBlade(g: PixelGrid, ax: Axis, pal: Palette): void {
-  const iron = pal.kind === 'iron';
   // Pommel and grip.
   shade(g, mask().line(on(ax, 0, -9), on(ax, 0, 3), 3), pal.hilt);
-  shade(g, mask().poly(polyOn(ax, ovalPts(0, -10, 2.4, 2.4))), iron ? pal.trim : pal.hilt);
-  // The blade: a long point for A, a broad notched cleaver for B.
-  const blade = mask().poly(polyOn(ax, iron
-    ? [[-3.5, 4], [3.5, 4], [3, 35], [0, 43], [-3, 35]]
-    : [[-3.5, 4], [4, 4], [7.5, 33], [6, 41], [-3.5, 40]]));
-  if (!iron) {
-    // Notches hacked out of the edge.
-    for (const u of [13, 22, 30]) blade.cut(mask().poly(polyOn(ax, [[5, u], [7, u - 1.5], [7, u + 1.5]])));
-  }
+  shade(g, mask().poly(polyOn(ax, ovalPts(0, -10, 2.4, 2.4))), pal.hilt);
+  // The blade: a broad cleaver, notches hacked out of the edge.
+  const blade = mask().poly(polyOn(ax, [[-3.5, 4], [4, 4], [7.5, 33], [6, 41], [-3.5, 40]]));
+  for (const u of [13, 22, 30]) blade.cut(mask().poly(polyOn(ax, [[5, u], [7, u - 1.5], [7, u + 1.5]])));
   shade(g, blade, pal.blade, 0.5);
-  if (iron) {
-    // The fuller, a rune burning down it.
-    fill(g, mask().line(on(ax, 0, 8), on(ax, 0, 32), 2), pal.glow);
-    for (const u of [12, 20, 28]) fill(g, mask().rect(Math.round(on(ax, 0, u).x), Math.round(on(ax, 0, u).y), 1, 1), pal.glowHot);
-  } else {
-    fill(g, mask().line(on(ax, -2, 8), on(ax, -2, 34), 2), pal.blade[3]);
-  }
+  fill(g, mask().line(on(ax, -2, 8), on(ax, -2, 34), 2), pal.blade[3]);
   // The crossguard.
-  shade(g, mask().line(on(ax, -6, 3.5), on(ax, 6, 3.5), 3), iron ? pal.trim : pal.hilt);
+  shade(g, mask().line(on(ax, -6, 3.5), on(ax, 6, 3.5), 3), pal.hilt);
 }
 
 // ── The builder ─────────────────────────────────────────────────────────────
@@ -473,6 +413,6 @@ export const DARK_KNIGHT_ART: BossArt = bossArt({
   sprite: DARK_KNIGHT_SPRITE,
   originRow: DARK_KNIGHT_ORIGIN_ROW,
   ground: GROUND,
-  paint: (pose, look) => paint(placed(figureOf(pose)), look),
-  glow: (look) => PALETTES[look].glow,
+  paint: (pose) => paint(placed(figureOf(pose))),
+  glow: PALETTE.glow,
 });

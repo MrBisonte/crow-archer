@@ -3,7 +3,7 @@
  *
  * A boss is drawn the way a posed hero is (see `../heroes/hero-art.ts`): one
  * `Pose` in, one memoized grid out. A boss carries no team, so its grid is
- * keyed by look and pose only, and its rig gives the cells a live glow is
+ * keyed by pose only, and its rig gives the cells a live glow is
  * stamped over (the eyes) rather than a weapon's attachment points.
  *
  * Parts are drawn as masks and then shaded, not painted cell by cell. A
@@ -19,7 +19,6 @@
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import { poseKey, type Pose } from '../pose';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
-import type { Look } from '../heroes/looks';
 
 /** A point in grid cells. */
 export interface Cell { readonly x: number; readonly y: number }
@@ -261,8 +260,8 @@ export interface BossArt {
   /** The row the soles stand on. */
   readonly ground: number;
   /** The body in `pose`. Memoized by the module. */
-  grid(pose: Pose, look: Look): PixelGrid;
-  rig(pose: Pose, look: Look): BossRig;
+  grid(pose: Pose): PixelGrid;
+  rig(pose: Pose): BossRig;
 }
 
 /** A body as painted, before the outline, and where its eyes ended up. */
@@ -275,10 +274,10 @@ export interface BossSpec {
   readonly originRow: number;
   /** The row the soles stand on. A body on the ground is settled onto it. */
   readonly ground: number;
-  /** The body in a pose, unoutlined. Called once per look and pose. */
-  paint(pose: Pose, look: Look): Drawn;
-  /** The colour a look's eyes glow. */
-  glow(look: Look): string;
+  /** The body in a pose, unoutlined. Called once per pose. */
+  paint(pose: Pose): Drawn;
+  /** The colour the eyes glow. */
+  readonly glow: string;
 }
 
 /**
@@ -291,11 +290,11 @@ export interface BossSpec {
  */
 export function bossArt(spec: BossSpec): BossArt {
   const cache = new Map<string, Drawn>();
-  const drawn = (pose: Pose, look: Look): Drawn => {
-    const key = `${look}|${poseKey(pose)}`;
+  const drawn = (pose: Pose): Drawn => {
+    const key = poseKey(pose);
     let d = cache.get(key);
     if (!d) {
-      d = settle(spec, pose, spec.paint(pose, look));
+      d = settle(spec, pose, spec.paint(pose));
       cache.set(key, d);
     }
     return d;
@@ -305,10 +304,10 @@ export function bossArt(spec: BossSpec): BossArt {
     sprite: spec.sprite,
     originRow: spec.originRow,
     ground: spec.ground,
-    grid: (pose, look) => drawn(pose, look).grid,
-    rig: (pose, look) => ({
-      eyes: drawn(pose, look).eyes.map((c) => fromOrigin(art, c)),
-      glow: spec.glow(look),
+    grid: (pose) => drawn(pose).grid,
+    rig: (pose) => ({
+      eyes: drawn(pose).eyes.map((c) => fromOrigin(art, c)),
+      glow: spec.glow,
     }),
   };
   return art;
@@ -345,11 +344,11 @@ export const bossFlash = (colour: string): BossTint => ({ kind: 'flat', colour }
 
 /** The cached canvas for a posed boss, and where to draw it relative to the origin. */
 export function bossCanvas(
-  art: BossArt, pose: Pose, look: Look, tint: BossTint,
+  art: BossArt, pose: Pose, tint: BossTint,
 ): { canvas: HTMLCanvasElement; dx: number; dy: number } {
   const { w, h } = art.sprite;
-  const grid = art.grid(pose, look);
-  const key = `${art.name}|${look}|${poseKey(pose)}`;
+  const grid = art.grid(pose);
+  const key = `${art.name}|${poseKey(pose)}`;
   const canvas = tint.kind === 'flat' ? spriteFlashCanvas(key, grid, w, h, tint.colour) : spriteCanvas(key, grid, w, h);
   return { canvas, dx: -w / 2, dy: -art.originRow };
 }

@@ -2831,10 +2831,9 @@ describe('walk cycles keep their limbs apart', () => {
   it('stands the minotaur on two hooves in every walk and idle frame', () => {
     // Row 46 crosses both shins; src/render/foes/bosses.test.ts holds the
     // gap. This one checks the table the draw code reads hands out the same
-    // posed grids, in both looks.
-    for (const look of ['a', 'b'])
-      for (const frame of ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5', 'idle0', 'idle1', 'idle2', 'idle3'])
-        expect(filledRuns(gridOf('minotaur', look, frame), 46), `${look} ${frame}`).toBe(2);
+    // posed grids.
+    for (const frame of ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5', 'idle0', 'idle1', 'idle2', 'idle3'])
+      expect(filledRuns(gridOf('minotaur', 'minotaur', frame), 46), frame).toBe(2);
   });
 
 });

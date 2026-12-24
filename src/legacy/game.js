@@ -14084,10 +14084,9 @@ function posedBossFacing() {
 
 /** Draws a posed boss's body at the context's origin, facing +x, and the glow over its eyes. */
 function paintPosedBoss(art, pose, flashOn) {
-  const look = lookFor(art.name);
-  const body = bossCanvas(art, pose, look, flashOn ? bossFlash('#ffffff') : BOSS_TRUE_COLOURS);
+  const body = bossCanvas(art, pose, flashOn ? bossFlash('#ffffff') : BOSS_TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
-  const eyes = art.rig(pose, look);
+  const eyes = art.rig(pose);
   if (flashOn || eyes.eyes.length === 0) return;
   const ex = eyes.eyes.reduce((s, e) => s + e.x, 0) / eyes.eyes.length + 0.5;
   const ey = eyes.eyes.reduce((s, e) => s + e.y, 0) / eyes.eyes.length + 0.5;
@@ -14129,7 +14128,7 @@ function drawDarkArcher() {
 
   // Corona: dark magic round the body, in the colour his eyes burn.
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
-  const fire = DARK_ARCHER_ART.rig(pose, lookFor(DARK_ARCHER_ART.name)).glow;
+  const fire = DARK_ARCHER_ART.rig(pose).glow;
   ctx.shadowColor = fire; ctx.shadowBlur = 20 + 8 * pulse;
   ctx.fillStyle = fire; ctx.globalAlpha = 0.14 + 0.08 * pulse;
   ctx.beginPath(); ctx.arc(0, -14, 36 + 4*pulse, 0, Math.PI*2); ctx.fill();
@@ -14168,10 +14167,10 @@ const SPRITE_GRIDS = {
   skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind, 'a') },
   rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind, 'a') },
   crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
-  // The posed bosses: a look for a kind and a pose key for a frame.
-  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },
-  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => DARK_ARCHER_ART.grid(poseOfKey(key), look) },
-  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => DARK_KNIGHT_ART.grid(poseOfKey(key), look) },
+  // The posed bosses: one kind each, and a pose key for a frame.
+  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: POSE_KEYS,   build: (_kind, key) => MINOTAUR_ART.grid(poseOfKey(key)) },
+  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['darkarcher'],            frames: POSE_KEYS,   build: (_kind, key) => DARK_ARCHER_ART.grid(poseOfKey(key)) },
+  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: ['darkknight'],            frames: POSE_KEYS,   build: (_kind, key) => DARK_KNIGHT_ART.grid(poseOfKey(key)) },
 };
 
 /**
@@ -14829,7 +14828,7 @@ const EDGE_TICK_MAX = 8;
 
 /** A boss ticks in its own eye colour, like every other threat marker. */
 function bossTickColor() {
-  return boss.kind === 'minotaur' ? MINOTAUR_ART.rig({ kind: 'idle', frame: 0 }, lookFor('minotaur')).glow : '#B040E0';
+  return boss.kind === 'minotaur' ? MINOTAUR_ART.rig({ kind: 'idle', frame: 0 }).glow : '#B040E0';
 }
 
 function drawEdgeTicks() {
