@@ -361,8 +361,8 @@ Every fifteen seconds or so a **crow** drifts across. It dies to one hit and dro
 ### Joining a game
 
 1. Open the server's URL and press **M**.
-2. One player presses **H** to host, which shows a four-letter code. **L** copies a link to the room: a friend who opens it goes straight in. Without the link, everyone else presses **J**, types the code, and hits **Enter**.
-3. The host sets the mode with **D** for deathmatch or **C** for co-op, the map with **G** for forest or **V** for castle, and what the match plays to with **F** (frag target, 10 to 30) or **T** (time limit, 5 to 10 minutes). Pick one win condition, not both. Everyone presses **R**, and it starts once the last player is ready.
+2. One player presses **H** to host. The lobby shows a four-letter code and a **COPY INVITE LINK** row: a friend who opens the link goes straight in. Without the link, everyone else presses **J** and types the code, which joins on the fourth letter.
+3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row, or the arrow on the side to step to. Everyone picks a hero. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready.
 
 Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
 

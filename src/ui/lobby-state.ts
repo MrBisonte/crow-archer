@@ -4,7 +4,6 @@
  */
 
 import {
-  nextWinCondition,
   type CharacterKind,
   type GameMode,
   type MapKind,
@@ -46,12 +45,7 @@ export type LobbyAction =
   | { type: 'TOGGLE_READY' }
   | { type: 'SET_MODE'; mode: GameMode }
   | { type: 'SET_MAP'; mapKind: MapKind }
-  /**
-   * Cycles the frag target or the time limit. The kind is what the user chose;
-   * the value comes from the list on offer, so the two settings cannot both be
-   * active and neither can be set to something absurd.
-   */
-  | { type: 'CYCLE_WIN_CONDITION'; kind: 'frags' | 'time' }
+  | { type: 'SET_WIN_CONDITION'; win: WinCondition }
   | { type: 'LEAVE_ROOM' }
   // Carries `you` because that is how the client learns which seat is its own.
   // The stored roomView drops it again: userSlot is the one home for that fact.
@@ -102,7 +96,7 @@ export function transitionLobby(
       };
 
     case 'CLICK_JOIN':
-      return { state: { ...state, screen: 'host_join' }, send: [] };
+      return { state: { ...state, screen: 'host_join', error: null }, send: [] };
 
     case 'ENTER_CODE': {
       const code = action.code.toUpperCase();
@@ -152,13 +146,12 @@ export function transitionLobby(
       };
     }
 
-    case 'CYCLE_WIN_CONDITION': {
+    case 'SET_WIN_CONDITION': {
       if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
       // Host only, like the mode. The next room state is what moves the display,
       // so nothing is changed locally and the two cannot disagree.
       if (state.userSlot !== state.roomView.host) return { state, send: [] };
-      const win = nextWinCondition(state.roomView.win, action.kind);
-      return { state, send: [{ type: 'SET_WIN_CONDITION', win }] };
+      return { state, send: [{ type: 'SET_WIN_CONDITION', win: action.win }] };
     }
 
     case 'LEAVE_ROOM':
@@ -190,11 +183,13 @@ export function transitionLobby(
     case 'RECV_ERROR': {
       const errorText = action.message || action.code;
       // A failed create or join has nowhere to stand, so any error during the
-      // round trip returns to the menu. One rule rather than a list of codes:
+      // round trip returns to the screen that asked: the code boxes for a join,
+      // the first screen for a new room. One rule rather than a list of codes:
       // ROOM_FULL, ROOM_IN_MATCH and ALREADY_IN_ROOM would all strand the
       // player on a screen for a seat they never got.
       if (state.screen === 'joining') {
-        return { state: { ...initialLobbyState(), error: errorText }, send: [] };
+        const screen = state.roomCode ? 'host_join' : 'multiplayer';
+        return { state: { ...initialLobbyState(), screen, error: errorText }, send: [] };
       }
       // A pick is shown before the server answers it. A refusal sends no room
       // state, so the seat's own entry in the last one is what the server holds.
