@@ -1,6 +1,6 @@
 /**
  * What the skeleton and the rat share: the painting primitives the other
- * characters lack (`../paint-kit.ts` has the rest), the grid cache, the canvas blit, and the pose a contact
+ * characters lack (`../paint-kit.ts` has the rest, the grid cache with them), the canvas blit, and the pose a contact
  * attacker is in.
  *
  * The rat is a skeleton in the simulation (`spawnSkeleton('rat')`): it walks
@@ -39,28 +39,6 @@ export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): 
 
 /** A fresh grid of the given size. */
 export const blank = (s: { readonly w: number; readonly h: number }): PixelGrid => makePixelGrid(s.w, s.h);
-
-/**
- * A grid builder wrapped in a module-level cache keyed by everything that
- * varies: the kind and the pose.
- *
- * `stamps.get` returns a cached canvas without calling its painter, so a grid
- * built per frame is built and thrown away every frame. See `CLAUDE.md`.
- */
-export function memoFoe<K extends string>(
-  build: (pose: Pose, kind: K) => PixelGrid,
-): (pose: Pose, kind: K) => PixelGrid {
-  const cache = new Map<string, PixelGrid>();
-  return (pose, kind) => {
-    const key = `${kind}|${poseKey(pose)}`;
-    let grid = cache.get(key);
-    if (!grid) {
-      grid = build(pose, kind);
-      cache.set(key, grid);
-    }
-    return grid;
-  };
-}
 
 /** A posed foe's drawing: its frame, the cell on its origin, and its grids. */
 export interface FoeArt<K extends string> {

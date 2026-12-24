@@ -20,7 +20,7 @@
  */
 
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
-import { stamp } from '../paint-kit';
+import { memoFoe, stamp } from '../paint-kit';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
   WALK_FRAMES,
@@ -705,22 +705,9 @@ function buildBird(b: Build, pose: Pose, ink: Ink): Built {
 }
 
 
-/** Memoizes a bird's built poses, keyed by everything that varies. */
-function memoBirds<K extends string>(build: (kind: K, pose: Pose) => Built): (kind: K, pose: Pose) => Built {
-  const cache = new Map<string, Built>();
-  return (kind, pose) => {
-    const key = `${kind}|${poseKey(pose)}`;
-    let got = cache.get(key);
-    if (!got) {
-      got = build(kind, pose);
-      cache.set(key, got);
-    }
-    return got;
-  };
-}
-
-const crowBuilt = memoBirds<CrowKind>((kind, pose) => buildBird(crowBuild(kind), pose, CROW_INKS[kind]));
-const kingBuilt = memoBirds<'crowking'>((_kind, pose) => buildBird(kingBuild(), pose, KING_INK));
+/** A bird's built poses, memoized by kind and pose. */
+const crowBuilt = memoFoe<CrowKind, Built>((pose, kind) => buildBird(crowBuild(kind), pose, CROW_INKS[kind]));
+const kingBuilt = memoFoe<'crowking', Built>((pose) => buildBird(kingBuild(), pose, KING_INK));
 
 /** A grid cell as pixels from the origin, facing +x. */
 const fromOrigin = (sprite: { readonly w: number }, originRow: number, c: Pt | null): Pt | null =>
@@ -731,8 +718,8 @@ export const CROW_ART: BirdArt<CrowKind> = {
   name: 'crow',
   sprite: CROW_SPRITE,
   originRow: CROW_ORIGIN_ROW,
-  grid: (kind, pose) => crowBuilt(kind, pose).grid,
-  eye: (kind, pose) => fromOrigin(CROW_SPRITE, CROW_ORIGIN_ROW, crowBuilt(kind, pose).eye),
+  grid: (kind, pose) => crowBuilt(pose, kind).grid,
+  eye: (kind, pose) => fromOrigin(CROW_SPRITE, CROW_ORIGIN_ROW, crowBuilt(pose, kind).eye),
 };
 
 /** The crow king. One kind. */
@@ -740,8 +727,8 @@ export const KING_ART: BirdArt<'crowking'> = {
   name: 'crowking',
   sprite: KING_SPRITE,
   originRow: KING_ORIGIN_ROW,
-  grid: (kind, pose) => kingBuilt(kind, pose).grid,
-  eye: (kind, pose) => fromOrigin(KING_SPRITE, KING_ORIGIN_ROW, kingBuilt(kind, pose).eye),
+  grid: (kind, pose) => kingBuilt(pose, kind).grid,
+  eye: (kind, pose) => fromOrigin(KING_SPRITE, KING_ORIGIN_ROW, kingBuilt(pose, kind).eye),
 };
 
 // ── Picking a pose ───────────────────────────────────────────────────────────

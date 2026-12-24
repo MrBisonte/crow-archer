@@ -19,6 +19,7 @@
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import { poseKey, type Pose } from '../pose';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { memoBy } from '../paint-kit';
 
 /** A point in grid cells. */
 export interface Cell { readonly x: number; readonly y: number }
@@ -289,16 +290,7 @@ export interface BossSpec {
  * frame. See `CLAUDE.md`.
  */
 export function bossArt(spec: BossSpec): BossArt {
-  const cache = new Map<string, Drawn>();
-  const drawn = (pose: Pose): Drawn => {
-    const key = poseKey(pose);
-    let d = cache.get(key);
-    if (!d) {
-      d = settle(spec, pose, spec.paint(pose));
-      cache.set(key, d);
-    }
-    return d;
-  };
+  const drawn = memoBy(poseKey, (pose: Pose): Drawn => settle(spec, pose, spec.paint(pose)));
   const art: BossArt = {
     name: spec.name,
     sprite: spec.sprite,

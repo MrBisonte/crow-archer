@@ -7,6 +7,7 @@
  */
 
 import { pixelRect, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
+import { poseKey, type Pose } from './pose';
 
 /** One letter per tone. `.` in a stamp is transparent. */
 export type Palette = Readonly<Record<string, string>>;
@@ -115,4 +116,32 @@ export function segment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): voi
 export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
   segment(g, from, mid, w, r);
   segment(g, mid, to, w, r);
+}
+
+// ── Caches ───────────────────────────────────────────────────────────────────
+
+/**
+ * A builder wrapped in a module-level cache keyed by everything that varies.
+ *
+ * `stamps.get` returns a cached canvas without calling its painter, so a grid
+ * built per frame is built and thrown away every frame. See `CLAUDE.md`.
+ */
+export function memoBy<A extends unknown[], V>(
+  keyOf: (...args: A) => string, build: (...args: A) => V,
+): (...args: A) => V {
+  const cache = new Map<string, V>();
+  return (...args) => {
+    const key = keyOf(...args);
+    let v = cache.get(key);
+    if (v === undefined) {
+      v = build(...args);
+      cache.set(key, v);
+    }
+    return v;
+  };
+}
+
+/** `memoBy` for a foe's builder, keyed by the kind and the pose. */
+export function memoFoe<K extends string, V>(build: (pose: Pose, kind: K) => V): (pose: Pose, kind: K) => V {
+  return memoBy((pose: Pose, kind: K) => `${kind}|${poseKey(pose)}`, build);
 }

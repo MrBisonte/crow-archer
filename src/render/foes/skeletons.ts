@@ -21,9 +21,9 @@
 import { pixelRect, selectiveOutline, setPixel, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import {
-  blank, fromOrigin, memoFoe, rod, turnLeft, type FoeArt,
+  blank, fromOrigin, rod, turnLeft, type FoeArt,
 } from './skeleton-kit';
-import { along, stamp, type Cell, type Palette } from '../paint-kit';
+import { along, memoFoe, stamp, type Cell, type Palette } from '../paint-kit';
 
 /** The three skeletons the castle gauntlet and the bosses raise. */
 export const SKELETON_KINDS = ['normal', 'fire', 'ice'] as const;

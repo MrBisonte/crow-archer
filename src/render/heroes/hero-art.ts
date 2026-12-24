@@ -12,6 +12,7 @@
 import type { PixelGrid } from '../pixel-grid';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, type Pose } from '../pose';
+import { memoBy } from '../paint-kit';
 
 /** How far toward black a hero's trim shade (`#`) is from the trim itself (`*`). */
 export const HERO_TRIM_SHADE = 0.6;
@@ -33,24 +34,12 @@ export interface HeroArt<R> {
 }
 
 /**
- * Wraps a grid builder in a module-level cache keyed by everything that varies.
- *
- * `stamps.get` returns a cached canvas without calling its painter, so a grid
- * built per frame is built and thrown away every frame. See `CLAUDE.md`.
+ * `memoBy` for a hero's grid builder, keyed by the pose and the trim.
  */
 export function memoGrids(
   build: (pose: Pose, trim: string) => PixelGrid,
 ): (pose: Pose, trim: string) => PixelGrid {
-  const cache = new Map<string, PixelGrid>();
-  return (pose, trim) => {
-    const key = `${poseKey(pose)}|${trim}`;
-    let grid = cache.get(key);
-    if (!grid) {
-      grid = build(pose, trim);
-      cache.set(key, grid);
-    }
-    return grid;
-  };
+  return memoBy((pose: Pose, trim: string) => `${poseKey(pose)}|${trim}`, build);
 }
 
 /** How the body is coloured this frame: its own colours, or one flat colour (a hit flash, a corpse). */
