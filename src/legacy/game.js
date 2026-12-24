@@ -26,7 +26,8 @@ import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
 import { escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
-  GUARD_GRID_BUILDERS, GUARD_PALETTES, GUARD_SPRITES,
+  GUARD_LOOK_NAME, GUARD_ORIGIN_ROWS, GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardGrid, guardKey,
+  struckBeat, struckSecs, telegraphBeat,
 } from '../render/guard-grids';
 import { Regrowth } from '../sim/regrowth';
 import {
@@ -91,7 +92,7 @@ import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/he
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { lookFor } from '../render/heroes/looks';
 import {
-  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release,
+  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release, down,
 } from '../render/pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom } from '../render/wizard-broom';
@@ -1585,6 +1586,10 @@ let gameMode = 'brawl'; // a SinglePlayerMode; see MODE_RULES — persists acros
 let score = 0, wave = 1, gameTime = 0, escalationTimer = 0;
 // The bastion's run, or null on every other map. See the SIEGE section.
 let siegeRun = null, towers = [], guards = [], siegeExtraBosses = [], siegeSpawned = false;
+// Guards who have fallen, kept only long enough to be drawn falling. Their
+// records have already left the retinue; these are bodies, and nothing reads
+// them but drawFallenGuard.
+let fallenGuards = [];
 let pfCooldown = 0, pfSwing = 0, pfBossHit = false, pfHitFlash = false;
 /** The soldiers the fallback swing in progress has met. See firstContact. */
 const pfStruck = new Set();
@@ -9959,6 +9964,7 @@ function startSiegeRun() {
   siegeRun = startSiege(siegeRng);
   towers = makeTowers(towerSites(CONFIG.rows, CONFIG.cols));
   guards = [];
+  fallenGuards = [];
   siegeExtraBosses = [];
   siegeSpawned = false;
   // Bodies are NOT seated here. generateMap runs before the hero is positioned
@@ -9983,7 +9989,7 @@ function seatRetinue() {
 
 /** Clears everything siege, for a map that is not one. */
 function endSiegeRun() {
-  siegeRun = null; towers = []; guards = []; siegeExtraBosses = []; siegeSpawned = false;
+  siegeRun = null; towers = []; guards = []; fallenGuards = []; siegeExtraBosses = []; siegeSpawned = false;
 }
 
 /**
@@ -10394,6 +10400,10 @@ function killGuard(index) {
   const body = guards[index];
   if (!body) return;
   events.emit({ type: 'GUARD_DOWN', x: body.x, y: body.y });
+  fallenGuards.push({
+    x: body.x, y: body.y, facing: body.facing, team: body.team,
+    kind: body.guard.kind, rank: body.guard.rank, downAt: gameTime,
+  });
   guards.splice(index, 1);
   siegeRun = siegeGuardLost(siegeRun, index);
 }
@@ -10403,7 +10413,7 @@ function damageGuard(index, amount = 1) {
   const body = guards[index];
   if (!body) return;
   body.guard.hp -= amount;
-  body.hitFlash = 0.15;
+  body.hitFlash = GUARD_HIT_SECS;
   if (body.guard.hp <= 0) killGuard(index);
 }
 
@@ -10417,6 +10427,7 @@ function damageGuard(index, amount = 1) {
  * note is here so the next map does not inherit the assumption silently.
  */
 function updateGuards(dt) {
+  expireFallenGuards();
   if (!siegeRun || bossDeathSeq) return;
   const hostiles = siegeHostiles();
   for (let i = guards.length - 1; i >= 0; i--) {
@@ -10471,13 +10482,14 @@ function updateGuards(dt) {
       // reach: its reach is nearly its leash, so in practice it stays on the
       // hero's shoulder and fires past him, which is what an escort archer is.
       if (dist > CONFIG.guardArcherReach) walkGuardTo(g, target.x, target.y, dt);
-      else if (g.shotCD <= 0) { g.shotCD = CONFIG.guardShotInterval; fireGuardArrow(g, target); }
+      else if (g.shotCD <= 0) { g.shotCD = CONFIG.guardShotInterval; g.blowAt = gameTime; fireGuardArrow(g, target); }
       else returnToPost(g, home, dt);
       continue;
     }
     if (dist <= CONFIG.guardMeleeReach) {
       if (g.swingCD <= 0) {
         g.swingCD = CONFIG.guardSwingInterval;
+        g.blowAt = gameTime;
         hitSiegeTarget(target, guardDamage(g.guard));
         events.emit({ type: 'GUARD_SWING', x: g.x, y: g.y });
       }
@@ -10555,6 +10567,7 @@ function updatePriest(g, dt) {
   if (dist > CONFIG.guardHealReach) { walkGuardTo(g, target.x, target.y, dt); return; }
   if (g.healCD > 0) return;
   g.healCD = CONFIG.guardHealInterval;
+  g.blowAt = gameTime;
   healGuard(target.guard, guardHeal(g.guard));
 }
 
@@ -10653,9 +10666,14 @@ function moveGuard(g, ux, uy, dt) {
   // toward its post or a target, and both of those stand on open ground, so
   // the direction it is pushed is out rather than deeper.
   const stuck = !tilePassable(tileAt(g.x, g.y));
+  const fromX = g.x, fromY = g.y;
   if (stuck || tilePassable(tileAt(nx, g.y))) g.x = nx;
   if (stuck || tilePassable(tileAt(g.x, ny))) g.y = ny;
-  g.walkPhase += dt * 8;
+  // The stride follows the ground actually covered, so a guard pressed against
+  // a wall stands rather than marching on the spot.
+  const moved = Math.hypot(g.x - fromX, g.y - fromY);
+  g.walkPhase += walkPhaseFor(moved);
+  if (moved > 0) g.steppedAt = gameTime;
 }
 
 /** A guard archer's shot. Reuses the arrow array so nothing new has to fly. */
@@ -13210,40 +13228,6 @@ function soldierGrid(kind, frame) {
  * and a player works out to go round it by looking at it.
  */
 /**
- * One guard, drawn the way a soldier is, with its rank on it.
- *
- * The rank is not drawn here — it is baked into the grid by buildGuardGrid,
- * because the pips have to sit on the body and mirror with it when the guard
- * turns round. Drawing them on top afterwards would leave them on the wrong
- * shoulder half the time, and the sprite cache key carries the rank so a
- * promotion is a new cached canvas rather than a stale one.
- */
-/**
- * One guard's pixel grid, built once and kept.
- *
- * Memoised for the reason `_skeletonGrids` and `_soldierGrids` are, which
- * drawGuard should have done from the start and did not: the painted canvas is
- * already cached by `stamps`, and on a cache hit — which is almost every frame
- * — `stamps.get` returns it WITHOUT calling the painter. So the grid handed in
- * was built and thrown away, per guard, per frame.
- *
- * Measured before this landed: 9.1 us for a foot guard, 22.4 for the mounted
- * knight, and a wave-10 retinue of twelve rebuilding every frame came to
- * 122 us — 0.73% of a 16.7 ms frame, or 7.3 ms of work per second of play, all
- * of it discarded. Small, but it was bought for nothing.
- *
- * The table is bounded and tiny: four kinds by three frames by four ranks.
- */
-const _guardGrids = {};
-function guardGrid(kind, frame, rank, key) {
-  const hit = _guardGrids[key];
-  if (hit) return hit;
-  const built = GUARD_GRID_BUILDERS[kind](frame, rank);
-  _guardGrids[key] = built;
-  return built;
-}
-
-/**
  * The disc under an ally, in its team's colour.
  *
  * Every body in this game already draws a flat black ellipse for a shadow, so
@@ -13267,29 +13251,104 @@ function drawTeamDisc(team, rx = 7) {
   ctx.stroke();
 }
 
-function drawGuard(gd) {
-  const cx = gd.x, cy = gd.y + CONFIG.hudHeight;
-  const flashOn = gd.hitFlash > 0;
-  const frame = animFrame3(gd.walkPhase);
-  const rank = gd.guard.rank;
-  const kind = gd.guard.kind;
-  const size = GUARD_SPRITES[kind];
-  const key = 'guard|' + kind + '|' + frame + '|' + rank;
-  const grid = guardGrid(kind, frame, rank, key);
+/** Seconds a guard counts as walking after its last step: a frame or two of slack. */
+const GUARD_STEP_SLACK = 0.12;
+/** Seconds a guard's hit flash lasts; `damageGuard` sets it. */
+const GUARD_HIT_SECS = 0.15;
+/** Seconds a fallen guard stays on the ground, and the last part of it spent fading. */
+const GUARD_FALLEN_SECS = 2.2;
+const GUARD_FALLEN_FADE = 0.6;
 
+/** The trim the retinue wears: its hero's. */
+function retinueTrim() {
+  return SP_TRIM[selectedChar] ?? SP_TRIM.knightNormal;
+}
+
+/**
+ * Where a guard is relative to its blow: just struck, winding up for one that
+ * is due, or neither. `blowAt` is stamped on the frame a shot, swing or heal
+ * lands; the cooldowns say when the next is due.
+ */
+function guardBeat(gd) {
+  const rhythm = GUARD_RHYTHM[gd.guard.kind];
+  const since = gameTime - (gd.blowAt ?? -Infinity);
+  if (since < struckSecs(rhythm)) return struckBeat(since);
+  const q = gd.quarry;
+  if (!q) return QUIET;
+  const d = Math.hypot(q.x - gd.x, q.y - gd.y);
+  switch (rhythm) {
+    case 'draw': return d <= CONFIG.guardArcherReach ? telegraphBeat(gd.shotCD) : QUIET;
+    case 'swing': return d <= CONFIG.guardMeleeReach ? telegraphBeat(gd.swingCD) : QUIET;
+    case 'cast': return QUIET;
+  }
+  return QUIET;
+}
+
+/** The pose a living guard is drawn in this frame. */
+function guardPose(gd) {
+  return selectPose({
+    life: ALIVE,
+    hurt: gd.hitFlash > 0 ? struck(GUARD_HIT_SECS - gd.hitFlash) : UNHURT,
+    attack: guardAttack(GUARD_RHYTHM[gd.guard.kind], guardBeat(gd)),
+    motion: gameTime - (gd.steppedAt ?? -Infinity) < GUARD_STEP_SLACK ? Motion.MOVING : Motion.STILL,
+    walkPhase: gd.walkPhase,
+    // Offset by the post, so a retinue at rest does not breathe in step.
+    clock: gameTime + gd.post,
+  });
+}
+
+/** One guard body in a pose: disc, mirrored sprite on its feet, optional flash. */
+function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
+  const look = lookFor(GUARD_LOOK_NAME);
+  const trim = retinueTrim();
+  const size = GUARD_SPRITES[kind];
+  const key = guardKey(kind, pose, rank, trim, look);
+  const grid = guardGrid(kind, pose, rank, trim, look);
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(x, y);
   // Wider body, wider disc: a mounted knight on a foot soldier's disc looks
   // like it is standing beside its own marker.
-  drawTeamDisc(gd.team, size.w > GUARD_SPRITES.archer.w ? 12 : 7);
-  if (Math.cos(gd.facing) < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
+  drawTeamDisc(team, size.w > GUARD_SPRITES.archer.w ? 12 : 7);
+  if (Math.cos(facing) < 0) ctx.scale(-1, 1);
+  const sprite = flash
     ? spriteFlashCanvas(key, grid, size.w, size.h, '#ffffff')
     : spriteCanvas(key, grid, size.w, size.h);
-  if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(sprite, -size.w / 2, -16);
+  if (flash) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
+  ctx.drawImage(sprite, -size.w / 2, -GUARD_ORIGIN_ROWS[kind]);
   ctx.shadowBlur = 0;
   ctx.restore();
+}
+
+/**
+ * One guard, in its pose, with its rank on it.
+ *
+ * The rank is baked into the grid (see render/guard-grids.ts) so the studs
+ * mirror with the body, and the cache key carries it, so a promotion is a new
+ * cached canvas rather than a stale one. Grids are memoized there, keyed on
+ * everything they vary by, because `stamps.get` skips the painter on a hit.
+ */
+function drawGuard(gd) {
+  // The white flash covers the first frames of the recoil only, so the recoil
+  // pose itself is seen.
+  const flash = gd.hitFlash > GUARD_HIT_SECS * 0.5;
+  paintGuardBody(gd.x, gd.y + CONFIG.hudHeight, gd.guard.kind, gd.guard.rank, gd.team, gd.facing, guardPose(gd), flash);
+}
+
+/** A fallen guard, falling then lying, fading before it is dropped. */
+function drawFallenGuard(f) {
+  const secsDown = gameTime - f.downAt;
+  const pose = selectPose({
+    life: down(secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
+  });
+  const fade = Math.min(1, (GUARD_FALLEN_SECS - secsDown) / GUARD_FALLEN_FADE);
+  ctx.globalAlpha = Math.max(0, fade);
+  paintGuardBody(f.x, f.y + CONFIG.hudHeight, f.kind, f.rank, f.team, f.facing, pose, false);
+  ctx.globalAlpha = 1;
+}
+
+/** Drops the fallen guards whose time on the ground is over. */
+function expireFallenGuards() {
+  fallenGuards = fallenGuards.filter((f) => gameTime - f.downAt < GUARD_FALLEN_SECS);
 }
 
 function drawSoldier(s) {
@@ -16670,6 +16729,7 @@ function render(t) {
     for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
     for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
     for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
+    for (const f of fallenGuards) if (litAt(f.x, f.y)) drawFallenGuard(f);
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
     drawChargeArc(); drawUltimateAura(); drawPlayer();
@@ -17694,6 +17754,12 @@ export const devHooks = {
    *  bypassed by writing playerHP directly. */
   hurtHero(n = 1) { damagePlayer(n); return playerHP; },
   /** Wounds every guard by n, never below 1, so the priest has work to do. */
+  /** The pose key each living guard is drawn in this frame, in field order. */
+  guardPoses: () => guards.map((gd) => poseKey(guardPose(gd))),
+  /** The guards who have fallen and are still on the ground, drawn falling. */
+  fallenGuards: () => fallenGuards,
+  /** Kills guard i through the real damage path, so its fall is the game's own. */
+  downGuard(i = 0) { const body = guards[i]; if (body) damageGuard(i, body.guard.hp); return fallenGuards.length; },
   hurtGuards(n = 1) {
     for (const body of guards) body.guard.hp = Math.max(1, body.guard.hp - n);
     return guards.map((b) => b.guard.kind + ' ' + b.guard.hp + '/' + b.guard.maxHp);
