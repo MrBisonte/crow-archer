@@ -187,6 +187,13 @@ describe('kingPose', () => {
     expect(at({ act: DAZED })).toBe('idle0');
   });
 
+  it('recoils only for the hit pose time, then goes back to what he was doing', () => {
+    expect(at({ act: DAZED, hurt: struck(HIT_POSE_SECS / 2) })).toBe('hit');
+    // A blow older than the recoil leaves a dazed king hovering, not flapping.
+    expect(at({ act: DAZED, hurt: struck(HIT_POSE_SECS) })).toBe('idle0');
+    expect(at({ hurt: struck(HIT_POSE_SECS), wingPhase: 3.5 * (Math.PI / 3) })).toBe('walk3');
+  });
+
   it('falls through his death frames, then lies on the last', () => {
     const keys = [0, 1, 2, 3, 9].map((i) => at({ life: down(i * KING_DEATH_FRAME_SECS + 0.01) }));
     expect(keys).toEqual(['death0', 'death1', 'death2', 'death3', 'death3']);
