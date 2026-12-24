@@ -492,17 +492,17 @@ function paintBeltA(g: PixelGrid, f: Figure, pal: Palette): void {
  * tail is drawn separately so it can lag.
  */
 const HOOD_B = [
-  '....qrrrrq.......',
-  '..qrRRRRrrrq.....',
-  '.qrRRrrrrrrrq....',
+  '.....rrrrq.......',
+  '...rRRRRrrrq.....',
+  '..rRRrrrrrrrq....',
   '.rRRrrrrrrRRqq...',
-  'qrRrrrrrrRQKKkq..',
-  'qrRrrrrrRQKkcsSs.',
-  'qrrrrrrrRQKksSSSs',
-  'qrrrrrrrRQKksSSk.',
-  '.qrrrrrrRQvwsKs..',
-  '.qqrrrrrRQvwwwv..',
-  '..qqqrrrqQQvwv...',
+  '.rRrrrrrrRQKKkq..',
+  '.rRrrrrrRQKkcsSs.',
+  '.qrrrrrrRQKksSSSs',
+  '.qrrrrrrRQKksSSk.',
+  '..qrrrrrRQvwsKs..',
+  '..qqrrrrRQvwwwv..',
+  '...qqqrrqQQvwv...',
 ];
 const HOOD_B_EYE: Cell = { x: 12, y: 5 };
 const HOOD_B_AT: Cell = { x: 11, y: 9 };
@@ -935,8 +935,8 @@ export interface WizardRig {
   /** Where the staff arm leaves the body. `null` when the staff is down (lying dead). */
   readonly shoulder: { readonly x: number; readonly y: number } | null;
   /**
-   * The local angle the staff hangs at in place of the aim, or `null` to
-   * follow the aim. A falling wizard's staff droops; it does not keep tracking.
+   * The local angle the staff stands at in place of the aim, or `null` to
+   * follow the aim. A falling wizard leans on his staff; it does not keep tracking.
    */
   readonly staffAim: number | null;
   /**
@@ -957,8 +957,12 @@ export interface WizardRig {
   readonly head: StaffHead;
 }
 
-/** The angle the staff sags to through the first two death frames, before it is dropped. */
-const DROOP: readonly number[] = [0.9, 1.3];
+/**
+ * The angle the staff stands at through the first two death frames, before it
+ * is dropped: he sags onto it held upright, then it tips forward out of his
+ * hand. Pointed up, not down, so the orb never sinks through the ground.
+ */
+const DROOP: readonly number[] = [-1.25, -0.8];
 
 /** Cells from the elbow to the grip, at rest. */
 const ARM_REACH = 7;

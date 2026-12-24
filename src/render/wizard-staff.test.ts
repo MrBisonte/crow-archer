@@ -32,9 +32,14 @@ describe('the wizard staff', () => {
     expect(rig.elbow!.y).toBeGreaterThan(rig.shoulder!.y);
   });
 
-  it('droops in a fall rather than tracking the aim', () => {
-    const geo = staffGeometry(-1, WIZARD_ART.rig({ kind: 'death', frame: 1 }, 'a'))!;
-    expect(geo.angle).toBeGreaterThan(0);
+  it('stops tracking the aim in a fall, and keeps the head above the ground', () => {
+    for (const frame of [0, 1] as const) {
+      const rig = WIZARD_ART.rig({ kind: 'death', frame }, 'a');
+      const up = staffGeometry(-1, rig)!, down = staffGeometry(1, rig)!;
+      expect(up.head, `death${frame}`).toEqual(down.head);
+      // The origin is the ground between the feet: the head stays above it.
+      expect(up.head.y, `death${frame}`).toBeLessThan(0);
+    }
   });
 
   it('is not held at all once he lies on the ground', () => {
