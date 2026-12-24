@@ -61,14 +61,20 @@ afterEach(() => { g.setPace('fast'); g.setMode('brawl'); g.go('menu'); });
 
 describe('retrying the crow king', () => {
   it('goes from the death screen to his entrance on one key', () => {
-    toTheFight();
+    toTheEntrance();
+    const arrived = g.score();
+    expect(arrived).toBe(g.killCount());
+    until('the boss fight', () => g.state() === 'boss_fight');
+    // Scored in the lost fight, so it is not carried into the next one.
+    g.spawnCrow();
+    g.kill(0);
     die();
     expect(g.bossRetryReady()).toBe(true);
     press('b');
     expect(g.state()).toBe('boss_entrance');
     expect(g.mapKind()).toBe('forest');
     expect(g.hp()).toBe(g.feathers().maxHP());
-    expect(g.score()).toBe(0);
+    expect(g.score()).toBe(arrived);
     until('the second fight', () => g.state() === 'boss_fight');
     expect(g.boss()?.kind).toBe('crowking');
     expect(g.boss()?.hp).toBe(g.boss()?.hpMax);

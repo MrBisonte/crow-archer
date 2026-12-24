@@ -2012,7 +2012,7 @@ let lastStand = null;
 let bossCheckpoint = null;
 
 const takeCheckpoint = () => ({
-  inv: { ...inv }, shield: playerShield, crows: crows.length,
+  inv: { ...inv }, shield: playerShield, crows: crows.length, score,
   ultimateCD, ultimateSlot, ultimatePicked: ultimatePicked === true,
 });
 
@@ -2022,7 +2022,7 @@ const bossRetryReady = () =>
   appState === 'gameover' && bossCheckpoint !== null && lastStand?.kind === 'crowking';
 
 /** Straight back to the crow king's entrance, on a fresh map at full health.
- *  The score restarts with the run; the ten kills that called him still stand. */
+ *  The score and the ten kills that called him still stand. */
 function retryBoss() {
   const kept = bossCheckpoint;
   initGame();
@@ -2038,6 +2038,7 @@ function retryBoss() {
   ultimateCD = kept.ultimatePicked ? kept.ultimateCD : Math.max(kept.ultimateCD, FIXED_DT);
   killCount = CONFIG.killsToTriggerBoss;
   transitionTo('boss_entrance');
+  score = kept.score;
 }
 
 // Map selection for Waves mode — persists for the session. Brawl ignores this

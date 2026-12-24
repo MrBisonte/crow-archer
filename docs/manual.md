@@ -202,7 +202,7 @@ Crow King shield phases:
 Dying in his fight offers it again. **B** on the game-over screen goes straight
 back to his entrance, on a fresh forest at full health, with the pickups, the
 shield and the ultimate charge the hero had when he first arrived. The score
-restarts at zero. **R** still starts the whole run over.
+goes back to what it was then. **R** still starts the whole run over.
 
 The Crow King's death loads the castle map and starts a nine-wave gauntlet,
 three waves each of three skeleton kinds, sized 3 then 4 then 5 within each
