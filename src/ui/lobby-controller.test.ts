@@ -191,14 +191,45 @@ describe('the lobby', () => {
     ]);
   });
 
+  it('counts every quick tap, before and between the answers', () => {
+    const { transport, press, enter, frame, says } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');
+    expect(says('FIRST TO 20 FRAGS')).toBe(true);
+    transport.deliver(roomState([seat(0)], { win: { kind: 'frags', target: 15 } }));
+    frame();
+    press('ArrowRight', 'ArrowRight');
+    expect(transport.sent.at(-1)).toEqual({ type: 'SET_WIN_CONDITION', win: { kind: 'frags', target: 30 } });
+  });
+
+  it('counts every quick tap on the hero too', () => {
+    const { transport, press, enter, frame } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowRight', 'ArrowRight');
+    transport.deliver(roomState([seat(0, { character: 'wizard' })]));
+    frame();
+    press('ArrowRight');
+    expect(transport.sent.at(-1)).toEqual({ type: 'SET_CHARACTER', character: 'ranger' });
+  });
+
+  it('follows the server again once it has answered', () => {
+    const { transport, press, enter, says } = open();
+    enter(roomState([seat(0)]));
+    press('ArrowDown', 'ArrowDown', 'ArrowRight');
+    transport.deliver(roomState([seat(0)], { mapKind: 'castle' }));
+    expect(says('CASTLE')).toBe(true);
+    transport.deliver(roomState([seat(0)], { mapKind: 'maze' }));
+    expect(says('MAZE')).toBe(true);
+  });
+
   it('changes a setting with a click on the side it points to', () => {
     const { transport, enter, click } = open();
     enter(roomState([seat(0)]));
     click('FOREST', 40);
-    click('FOREST', -40);
+    click('CASTLE', -40);
     expect(transport.sent).toEqual([
       { type: 'SET_MAP', mapKind: 'castle' },
-      { type: 'SET_MAP', mapKind: 'bastion' },
+      { type: 'SET_MAP', mapKind: 'forest' },
     ]);
   });
 

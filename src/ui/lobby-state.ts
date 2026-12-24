@@ -4,6 +4,7 @@
  */
 
 import {
+  teamFor,
   type CharacterKind,
   type GameMode,
   type MapKind,
@@ -12,6 +13,7 @@ import {
   type RoomView,
   type WinCondition,
 } from '../net/protocol';
+import { winText } from './lobby-menu';
 
 /**
  * Which screen the lobby is showing.
@@ -25,6 +27,19 @@ export type LobbyScreen = 'multiplayer' | 'host_join' | 'joining' | 'lobby';
 /** The user's readiness on this device. Not sent until the screen confirms it. */
 export type UserReadiness = 'not_ready' | 'pending_ready' | 'ready';
 
+/**
+ * What this player picked and the server has not yet answered with. Shown at
+ * once and stepped from, so a quick second tap counts from the first one.
+ */
+export interface LobbyPicks {
+  readonly character: CharacterKind | null;
+  readonly mode: GameMode | null;
+  readonly mapKind: MapKind | null;
+  readonly win: WinCondition | null;
+}
+
+const NO_PICKS: LobbyPicks = { character: null, mode: null, mapKind: null, win: null };
+
 /** Client-side lobby state. All transitions are pure; server state rides along. */
 export interface LobbyState {
   screen: LobbyScreen;
@@ -32,7 +47,8 @@ export interface LobbyState {
   userSlot: number | null;          // which slot (0-3) this client occupies
   userCharacter: CharacterKind;     // current pick (archer|wizard|knight)
   userReadiness: UserReadiness;
-  roomView: RoomView | null;        // current server state (null until join/create succeeds)
+  roomView: RoomView | null;        // server state under this player's picks (null until join/create succeeds)
+  picks: LobbyPicks;
   leftCode: RoomCode | null;        // the last room left, whose messages may still be on their way
   error: string | null;             // user-facing error message
 }
@@ -73,9 +89,38 @@ export function initialLobbyState(): LobbyState {
     userCharacter: 'archer',
     userReadiness: 'not_ready',
     roomView: null,
+    picks: NO_PICKS,
     leftCode: null,
     error: null,
   };
+}
+
+/** The room as this player should see it: the server's, with their own open picks over it. */
+function withPicks(view: RoomView, picks: LobbyPicks): RoomView {
+  const mode = picks.mode ?? view.mode;
+  return {
+    ...view,
+    mode,
+    mapKind: picks.mapKind ?? view.mapKind,
+    win: picks.win ?? view.win,
+    slots: view.slots.map((s) => ({ ...s, team: teamFor(s.id, mode) })),
+  };
+}
+
+/** The picks a room state does not answer. An echo of an earlier tap leaves the later one open. */
+function openPicks(picks: LobbyPicks, view: RoomView, character: CharacterKind | undefined): LobbyPicks {
+  return {
+    character: picks.character === character ? null : picks.character,
+    mode: picks.mode === view.mode ? null : picks.mode,
+    mapKind: picks.mapKind === view.mapKind ? null : picks.mapKind,
+    win: picks.win && winText(picks.win) === winText(view.win) ? null : picks.win,
+  };
+}
+
+/** Adds one pick to the lobby, on screen and in the list of open ones. */
+function pick(state: LobbyState, room: RoomView, made: Partial<LobbyPicks>): LobbyState {
+  const picks = { ...state.picks, ...made };
+  return { ...state, picks, roomView: withPicks(room, picks) };
 }
 
 /**
@@ -125,7 +170,7 @@ export function transitionLobby(
     case 'PICK_CHARACTER': {
       if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
       return {
-        state: { ...state, userCharacter: action.char },
+        state: { ...pick(state, state.roomView, { character: action.char }), userCharacter: action.char },
         send: [{ type: 'SET_CHARACTER', character: action.char }],
       };
     }
@@ -147,7 +192,7 @@ export function transitionLobby(
       // Only host can change mode; others ignore
       if (state.userSlot !== state.roomView.host) return { state, send: [] };
       return {
-        state,
+        state: pick(state, state.roomView, { mode: action.mode }),
         send: [{ type: 'SET_MODE', mode: action.mode }],
       };
     }
@@ -157,17 +202,19 @@ export function transitionLobby(
       // Only host can change the map; others ignore
       if (state.userSlot !== state.roomView.host) return { state, send: [] };
       return {
-        state,
+        state: pick(state, state.roomView, { mapKind: action.mapKind }),
         send: [{ type: 'SET_MAP', mapKind: action.mapKind }],
       };
     }
 
     case 'SET_WIN_CONDITION': {
       if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
-      // Host only, like the mode. The next room state is what moves the display,
-      // so nothing is changed locally and the two cannot disagree.
+      // Host only, like the mode.
       if (state.userSlot !== state.roomView.host) return { state, send: [] };
-      return { state, send: [{ type: 'SET_WIN_CONDITION', win: action.win }] };
+      return {
+        state: pick(state, state.roomView, { win: action.win }),
+        send: [{ type: 'SET_WIN_CONDITION', win: action.win }],
+      };
     }
 
     case 'LEAVE_ROOM':
@@ -184,15 +231,17 @@ export function transitionLobby(
       // By id: the server leaves empty seats out, so a seat's place in the list
       // moves when an earlier one empties.
       const mySlot = view.slots.find((s) => s.id === userSlot);
+      const picks = openPicks(state.picks, view, mySlot?.character);
       return {
         state: {
           ...state,
           screen: 'lobby',
           roomCode: view.code,
           userSlot,
-          userCharacter: mySlot?.character ?? state.userCharacter,
+          userCharacter: picks.character ?? mySlot?.character ?? state.userCharacter,
           userReadiness: mySlot?.ready ? 'ready' : 'not_ready',
-          roomView: view,
+          roomView: withPicks(view, picks),
+          picks,
           error: null,
         },
         send: [],
@@ -214,7 +263,7 @@ export function transitionLobby(
       // state, so the seat's own entry in the last one is what the server holds.
       const mySlot = state.roomView?.slots.find((s) => s.id === state.userSlot);
       const userCharacter = mySlot?.character ?? state.userCharacter;
-      return { state: { ...state, userCharacter, error: errorText }, send: [] };
+      return { state: { ...state, userCharacter, picks: NO_PICKS, error: errorText }, send: [] };
     }
   }
 }

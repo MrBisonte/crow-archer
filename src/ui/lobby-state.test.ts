@@ -199,6 +199,14 @@ describe('Lobby state machine', () => {
       expect(guestSend).toEqual([]);
     });
 
+    it('puts the seats on their new teams with the mode, before the server answers', () => {
+      const slots = [roomView.slots[0]!, { ...roomView.slots[0]!, id: 1 }];
+      const host = { ...initialLobbyState(), screen: 'lobby' as const, roomView: { ...roomView, slots }, userSlot: 0 };
+      const { state: next } = transitionLobby(host, { type: 'SET_MODE', mode: 'deathmatch' });
+      expect(next.roomView?.mode).toBe('deathmatch');
+      expect(next.roomView?.slots.map((s) => s.team)).toEqual([Team.A, Team.B]);
+    });
+
     it('only host can change the map', () => {
       const hostState = {
         ...initialLobbyState(),
