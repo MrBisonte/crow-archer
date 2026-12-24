@@ -107,6 +107,22 @@ describe('the dark archer', () => {
     boss.dazeTimer = stunSecs();
     expect(g.bossPoseKey()).not.toMatch(/^attack/);
   });
+
+  it('shows no release when the fight opens, before any volley has flown', () => {
+    // The cooldown starts at the full interval, the same value a shot resets
+    // it to. Read from the cooldown alone, the opening looks like a shot.
+    const boss = fight(2, 'castle');
+    boss.bstate = 'orbit';
+    expect(boss.volleyCD).toBe((g.config() as { darkArcherVolleyInterval: number }).darkArcherVolleyInterval);
+    expect(g.bossPoseKey()).not.toBe('attack3');
+  });
+
+  it('shows the release on the step a volley flies', () => {
+    const boss = drawing();
+    boss.volleyCD = 1e-6;
+    stepPast(1);
+    expect(g.bossPoseKey()).toBe('attack3');
+  });
 });
 
 describe('the dark knight', () => {

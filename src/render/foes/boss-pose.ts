@@ -33,15 +33,21 @@ const BEFORE_THE_RUN = 0.66;
 /** A strike held for a fixed time: the release frame, pinned. */
 const STRIKE: Attack = release(0);
 
+/** Whether the dark archer has loosed a volley yet in this fight. */
+export const Volley = { NONE_YET: 'none-yet', LOOSED: 'loosed' } as const;
+export type Volley = (typeof Volley)[keyof typeof Volley];
+
 /**
  * The dark archer, from its volley cooldown. It counts down only while it
  * orbits, and resets to the full interval the instant the volley flies, so the
- * first moments after a reset are the release.
+ * first moments after a reset are the release. The fight also opens with the
+ * cooldown at the full interval, so a release shows only once `volley` says a
+ * shot has flown.
  */
-export function darkArcherAttack(state: string, volleyCD: number, interval: number): Attack {
+export function darkArcherAttack(state: string, volleyCD: number, interval: number, volley: Volley): Attack {
   if (state !== 'orbit') return NO_ATTACK;
   const sinceShot = interval - volleyCD;
-  if (sinceShot < RELEASE_POSE_SECS) return release(sinceShot);
+  if (volley === Volley.LOOSED && sinceShot < RELEASE_POSE_SECS) return release(sinceShot);
   if (volleyCD < ARCHER_DRAW_SECS) return windup(1 - volleyCD / ARCHER_DRAW_SECS);
   return NO_ATTACK;
 }

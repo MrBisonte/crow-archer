@@ -113,7 +113,7 @@ import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight'
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
 import { bossCanvas, bossFlash, BOSS_TRUE_COLOURS } from '../render/foes/boss-kit';
 import {
-  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing,
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing, Volley,
 } from '../render/foes/boss-pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
@@ -9197,7 +9197,7 @@ function spawnBoss() {
   if (kind === 'dark_archer') {
     boss = {
       ...common, shield: false,
-      volleyCD: CONFIG.darkArcherVolleyInterval,
+      volleyCD: CONFIG.darkArcherVolleyInterval, volley: Volley.NONE_YET,
       bombCD: CONFIG.darkArcherBombInterval,
       skeletonCD: CONFIG.darkArcherSkeletonInterval,
     };
@@ -9626,7 +9626,7 @@ function updateBoss(dt) {
         }
       } else if (boss.kind === 'dark_archer' && boss.bstate === 'orbit') {
         boss.volleyCD -= dt;
-        if (boss.volleyCD <= 0) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; fireBossVolley(); }
+        if (boss.volleyCD <= 0) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; boss.volley = Volley.LOOSED; fireBossVolley(); }
         boss.bombCD -= dt;
         if (boss.bombCD <= 0) { boss.bombCD = CONFIG.darkArcherBombInterval; fireBossBomb(); }
         boss.skeletonCD -= dt;
@@ -14044,7 +14044,7 @@ function trackPosedBoss() {
 function posedBossAttack() {
   if (bossDazePhase() === 'stun') return NO_ATTACK;
   switch (boss.kind) {
-    case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval);
+    case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval, boss.volley);
     case 'dark_knight':
       return darkKnightAttack(boss.bstate, boss.stateTimer, CONFIG.darkKnightOrbitDuration, loopT - bossChargeEndedAt);
     case 'minotaur': return minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
