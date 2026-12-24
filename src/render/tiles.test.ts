@@ -30,7 +30,7 @@ interface Recorder {
   log: Entry[];
 }
 
-const NO_OP_METHODS = ['beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'arc', 'ellipse', 'quadraticCurveTo'];
+const NO_OP_METHODS = ['beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'arc', 'ellipse', 'quadraticCurveTo', 'drawImage'];
 
 function fakeContext(): Recorder {
   const log: Entry[] = [];
@@ -183,14 +183,46 @@ describe('StaticTileLayer', () => {
     Reflect.set(layer, 'g', ground.ctx);
     Reflect.set(layer, 'topG', tops.ctx);
     map.set(1, 1, TILE.TALL_GRASS);
+    layer.draw(fakeContext().ctx);
     const topFills = tops.log.filter((e) => e.kind === 'call' && e.name === 'fillRect');
     expect(topFills).toHaveLength(1);
     expect(ground.log.filter((e) => e.kind === 'call' && e.name === 'fillRect')).toHaveLength(0);
     // Burnt, the tile's top is cleared and nothing is drawn back.
     map.set(1, 1, TILE.ASH);
+    layer.draw(fakeContext().ctx);
     expect(tops.log.filter((e) => e.kind === 'call' && e.name === 'fillRect')).toHaveLength(1);
     expect(tops.log.some((e) => e.kind === 'call' && e.name === 'clearRect'
       && (e.args as number[])[0] === 32 && (e.args as number[])[1] === 32)).toBe(true);
+  });
+
+  it.each(['castle', 'bastion'] as const)('keeps the rest of a %s 2x2 building as it was when one of its tiles burns', (kind) => {
+    const map = new TileMap(4, 4);
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 }, TILE_THEMES[kind]);
+    const { EMPTY, HUT } = TILE;
+    map.reset([[EMPTY, EMPTY, EMPTY, EMPTY], [EMPTY, HUT, HUT, EMPTY], [EMPTY, HUT, HUT, EMPTY], [EMPTY, EMPTY, EMPTY, EMPTY]]);
+    const paintedAt = (r: number, c: number): ReturnType<typeof rectsOf> => {
+      const rec = fakeContext();
+      Reflect.set(layer, 'g', rec.ctx);
+      layer.paintTile(r, c);
+      return rectsOf(rec);
+    };
+    const rest = [[1, 2], [2, 1], [2, 2]] as const;
+    const whole = rest.map(([r, c]) => paintedAt(r, c));
+    map.set(1, 1, TILE.ASH);
+    expect(rest.map(([r, c]) => paintedAt(r, c))).toEqual(whole);
+  });
+
+  it('paints each tile once per frame, however many changes touch it', () => {
+    const map = new TileMap(5, 5);
+    const rec = fakeContext();
+    const layer = new StaticTileLayer(map, { tileSize: 32, hudHeight: 0 });
+    Reflect.set(layer, 'g', rec.ctx);
+    for (let r = 1; r < 4; r++) for (let c = 1; c < 4; c++) map.set(r, c, TILE.ASH);
+    const clears = (): number => rec.log.filter((e) => e.kind === 'call' && e.name === 'clearRect').length;
+    layer.draw(fakeContext().ctx);
+    expect(clears()).toBe(25);
+    layer.draw(fakeContext().ctx);
+    expect(clears()).toBe(25);
   });
 
   it('paints every tile once per map reset, not once per listener', () => {
@@ -336,6 +368,7 @@ describe('AnimatedTileOverlay stays in step with a full rebuild', () => {
       for (let c = 0; c < 4; c++) m.set(3, c, TILE.TREE);
       for (let c = 0; c < 4; c++) m.set(3, c, TILE.ASH);
     }],
+    ['a pond losing a tile', (m) => { m.set(2, 1, TILE.WATER); m.set(2, 2, TILE.WATER); m.set(2, 1, TILE.EMPTY); }],
     ['the same cell rewritten many times', (m) => {
       for (const t of [TILE.WATER, TILE.TREE, TILE.ASH, TILE.WATER, TILE.EMPTY, TILE.TREE]) m.set(2, 2, t);
     }],
@@ -421,7 +454,7 @@ describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
 
   // The budget the hut test above sets, held for every tile of every map in
   // every neighbourhood, since richer art is exactly what spends it.
-  it.each(EVERY_TILE)('paints tile %i in fewer than 80 fills, whatever is around it', (tile) => {
+  it.each(EVERY_TILE)('paints tile %i in fewer than 80 fills, in every neighbourhood tried', (tile) => {
     for (const seed of SEEDS.map((s) => s * 131 + 7))
       for (const at of NEIGHBOURHOODS) {
         const rec = fakeContext();

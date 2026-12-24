@@ -308,15 +308,16 @@ flowchart LR
   back as what burned. A dirt path does not burn
 - **Five maps**, sharing the tile grid and its rules (ROCK still blocks shots
   and movement, WATER still stops you but not arrows), differing in art,
-  generator and who lives there:
+  generator and who lives there. Every map has meadow, flowers and tall grass;
+  all but the bastion have paths; the forest, castle and cavern have oaks:
 
 | Map | Ground | Lives there | Terrain |
 |---|---|---|---|
-| **Forest** | Thresholded noise, scattered cover, then oaks, dirt paths, meadow, flowers and tall grass | Crows | Breakable, grows back |
+| **Forest** | Thresholded noise, scattered cover | Crows | Breakable, grows back |
 | **Castle** | The same noise, denser, reading as pillars | Crows, then the skeleton gauntlet | Breakable, grows back |
 | **Maze** | Recursive backtracker, braided into loops | A scripted rat pack and the Minotaur | **Unbreakable**, and fogged |
 | **Cavern** | Cellular automata grown into chambers | A soldier garrison and its commander | Breakable, grows back |
-| **Bastion** | Two shooting towers behind a stone barrier, open ground between | Ten waves of everything, and your own retinue | Breakable, grows back |
+| **Bastion** | Two shooting towers behind a stone barrier, open ground between | Ten waves of everything, and your own retinue | **Unbreakable** by the player |
 
 - Where you get to choose is deliberately narrow. The multiplayer host picks
   any of the five (**G** forest, **V** castle, **Z** maze, **B** cavern,

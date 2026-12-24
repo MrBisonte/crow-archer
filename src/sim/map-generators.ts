@@ -22,9 +22,9 @@ import { TILE, tilePassable, type TileGrid, type TileId } from './tilemap';
 /**
  * Builds one map's grid.
  *
- * `noise` is offered to every generator and ignored by the ones that do not
- * want it, rather than being threaded conditionally by the caller: the caller
- * does not know which generators are noise-based and should not have to.
+ * Every generator uses `noise`, for the walls or for the ground detail alone, so
+ * both sides of a match have to pass the same one. Null scatters the detail at
+ * random.
  */
 export interface MapGenerator {
   generate(rows: number, cols: number, rng: Rng, noise: Noise2D | null): TileGrid;
@@ -139,7 +139,7 @@ export class MazeTerrain implements MapGenerator {
     };
   }
 
-  /** Noise is unused: a maze is carved, not thresholded. */
+  /** The walls are carved without the noise; only the ground detail follows it. */
   generate(rows: number, cols: number, rng: Rng, noise: Noise2D | null): TileGrid {
     const grid: TileGrid = [];
     for (let r = 0; r < rows; r++) grid[r] = new Array<TileId>(cols).fill(TILE.ROCK);

@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAP_GEN } from '../sim/arena-map';
+import { noiseFor } from '../sim/noise';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
 import { originOf, groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
@@ -42,7 +43,7 @@ const EVERY_RING: readonly TileAt[] = Array.from({ length: 256 }, (_, bits) =>
 
 /** A real cavern, and a site for each of its tiles. */
 function cavern(seed: number): { tile: TileId; site: TileSite }[] {
-  const grid = MAP_GEN.cavern.generate(33, 55, mulberry32(seed), null);
+  const grid = MAP_GEN.cavern.generate(33, 55, mulberry32(seed), noiseFor(seed));
   return grid.flatMap((line, row) => line.map((tile, col) => ({ tile, site: siteAt(row, col, (dr, dc) => grid[row + dr]?.[col + dc]) })));
 }
 

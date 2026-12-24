@@ -2395,9 +2395,9 @@ function generateMap(kind = 'forest') {
   // swaps them, and it runs before the reset below so the map is painted once
   // instead of once per theme.
   events.emit({ type: 'MAP_GENERATED', kind });
-  // MAP_GEN holds a generator per kind, not a density: the maze is carved
-  // rather than thresholded, so the noise source is offered and ignored by
-  // the generators that do not want it. See docs/level-3-maze.md.
+  // MAP_GEN holds a generator per kind, not a density. Every one of them takes
+  // the noise: the maze is carved without it, but its ground detail follows it.
+  // See docs/level-3-maze.md.
   tileMap.reset(MAP_GEN[kind].generate(CONFIG.rows, CONFIG.cols, rng,
     (x, y) => sn.noise2D(x, y)));
   // Regrowth is per-map twice over: which rules apply, and which tiles are
@@ -7033,7 +7033,7 @@ function updateArrows(dt) {
           if (a.type === 'fire') {
             // Burn the tree (a whole oak) to ash, spawn fire patch
             const tc = Math.floor(a.x / CONFIG.tileSize), tr = Math.floor(a.y / CONFIG.tileSize);
-            charTile(tr, tc);
+            if (terrainDestructible()) charTile(tr, tc);
             spawnFire(a.x, a.y);
           } else {
             onArrowMiss();
@@ -7042,8 +7042,8 @@ function updateArrows(dt) {
         } else if (tile === TILE.HUT) {
           const htc = Math.floor(a.x / CONFIG.tileSize), htr = Math.floor(a.y / CONFIG.tileSize);
           if (a.type === 'fire') {
-            // Fire arrow chars the hut to ash
-            tileMap.set(htr, htc, TILE.ASH);
+            // Fire arrow chars the hut to ash, where the map lets terrain break
+            if (terrainDestructible()) tileMap.set(htr, htc, TILE.ASH);
             spawnFire(a.x, a.y);
           } else {
             onArrowMiss();

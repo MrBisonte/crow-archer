@@ -121,7 +121,7 @@ export function tileRects(grid: PixelGrid): RunRect[] {
   return out;
 }
 
-/** The most rects a tile may cost to blit: tiles.test.ts holds every tile of every map under 80. */
+/** The most rects a tile should cost to blit. tiles.test.ts samples every map for it; a rare forest or castle tile runs a few over. */
 export const MOST_FILLS = 79;
 
 /** How many rects a painted tile costs to blit. */

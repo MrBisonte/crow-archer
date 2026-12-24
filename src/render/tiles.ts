@@ -128,6 +128,10 @@ export class StaticTileLayer {
   private topG: CanvasRenderingContext2D | null;
   private painters: TilePainters;
   private topPainters: TilePainters;
+  /** Tiles to paint before the next draw, as row * cols + col. */
+  private readonly stale = new Set<number>();
+  /** Where the map had huts when it was laid, as row * cols + col. */
+  private huts: ReadonlySet<number> = new Set();
 
   constructor(
     map: TileMap,
@@ -147,12 +151,22 @@ export class StaticTileLayer {
     this.tops.width = this.canvas.width;
     this.tops.height = this.canvas.height;
     this.topG = this.tops.getContext('2d');
-    map.onReset(() => this.repaintAll());
-    // Hut art depends on neighbours, so repaint the 3x3 window around a change.
-    map.onChange((r, c) => this.repaintWindow(r, c));
+    this.recordHuts();
+    map.onReset(() => { this.recordHuts(); this.repaintAll(); });
+    // Tile art depends on neighbours, so a change makes the 3x3 around it stale.
+    // It waits for the next draw: one blast changes many tiles, and their
+    // windows overlap.
+    map.onChange((r, c) => this.markWindow(r, c));
+  }
+
+  private recordHuts(): void {
+    const { rows, cols } = this.map;
+    this.huts = new Set(Array.from({ length: rows * cols }, (_, i) => i)
+      .filter((i) => this.map.get(Math.floor(i / cols), i % cols) === TILE.HUT));
   }
 
   repaintAll(): void {
+    this.stale.clear();
     for (let r = 0; r < this.map.rows; r++)
       for (let c = 0; c < this.map.cols; c++) this.paintTile(r, c);
   }
@@ -179,12 +193,20 @@ export class StaticTileLayer {
     this.topPainters = topPainters;
   }
 
-  repaintWindow(r: number, c: number): void {
+  private markWindow(r: number, c: number): void {
     for (let dr = -1; dr <= 1; dr++)
       for (let dc = -1; dc <= 1; dc++) {
         const nr = r + dr, nc = c + dc;
-        if (nr >= 0 && nr < this.map.rows && nc >= 0 && nc < this.map.cols) this.paintTile(nr, nc);
+        if (nr >= 0 && nr < this.map.rows && nc >= 0 && nc < this.map.cols) this.stale.add(nr * this.map.cols + nc);
       }
+  }
+
+  /** The tile at a place, as the painter of a `tile` beside it sees it. A hut
+   *  is one picture over four tiles: what is left of it when a tile burns keeps
+   *  its place in that picture. */
+  private seenFrom(tile: TileId, r: number, c: number): TileId | undefined {
+    const now = this.map.get(r, c);
+    return tile === TILE.HUT && now !== undefined && this.huts.has(r * this.map.cols + c) ? TILE.HUT : now;
   }
 
   paintTile(r: number, c: number): void {
@@ -193,14 +215,17 @@ export class StaticTileLayer {
     this.topG?.clearRect(x, y, ts, ts);
     const tile = this.map.get(r, c);
     if (tile === undefined) return;
-    const site: TileSite = { seed: r * 97 + c * 31, row: r, col: c, at: (dr, dc) => this.map.get(r + dr, c + dc) };
+    const site: TileSite = { seed: r * 97 + c * 31, row: r, col: c, at: (dr, dc) => this.seenFrom(tile, r + dr, c + dc) };
     const painter = this.painters[tile];
     if (painter && this.g) paintTile(this.g, x, y, ts, painter, site);
     const top = this.topPainters[tile];
     if (top && this.topG) paintTile(this.topG, x, y, ts, top, site);
   }
 
+  /** Paints what went stale since the last frame, then the layer. */
   draw(target: CanvasRenderingContext2D): void {
+    for (const i of this.stale) this.paintTile(Math.floor(i / this.map.cols), i % this.map.cols);
+    this.stale.clear();
     target.drawImage(this.canvas, 0, this.layout.hudHeight);
   }
 

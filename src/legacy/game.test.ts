@@ -6577,6 +6577,21 @@ describe("the bastion's terrain rules", () => {
     expect(tiles.get(row, col), 'a blast levelled the barrier').toBe(TILE.ROCK);
   });
 
+  it('keeps a tower whole when a fire arrow hits it', () => {
+    g.setMode('siege');
+    g.go('playing');
+    g.stepSim(1);
+    const { tileSize } = g.config();
+    const t = g.towers()[0];
+    const at = { x: (t.col + 0.5) * tileSize, y: (t.row + 0.5) * tileSize };
+    g.arrows().length = 0;
+    g.arrows().push({ ...at, vx: 0, vy: 0, life: 1, angle: 0, type: 'fire', bounces: 0, trailHistory: [] });
+    g.stepSim(1);
+    expect(g.arrows()).toHaveLength(0);
+    expect(g.fires().length).toBeGreaterThan(0);
+    expect(g.tiles().get(t.row, t.col)).toBe(TILE.HUT);
+  });
+
   it('still lets an enemy bring a tower down, which is a different rule', () => {
     // destructibleTerrain is about what the *player's weapons* may level.
     // A tower falling is the siege's own attrition and goes through
