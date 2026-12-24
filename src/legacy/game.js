@@ -112,6 +112,14 @@ import { ALL_POSES } from '../render/pose';
 import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
 import { RAT_ART, ratEyeGlow } from '../render/foes/rats';
 import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
+import { LOOKS } from '../render/heroes/looks';
+import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
+import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
+import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
+import { bossCanvas, bossFlash, BOSS_TRUE_COLOURS } from '../render/foes/boss-kit';
+import {
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, spinFacing,
+} from '../render/foes/boss-pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
@@ -13884,6 +13892,7 @@ function drawCrowKingFall(seq) {
 }
 
 function drawBoss() {
+  if (bossDeathSeq && boss && POSED_BOSS_ART[boss.kind]) drawFallenBoss();
   if (bossDeathSeq) {
     for (const f of bossDeathSeq.fragments) {
       if (f.alpha <= 0) continue;
@@ -13991,320 +14000,133 @@ function drawBoss() {
   ctx.restore();
 }
 
-/**
- * Castle stage boss 1: a corrupted echo of the player's own Archer, reusing
- * that character's bow-arc-and-string drawing technique (see drawPlayer)
- * scaled up and aimed continuously at the player, plus the corona-pulse and
- * hit-flash techniques from the crow king. New geometry, not new drawing
- * tricks.
- */
-const DARK_ARCHER_SPRITE = { w: 40, h: 42 };
-const DARK_ARCHER_PALETTE = {
-  cloak: '#241030', cloakHi: '#3A1A4A', cloakSh: '#180A22',
-  body: '#382048', bodyHi: '#4A2C5E', bodySh: '#241432', strap: '#120818',
-  head: '#1A0E22', headHi: '#2C1838', hood: '#150A1C', hoodSh: '#0E0614',
-  rune: '#B040E0',
-  edge: '#0A0510',
+// ── Posed bosses ────────────────────────────────────────────────────────────
+//
+// The dark archer, the dark knight and the minotaur are drawn from a Pose, the
+// way a posed hero is: their art is in src/render/foes/, and their fight state
+// is read into an Attack by src/render/foes/boss-pose.ts. Their stride is kept
+// here, from the ground they cover, because the sim keeps no walk phase for
+// them; and the dark knight's cleave needs the moment a charge ended, which
+// the sim does not keep either.
+
+/** Each posed boss's art, by kind. */
+const POSED_BOSS_ART = {
+  dark_archer: DARK_ARCHER_ART, dark_knight: DARK_KNIGHT_ART, minotaur: MINOTAUR_ART,
 };
 
-/**
- * How far down each column of the cloak reaches, repeated across its width.
- * A 40px cloak cut off straight reads as a bucket; a hem torn into tongues
- * is the whole silhouette below the waist, and pixelOutline then seams every
- * tongue on its own.
- */
-const DARK_ARCHER_HEM = [41, 39, 40, 41, 37, 41, 40, 38, 41, 40];
+/** Pixels a posed boss covers in one stride cycle, by kind: about two of its own steps. */
+const BOSS_STRIDE_PX = { dark_archer: 56, dark_knight: 84, minotaur: 48 };
 
-/** No walk cycle, no wing-flap — like the heroes, one static frame plus a
- * live bob is enough. Bow/arm/bowstring stay live below, same reasoning as
- * the player Archer's own bow: real-time aim is gameplay information. */
-function buildDarkArcherGrid() {
-  const C = DARK_ARCHER_PALETTE;
-  const g = makePixelGrid(DARK_ARCHER_SPRITE.w, DARK_ARCHER_SPRITE.h);
+/** The drawn boss's stride and the last state it was seen in, render-side. */
+let bossGait = null, bossGaitOf = null, bossLastState = null;
+/** When the dark knight's last charge ended, on the loop clock. */
+let bossChargeEndedAt = -Infinity;
 
-  // Cloak — widens from the shoulders down to a hem torn into tongues
-  // (see DARK_ARCHER_HEM), with fold shadows down the drop of the cloth
-  for (let y = 14; y <= 41; y++) {
-    const halfW = Math.round(10 + 9 * ((y - 14) / 27));
-    for (let x = 20 - halfW; x < 20 + halfW; x++) {
-      if (y > DARK_ARCHER_HEM[((x % DARK_ARCHER_HEM.length) + DARK_ARCHER_HEM.length) % DARK_ARCHER_HEM.length]) continue;
-      setPixel(g, x, y, C.cloak);
-    }
+/** Brings the stride and the state log up to date. Called once per drawn frame. */
+function trackPosedBoss() {
+  if (bossGaitOf !== boss) {
+    bossGaitOf = boss; bossGait = null; bossLastState = boss.bstate; bossChargeEndedAt = -Infinity;
   }
-  for (const x of [7, 13, 27, 33]) pixelRect(g, x, 22, 1, 19, C.cloakSh);
-
-  // Body panel, under the hood: lit down one side, shaded down the other,
-  // with the quiver strap and belt that break up its middle
-  pixelRect(g, 10, 18, 20, 16, C.body);
-  pixelRect(g, 10, 18, 4, 16, C.bodyHi);
-  pixelRect(g, 26, 18, 4, 16, C.bodySh);
-  pixelCurve(g, [11, 20], [20, 25], [29, 31], C.strap, 30);
-  pixelRect(g, 10, 30, 20, 2, C.strap);
-  pixelRect(g, 18, 30, 4, 2, C.rune); // belt buckle, the one lit accent
-
-  // Head, with the hood's brim shadowing its top
-  pixelEllipse(g, 20, 10, 9, 9, C.head);
-  pixelEllipse(g, 20, 15, 5, 3, C.headHi);
-  pixelRect(g, 12, 8, 16, 2, C.hoodSh);
-
-  // Collar — the head is as wide as the shoulders, so the whole upper half
-  // is one silhouette until something cuts across it
-  pixelRect(g, 11, 17, 18, 2, C.cloakHi);
-  setPixel(g, 13, 18, C.rune); setPixel(g, 26, 18, C.rune); // cloak clasps
-
-  // Hood — peaked rather than a flat lid, drawn last so it sets the face back
-  for (let y = 0; y <= 7; y++) {
-    const halfW = Math.round(4 + 6 * (y / 7));
-    pixelRect(g, 20 - halfW, y, halfW * 2, 1, C.hood);
+  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind]);
+  if (boss.bstate !== bossLastState) {
+    if (bossLastState === 'charge') bossChargeEndedAt = loopT;
+    bossLastState = boss.bstate;
   }
-  pixelRect(g, 11, 6, 18, 1, C.cloakHi); // lit brim
-
-  return pixelOutline(g, C.edge);
 }
 
-let _darkArcherGrid = null;
-function darkArcherGrid() { return _darkArcherGrid || (_darkArcherGrid = buildDarkArcherGrid()); }
-
-function drawDarkArcher() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const bobY = 1.2 * Math.sin(loopT * 1.2);
-  const aimAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
-
-  ctx.save(); ctx.translate(bx, by);
-
-  // Ground shadow
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.ellipse(0, 24, 20, 5, 0, 0, Math.PI*2); ctx.fill();
-
-  // Corona — dark magic aura
-  const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
-  ctx.shadowColor = '#B040E0'; ctx.shadowBlur = 20 + 8 * pulse;
-  ctx.fillStyle = `rgba(176,64,224,${(0.16 + 0.10*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, bobY, 30 + 4*pulse, 0, Math.PI*2); ctx.fill();
-  ctx.shadowBlur = 0;
-
-  if (boss.hitFlash > 0) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 16, 26, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
+/** The posed boss's attack this frame. A stunned minotaur is not attacking, whatever state the stun left him in. */
+function posedBossAttack() {
+  switch (boss.kind) {
+    case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval);
+    case 'dark_knight':
+      return darkKnightAttack(boss.bstate, boss.stateTimer, CONFIG.darkKnightOrbitDuration, loopT - bossChargeEndedAt);
+    case 'minotaur':
+      return bossDazePhase() === 'stun' ? NO_ATTACK : minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
+    default: return NO_ATTACK;
   }
+}
 
-  // Pixel-art cloak/body/head (see buildDarkArcherGrid)
-  const daDx = -(DARK_ARCHER_SPRITE.w) / 2, daDy = -24 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas('darkarcher', darkArcherGrid(), DARK_ARCHER_SPRITE.w, DARK_ARCHER_SPRITE.h), daDx, daDy);
+/** The pose the posed boss is drawn in this frame, by the rule the heroes use. */
+function posedBossPose() {
+  return selectPose({
+    life: boss.bstate === 'dead' && bossDeathSeq ? down(bossDeathSeq.timer) : ALIVE,
+    hurt: boss.hitFlash > 0 ? struck(0) : UNHURT,
+    attack: posedBossAttack(),
+    motion: bossGait ? bossGait.motion : Motion.STILL,
+    walkPhase: bossGait ? bossGait.phase : 0,
+    clock: loopT,
+  });
+}
 
-  // Eyes — same glow-stamp technique as the skeleton's
-  const eyeStamp = glowDotStamp('#B040E0', 1.4, 4);
-  ctx.drawImage(eyeStamp, daDx + 15 - eyeStamp.width/2, daDy + 9 - eyeStamp.height/2);
-  ctx.drawImage(eyeStamp, daDx + 21 - eyeStamp.width/2, daDy + 9 - eyeStamp.height/2);
+/**
+ * Which way the posed boss faces. The art faces +x; `boss.facing` is 1 when
+ * the player is to the LEFT, so it is turned over. A charge faces its line,
+ * and a whirlwind spins.
+ */
+function posedBossFacing() {
+  if (boss.kind === 'dark_knight' && boss.bstate === 'whirlwind') return spinFacing(loopT);
+  if (boss.kind === 'dark_knight' && boss.bstate === 'charge' && boss.chargeTarget) return boss.chargeTarget.x >= boss.x ? 1 : -1;
+  if (boss.kind === 'minotaur' && (boss.bstate === 'wind' || boss.bstate === 'charge')) return boss.chargeDX >= 0 ? 1 : -1;
+  return boss.facing === -1 ? 1 : -1;
+}
 
-  // Bow arm, drawn toward the player
-  const gx = Math.cos(aimAngle) * 16, gy = bobY + Math.sin(aimAngle) * 16;
-  ctx.strokeStyle = '#1A0E22'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, bobY - 2); ctx.lineTo(gx, gy); ctx.stroke();
+/** Draws a posed boss's body at the context's origin, facing +x, and the glow over its eyes. */
+function paintPosedBoss(art, pose, flashOn) {
+  const look = lookFor(art.name);
+  const body = bossCanvas(art, pose, look, flashOn ? bossFlash('#ffffff') : BOSS_TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
+  const eyes = art.rig(pose, look);
+  if (flashOn || eyes.eyes.length === 0) return;
+  const ex = eyes.eyes.reduce((s, e) => s + e.x, 0) / eyes.eyes.length + 0.5;
+  const ey = eyes.eyes.reduce((s, e) => s + e.y, 0) / eyes.eyes.length + 0.5;
+  const stamp = glowDotStamp(eyes.glow, 1.4, 4);
+  ctx.drawImage(stamp, ex - stamp.width / 2, ey - stamp.height / 2);
+}
 
-  // Bow
-  ctx.strokeStyle = '#0A0510'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(gx, gy, 14, aimAngle - Math.PI/2, aimAngle + Math.PI/2); ctx.stroke();
+/** The flicker every body's hit flash uses: on for alternate twentieths of a second. */
+const posedBossFlashOn = () => boss.hitFlash > 0 && Math.floor(boss.hitFlash * 20) % 2 === 0;
 
-  // Bowstring — glowing, permanently drawn taut
-  const topX = gx + Math.cos(aimAngle - Math.PI/2)*14, topY = gy + Math.sin(aimAngle - Math.PI/2)*14;
-  const botX = gx + Math.cos(aimAngle + Math.PI/2)*14, botY = gy + Math.sin(aimAngle + Math.PI/2)*14;
-  const nockX = gx - Math.cos(aimAngle) * 6, nockY = gy - Math.sin(aimAngle) * 6;
-  ctx.shadowColor = '#B040E0'; ctx.shadowBlur = 6;
-  ctx.strokeStyle = '#D080F0'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(nockX, nockY); ctx.lineTo(botX, botY); ctx.stroke();
-  ctx.shadowBlur = 0;
-
+/**
+ * A posed boss falling through its death frames, inside the death sequence:
+ * the burst plays over it, and it fades with the frozen crows.
+ */
+function drawFallenBoss() {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, bossDeathSeq.frozenAlpha);
+  ctx.translate(Math.round(bossDeathSeq.bx), Math.round(bossDeathSeq.by + CONFIG.hudHeight));
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(POSED_BOSS_ART[boss.kind], posedBossPose(), false);
   ctx.restore();
 }
 
 /**
- * Castle stage boss 2: a corrupted echo of the player's own Knight, reusing
- * that character's plate-armor silhouette and the world-to-local angle
- * remap it thrusts its spear with (see drawKnight), scaled up, plus the
- * corona-pulse and hit-flash techniques from the crow king.
+ * Castle stage boss 1: a corrupted echo of the player's own Archer, posed
+ * (see src/render/foes/dark-archer.ts). He draws before each volley and
+ * looses on it, so the shot is telegraphed by the body rather than by a bow
+ * that was always drawn.
  */
-const MINOTAUR_SPRITE = { w: 26, h: 34 };
-const MINOTAUR_PALETTE = {
-  hide:    '#6B4A32',
-  hideHi:  '#8A6242',
-  hideDk:  '#43301F',
-  muscle:  '#7A563A',
-  horn:    '#E8DCC2',
-  hornDk:  '#A89777',
-  hoof:    '#2A1E14',
-  eye:     '#FF3010',
-  ring:    '#C8A040',
-};
+function drawDarkArcher() {
+  trackPosedBoss();
+  const pose = posedBossPose();
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
-/**
- * A hero's build wearing a bull's head, drawn at the same 1x pixel scale as
- * every other sprite and simply taller: 26x34 against a hero's 20x24, which is
- * the 50% ceiling asked for and still leaves room to slip past in a 64px
- * corridor.
- *
- * Deliberately humanoid. The threat is that it is the same kind of thing you
- * are, and bigger, not that it is a monster filling the passage.
- */
-function buildMinotaurGrid(frame) {
-  const C = MINOTAUR_PALETTE;
-  const g = makePixelGrid(MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h);
-  const swing = frame === 'a' ? 3 : frame === 'b' ? -3 : 0;
+  // Ground shadow, under the soles.
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath(); ctx.ellipse(0, 17, 20, 5, 0, 0, Math.PI*2); ctx.fill();
 
-  /**
-   * A two-pixel limb. A quadratic sampled once per few pixels of its length
-   * leaves a dotted line, and at 26x34 a dotted line reads as damage rather
-   * than as a leg; the sample count here is well over the curve's length, so
-   * every step lands on a cell adjacent to the last.
-   */
-  const limb = (p0, p1, p2, c) => {
-    pixelCurve(g, p0, p1, p2, c, 24);
-    pixelCurve(g, [p0[0] + 1, p0[1]], [p1[0] + 1, p1[1]], [p2[0] + 1, p2[1]], c, 24);
-  };
+  // Corona: dark magic round the body, in the colour his eyes burn.
+  const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
+  const fire = DARK_ARCHER_ART.rig(pose, lookFor(DARK_ARCHER_ART.name)).glow;
+  ctx.shadowColor = fire; ctx.shadowBlur = 20 + 8 * pulse;
+  ctx.fillStyle = fire; ctx.globalAlpha = 0.14 + 0.08 * pulse;
+  ctx.beginPath(); ctx.arc(0, -14, 36 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
 
-  // Legs, digitigrade-ish, ending in hooves over a fetlock band. The stride
-  // is a third of the arms' swing: at the full swing the two feet land on
-  // the same column, which was invisible while the legs were dotted lines
-  // and reads as one leg the moment they are solid.
-  // Hooves sit a column apart at every stride: this sprite skips the
-  // pixelOutline pass, so two adjacent hooves in one colour fuse into a
-  // single bar with nothing to seam them.
-  const stride = swing / 3;
-  limb([9, 22], [9 + stride * 0.4, 27], [9 + stride, 31], C.muscle);
-  limb([16, 22], [16 - stride * 0.4, 27], [16 - stride, 31], C.muscle);
-  pixelRect(g, 9 + stride, 30, 2, 1, C.hideDk);
-  pixelRect(g, 16 - stride, 30, 2, 1, C.hideDk);
-  pixelRect(g, 8 + stride, 31, 4, 3, C.hoof);
-  pixelRect(g, 15 - stride, 31, 4, 3, C.hoof);
-
-  // Torso: broad chest tapering to the waist
-  pixelRect(g, 7, 12, 12, 8, C.hide);
-  pixelRect(g, 8, 20, 10, 3, C.hideDk);
-  pixelRect(g, 9, 13, 8, 4, C.hideHi);
-  // Pectoral shading, one ab line under it, and the belt over the waist
-  pixelRect(g, 12, 13, 1, 6, C.hideDk);
-  pixelRect(g, 9, 18, 8, 1, C.hideDk);
-  pixelRect(g, 8, 20, 10, 1, C.ring);
-
-  // Arms, swinging opposite the legs, each with a shoulder cap
-  limb([5, 13], [2, 17 + swing], [2, 21 + swing], C.muscle);
-  limb([19, 13], [22, 17 - swing], [22, 21 - swing], C.muscle);
-  pixelRect(g, 5, 12, 3, 2, C.hideHi);
-  pixelRect(g, 18, 12, 3, 2, C.hideHi);
-  pixelRect(g, 1, 21 + swing, 4, 3, C.hideDk);
-  pixelRect(g, 21, 21 - swing, 4, 3, C.hideDk);
-
-  // Neck
-  pixelRect(g, 11, 10, 4, 3, C.hideDk);
-
-  // Bull skull: broad muzzle, heavy brow, and the eyes under it — the one
-  // palette entry this sprite declared and never used
-  pixelEllipse(g, 13, 6, 6, 5, C.hide);
-  pixelRect(g, 10, 7, 7, 4, C.hideHi);       // muzzle plate
-  pixelRect(g, 11, 10, 5, 1, C.hideDk);      // mouth line
-  setPixel(g, 11, 8, C.hideDk); setPixel(g, 15, 8, C.hideDk);   // nostrils
-  pixelRect(g, 8, 3, 11, 2, C.hideDk);       // brow ridge
-  setPixel(g, 10, 5, C.eye); setPixel(g, 16, 5, C.eye);
-
-  // Horns, sweeping out and up — two cells thick and densely sampled, for
-  // the same reason the limbs are
-  for (const dy of [0, 1]) {
-    pixelCurve(g, [7, 4 + dy], [3, 2 + dy], [1, 0 + dy], C.horn, 16);
-    pixelCurve(g, [19, 4 + dy], [23, 2 + dy], [25, 0 + dy], C.horn, 16);
-  }
-  setPixel(g, 1, 0, C.hornDk); setPixel(g, 25, 0, C.hornDk);
-  setPixel(g, 2, 1, C.hornDk); setPixel(g, 24, 1, C.hornDk);
-  // Nose ring, the one bit of gear
-  pixelEllipse(g, 13, 12, 2, 1, C.ring);
-
-  return g;
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(DARK_ARCHER_ART, pose, posedBossFlashOn());
+  ctx.restore();
 }
-
-let _minotaurGrids = {};
-function minotaurGrid(frame) {
-  return _minotaurGrids[frame] || (_minotaurGrids[frame] = buildMinotaurGrid(frame));
-}
-
-const DARK_KNIGHT_SPRITE = { w: 40, h: 70 };
-const DARK_KNIGHT_PALETTE = {
-  leg: '#141018', legHi: '#2A2430',
-  torso: '#241820', torsoHi: '#3A2030',
-  pauldron: '#1A1018', pauldronHi: '#3A2838',
-  helm: '#1A1018', helmHi: '#3A2838',
-  visor: '#B040E0', crest: '#5A1030', crestHi: '#8A1A48',
-  rivet: '#6A5A70',
-  edge: '#0A0510',
-};
-
-/** No walk cycle — like the heroes, one static frame plus a live bob. The
- * whirlwind visual and the spear (rotates with aim, extends on a charge)
- * stay live below, same reasoning as the player Knight's own spear. */
-function buildDarkKnightGrid() {
-  const C = DARK_KNIGHT_PALETTE;
-  const g = makePixelGrid(DARK_KNIGHT_SPRITE.w, DARK_KNIGHT_SPRITE.h);
-
-  // Great helm — rect body with a domed top
-  pixelRect(g, 10, 10, 20, 18, C.helm);
-  pixelEllipse(g, 20, 10, 10, 7, C.helm);
-  pixelRect(g, 10, 8, 20, 3, C.helmHi);
-  for (const x of [12, 17, 23, 28]) setPixel(g, x, 9, C.rivet);
-
-  // Crest — a plume standing on the dome, and it has to go down *after* the
-  // helm: drawn before it, the dome swallowed everything but its top two
-  // rows, which is why this boss had no crest to speak of.
-  pixelTriangleUp(g, 20, 6, 5, 7, C.crest);
-  pixelRect(g, 19, 1, 2, 5, C.crestHi);
-
-  // Visor — a nasal bar splits the eye slit and the breath slit below is
-  // barred into a grille, the same read as the player Knight's helm. That
-  // resemblance is the point: this boss is his echo.
-  pixelRect(g, 12, 16, 16, 3, C.visor);
-  pixelRect(g, 19, 16, 2, 3, C.helm);
-  pixelRect(g, 14, 21, 11, 3, C.visor);
-  for (const x of [17, 20, 23]) pixelRect(g, x, 21, 1, 3, C.helm);
-  pixelRect(g, 12, 26, 16, 2, C.pauldronHi); // gorget under the helm
-
-  // Pauldrons, banded into lames and spiked on the outer edge
-  pixelTriangleUp(g, 3, 29, 3, 6, C.pauldron);
-  pixelTriangleUp(g, 36, 29, 3, 6, C.pauldron);
-  pixelRect(g, 0, 28, 8, 11, C.pauldron);
-  pixelRect(g, 32, 28, 8, 11, C.pauldron);
-  pixelRect(g, 0, 28, 8, 3, C.pauldronHi);
-  pixelRect(g, 32, 28, 8, 3, C.pauldronHi);
-  pixelRect(g, 0, 34, 8, 1, C.helmHi);
-  pixelRect(g, 32, 34, 8, 1, C.helmHi);
-
-  // Torso — a centre ridge, a belt, and lames stepped down the belly. Left
-  // plain it is twenty-six unbroken rows of one colour, the flattest run of
-  // pixels in the file.
-  pixelRect(g, 5, 28, 30, 26, C.torso);
-  pixelRect(g, 8, 30, 10, 9, C.torsoHi);
-  pixelRect(g, 19, 28, 2, 13, C.torsoHi);
-  pixelRect(g, 5, 41, 30, 2, C.helm);
-  pixelRect(g, 17, 41, 6, 2, C.crest);
-  for (const y of [45, 48, 51]) pixelRect(g, 5, y, 30, 1, C.helm);
-
-  // Legs, with a knee cop, a greave band and a sabaton wider than the shin
-  pixelRect(g, 7, 52, 11, 16, C.leg);
-  pixelRect(g, 22, 52, 11, 16, C.leg);
-  pixelRect(g, 7, 52, 11, 3, C.legHi);
-  pixelRect(g, 22, 52, 11, 3, C.legHi);
-  pixelRect(g, 8, 58, 9, 2, C.legHi);
-  pixelRect(g, 23, 58, 9, 2, C.legHi);
-  pixelRect(g, 7, 64, 11, 1, C.pauldronHi);
-  pixelRect(g, 22, 64, 11, 1, C.pauldronHi);
-  pixelRect(g, 6, 66, 13, 3, C.helm);
-  pixelRect(g, 21, 66, 13, 3, C.helm);
-  pixelRect(g, 6, 66, 13, 1, C.pauldronHi);
-  pixelRect(g, 21, 66, 13, 1, C.pauldronHi);
-
-  return pixelOutline(g, C.edge);
-}
-
-let _darkKnightGrid = null;
-function darkKnightGrid() { return _darkKnightGrid || (_darkKnightGrid = buildDarkKnightGrid()); }
 
 /**
  * Every baked pixel-art grid this module owns, in one place.
@@ -14325,26 +14147,34 @@ const POSE_KEYS = ALL_POSES.map(poseKey);
 /** The pose a key names, for building a posed sprite by its key. */
 function poseByKey(key) { return ALL_POSES.find((p) => poseKey(p) === key) || ALL_POSES[0]; }
 
+/** The pose a key names. Only a test asks by key, and an unknown one is a mistake in the test. */
+function poseOfKey(key) {
+  const pose = ALL_POSES.find((p) => poseKey(p) === key);
+  if (!pose) throw new Error(`no pose keyed "${key}"; the keys are ${POSE_KEYS.join(', ')}`);
+  return pose;
+}
+
 const SPRITE_GRIDS = {
   crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseByKey(frame), kind, 'a') },
   rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseByKey(frame), kind, 'a') },
   crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
-  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildMinotaurGrid(frame) },
-  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['dark_archer'],           frames: ['still'],   build: () => buildDarkArcherGrid() },
-  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: ['dark_knight'],           frames: ['still'],   build: () => buildDarkKnightGrid() },
+  // The posed bosses: a look for a kind and a pose key for a frame.
+  minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },
+  darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => DARK_ARCHER_ART.grid(poseOfKey(key), look) },
+  darkknight: { sprite: DARK_KNIGHT_SPRITE, kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => DARK_KNIGHT_ART.grid(poseOfKey(key), look) },
 };
 
+/**
+ * Castle stage boss 2: a corrupted echo of the player's own Knight, posed
+ * (see src/render/foes/dark-knight.ts). He raises the blade at the end of
+ * the lead-in, carries it overhead down the charge and cleaves where it ends;
+ * in a whirlwind he spins with it held out.
+ */
 function drawDarkKnight() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const bobY = 1.2 * Math.sin(loopT * 1.2);
-  const facing = boss.facing || 1;
-  const charging = boss.bstate === 'charge';
-  const aimAngle = charging && boss.chargeTarget
-    ? Math.atan2(boss.chargeTarget.y - boss.y, boss.chargeTarget.x - boss.x)
-    : Math.atan2(player.y - boss.y, player.x - boss.x);
-
-  ctx.save(); ctx.translate(bx, by); ctx.scale(facing, 1);
+  trackPosedBoss();
+  const pose = posedBossPose();
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
   // Whirlwind visual (behind the body) — same three-rotating-arcs technique
   // as the player's own whirlwind (see drawKnight), in the dark knight's own
@@ -14367,38 +14197,20 @@ function drawDarkKnight() {
     }
   }
 
-  // Ground shadow
+  // Ground shadow, under the soles.
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.ellipse(0, 26, 22, 6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 24, 24, 6, 0, 0, Math.PI*2); ctx.fill();
 
   // Corona — dark magic aura, redder than the archer's
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
   ctx.shadowColor = '#FF1F1F'; ctx.shadowBlur = 20 + 8 * pulse;
-  ctx.fillStyle = `rgba(140,20,20,${(0.18 + 0.12*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, bobY, 32 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = `rgba(140,20,20,${(0.16 + 0.10*pulse).toFixed(2)})`;
+  ctx.beginPath(); ctx.arc(0, -26, 48 + 4*pulse, 0, Math.PI*2); ctx.fill();
   ctx.shadowBlur = 0;
 
-  if (boss.hitFlash > 0) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(0, bobY, 20, 28, 0, 0, Math.PI*2); ctx.fill();
-    ctx.restore(); return;
-  }
-
-  // Pixel-art armor (see buildDarkKnightGrid)
-  const dkDx = -(DARK_KNIGHT_SPRITE.w) / 2, dkDy = -44 + Math.round(bobY);
-  ctx.drawImage(spriteCanvas('darkknight', darkKnightGrid(), DARK_KNIGHT_SPRITE.w, DARK_KNIGHT_SPRITE.h), dkDx, dkDy);
-
-  // Spear — extends forward on a charge
-  ctx.save();
-  ctx.rotate(mirrorAngle(aimAngle, facing));
-  ctx.translate(charging ? 14 : 0, 0);
-  ctx.strokeStyle = '#2A2018'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(30, 0); ctx.stroke();
-  ctx.fillStyle = '#B0B0C0';
-  ctx.beginPath(); ctx.moveTo(30, 0); ctx.lineTo(22, -5); ctx.lineTo(22, 5); ctx.closePath(); ctx.fill();
-  ctx.restore();
-
+  ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(DARK_KNIGHT_ART, pose, posedBossFlashOn());
   ctx.restore();
 }
 
@@ -14461,17 +14273,15 @@ function drawCommander() {
 }
 
 function drawMinotaur() {
-  const bx = boss.x, by = boss.y + CONFIG.hudHeight;
-  const flashOn = boss.hitFlash > 0 && Math.floor(boss.hitFlash * 20) % 2 === 0;
+  trackPosedBoss();
+  const pose = posedBossPose();
   const stunned = bossDazePhase() === 'stun';
-  const frame = animFrame3(boss.wingPhase);
-  const grid = minotaurGrid(frame);
 
-  ctx.save(); ctx.translate(bx, by);
+  ctx.save(); ctx.translate(Math.round(boss.x), Math.round(boss.y + CONFIG.hudHeight));
 
   // Ground shadow, wider than a hero's because he is
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 16, 13, 3.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 15, 16, 4, 0, 0, Math.PI*2); ctx.fill();
 
   // Windup tell: dust kicking back and a red glow building at the horns
   if (boss.bstate === 'wind') {
@@ -14479,7 +14289,7 @@ function drawMinotaur() {
     ctx.globalAlpha = 0.30 + 0.35 * t;
     ctx.shadowColor = '#FF3010'; ctx.shadowBlur = 8 + 14 * t;
     ctx.strokeStyle = '#FF3010'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 15 + 6 * t, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -12, 18 + 6 * t, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0; ctx.globalAlpha = 1;
     // The line he is about to run down, so the tell is directional, not just loud
     ctx.globalAlpha = 0.25 + 0.3 * t;
@@ -14502,30 +14312,21 @@ function drawMinotaur() {
     ctx.globalAlpha = 1;
   }
 
-  const dx = -MINOTAUR_SPRITE.w / 2, dy = -MINOTAUR_SPRITE.h + 16;
-  const cvs = flashOn
-    ? spriteFlashCanvas(`minotaur|${frame}`, grid, MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h, '#ffffff')
-    : spriteCanvas(`minotaur|${frame}`, grid, MINOTAUR_SPRITE.w, MINOTAUR_SPRITE.h);
-  ctx.save(); ctx.scale(boss.facing, 1);
-  ctx.drawImage(cvs, boss.facing === 1 ? dx : dx, dy);
+  ctx.save(); ctx.scale(posedBossFacing(), 1);
+  paintPosedBoss(MINOTAUR_ART, pose, posedBossFlashOn());
   ctx.restore();
-
-  // Eyes, stamped over the skull
-  const eye = glowDotStamp(MINOTAUR_PALETTE.eye, 1, 4);
-  ctx.drawImage(eye, dx + 10 - eye.width/2, dy + 6 - eye.height/2);
-  ctx.drawImage(eye, dx + 16 - eye.width/2, dy + 6 - eye.height/2);
 
   // Stunned: the one thing a hit actually does, so it reads loudly
   if (stunned) {
     const p = 0.5 + 0.5 * Math.sin(loopT * 12);
     ctx.shadowColor = '#FFD040'; ctx.shadowBlur = 10 + 6 * p;
     ctx.strokeStyle = `rgba(255,208,64,${(0.65 + 0.3*p).toFixed(2)})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -22, 12, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -44, 12, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
     for (let k = 0; k < 3; k++) {
       const a = loopT * 5 + (k / 3) * Math.PI * 2;
       ctx.fillStyle = '#FFD040';
-      ctx.fillRect(Math.cos(a) * 12 - 1, -22 + Math.sin(a) * 5 - 1, 2, 2);
+      ctx.fillRect(Math.cos(a) * 12 - 1, -44 + Math.sin(a) * 5 - 1, 2, 2);
     }
   }
 
@@ -15016,7 +14817,7 @@ const EDGE_TICK_MAX = 8;
 
 /** A boss ticks in its own eye colour, like every other threat marker. */
 function bossTickColor() {
-  return boss.kind === 'minotaur' ? MINOTAUR_PALETTE.eye : '#B040E0';
+  return boss.kind === 'minotaur' ? MINOTAUR_ART.rig({ kind: 'idle', frame: 0 }, lookFor('minotaur')).glow : '#B040E0';
 }
 
 function drawEdgeTicks() {
