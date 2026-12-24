@@ -9,7 +9,6 @@
 
 import { makePixelGrid, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
-import type { Look } from '../heroes/looks';
 import { FOOT_SPRITE, GROUND, HIP_Y, bodyOf, isLying, upperOf, type Body } from './figure';
 import { FOOT_KITS, paintChestCross, sleeveOf, type FootKind, type Kit, type Scene } from './kits';
 import { layDown, limb, stamp, type Cell, type Palette } from './paint';
@@ -27,28 +26,28 @@ const RANK_AT: Cell = { x: TORSO_AT.x + 1, y: TORSO_AT.y + 1 };
 const add = (a: Cell, x: number, y: number): Cell => ({ x: a.x + x, y: a.y + y });
 
 /** The body above the legs: skirt, torso, head and rank. Used standing and, turned, lying. */
-function paintUpper(g: PixelGrid, kit: Kit, look: Look, pal: Palette, body: Body, u: Cell): void {
-  paintSkirt(g, pal, { x: TORSO_AT.x + u.x, y: HIP_Y + body.drop }, HIP_Y + body.drop + kit.hem[look], body.sway, kit.stripe[look]);
-  stamp(g, kit.torso[look], TORSO_AT.x + u.x, TORSO_AT.y + u.y, pal);
-  const head = kit.head[look];
+function paintUpper(g: PixelGrid, kit: Kit, pal: Palette, body: Body, u: Cell): void {
+  paintSkirt(g, pal, { x: TORSO_AT.x + u.x, y: HIP_Y + body.drop }, HIP_Y + body.drop + kit.hem, body.sway);
+  stamp(g, kit.torso, TORSO_AT.x + u.x, TORSO_AT.y + u.y, pal);
+  const head = kit.head;
   const hx = HEAD_AT.x + u.x - body.headBack, hy = HEAD_AT.y + u.y;
   stamp(g, head.rows, hx, hy, pal);
   if (body.eye !== 'open') stamp(g, body.eye === 'shut' ? EYE_SHUT : EYE_WINCE, hx + head.eye.x - 1, hy + head.eye.y, pal);
-  if (kit.chest === 'cross') paintChestCross(g, u, look);
+  if (kit.chest === 'cross') paintChestCross(g, u);
   paintRankStrap(g, pal, add(RANK_AT, u.x, u.y));
 }
 
-function paintStanding(g: PixelGrid, kind: FootKind, look: Look, pal: Palette, pose: Pose, body: Body, rank: number): void {
+function paintStanding(g: PixelGrid, kind: FootKind, pal: Palette, pose: Pose, body: Body, rank: number): void {
   const kit = FOOT_KITS[kind];
   const u = upperOf(body);
-  const s: Scene = { g, pal, look, pose, body, far: add(FAR_SHOULDER, u.x, u.y), near: add(NEAR_SHOULDER, u.x, u.y) };
+  const s: Scene = { g, pal, pose, body, far: add(FAR_SHOULDER, u.x, u.y), near: add(NEAR_SHOULDER, u.x, u.y) };
   kit.paint(s, 'behind');
   const far = kit.farArm(s);
-  limb(g, s.far, far.elbow, far.hand, 3, sleeveOf(pal, look, 'far', kind === 'priest' ? 'robe' : 'kit'));
+  limb(g, s.far, far.elbow, far.hand, 3, sleeveOf(pal, 'far'));
   paintHand(g, far.hand, pal);
   paintLeg(g, body.back, farHose(pal), pal);
   paintLeg(g, body.front, nearHose(pal), pal);
-  paintUpper(g, kit, look, pal, body, u);
+  paintUpper(g, kit, pal, body, u);
   kit.paint(s, 'front');
   paintRankStuds(g, pal, rank, add(RANK_AT, u.x, u.y));
 }
@@ -66,10 +65,10 @@ const REST: Body = {
  * 32 columns. Falling lies a row off the ground with the weapon in the air;
  * still lies on it with the weapon beside.
  */
-function paintLying(g: PixelGrid, kind: FootKind, look: Look, pal: Palette, settled: 'falling' | 'still', rank: number): void {
+function paintLying(g: PixelGrid, kind: FootKind, pal: Palette, settled: 'falling' | 'still', rank: number): void {
   const kit = FOOT_KITS[kind];
   const floor = GROUND - (settled === 'falling' ? 1 : 0);
-  kit.dropped(g, pal, look, floor, settled);
+  kit.dropped(g, pal, floor, settled);
   // Far leg straight along the ground, near leg bent at the knee.
   limb(g, { x: 20, y: floor - 2 }, { x: 25, y: floor - 2 }, { x: 27, y: floor - 2 }, 3, farHose(pal));
   paintBoot(g, 27, floor, 2, pal);
@@ -77,23 +76,23 @@ function paintLying(g: PixelGrid, kind: FootKind, look: Look, pal: Palette, sett
   limb(g, { x: 20, y: floor - 3 }, knee, { x: 26, y: floor - 3 }, 3, nearHose(pal));
   paintBoot(g, 26, floor - 1, 2, pal);
   const up = makePixelGrid(FOOT_SPRITE.w, FOOT_SPRITE.h);
-  paintUpper(up, kit, look, pal, REST, { x: 0, y: 0 });
+  paintUpper(up, kit, pal, REST, { x: 0, y: 0 });
   paintRankStuds(up, pal, rank, RANK_AT);
   layDown(up, g, { x: 16, y: HIP_Y + 2 }, { x: 22, y: floor - 6 });
   // The near arm thrown up as the body lands; once still it lies at the side, hidden.
   if (settled === 'falling') {
     const sh = { x: 13, y: floor - 7 };
     const hand = { x: 18, y: floor - 12 };
-    limb(g, sh, { x: 15, y: floor - 11 }, hand, 3, sleeveOf(pal, look, 'near', kind === 'priest' ? 'robe' : 'kit'));
+    limb(g, sh, { x: 15, y: floor - 11 }, hand, 3, sleeveOf(pal, 'near'));
     paintHand(g, hand, pal);
   }
 }
 
-/** One guard on foot, in one pose and look, at one rank, outlined. Not memoized: `../guard-grids.ts` is. */
-export function buildFootGuard(kind: FootKind, pose: Pose, look: Look, pal: Palette, rank: number): PixelGrid {
+/** One guard on foot, in one pose, at one rank, outlined. Not memoized: `../guard-grids.ts` is. */
+export function buildFootGuard(kind: FootKind, pose: Pose, pal: Palette, rank: number): PixelGrid {
   const g = makePixelGrid(FOOT_SPRITE.w, FOOT_SPRITE.h);
   const body = bodyOf(pose, FOOT_KITS[kind].stance);
-  if (isLying(body)) paintLying(g, kind, look, pal, body.settled, rank);
-  else paintStanding(g, kind, look, pal, pose, body, rank);
+  if (isLying(body)) paintLying(g, kind, pal, body.settled, rank);
+  else paintStanding(g, kind, pal, pose, body, rank);
   return selectiveOutline(g, GUARD_INK);
 }

@@ -1,6 +1,6 @@
 /**
- * The bastion retinue's pixel art: one grid per guard kind, pose, look, rank
- * and team trim, built once and kept.
+ * The bastion retinue's pixel art: one grid per guard kind, pose, rank and
+ * team trim, built once and kept.
  *
  * Guards are drawn on the pose contract the heroes use (`./pose.ts`): a walk of
  * six frames, an idle breath of four, an attack of four, a recoil and a fall of
@@ -19,8 +19,7 @@
  * origin row, the mount its hooves ten, as before. The mount's grid has two
  * rows of headroom over that, for the plume and the lance.
  *
- * Two looks, `a` the sworn household and `b` the militia (`./guards/palettes.ts`),
- * picked for the whole retinue at once by `?looks=guards:b`. The team trim
+ * The retinue is dressed as a militia (`./guards/palettes.ts`). The team trim
  * tints the trim cells only, so a retinue wears its hero's colour.
  *
  * The rank is drawn into the grid as gold studs on a dark strap down the back,
@@ -35,7 +34,6 @@ import type { GuardKind } from '../sim/guards';
 import { MAX_RANK } from '../sim/guards';
 import type { PixelGrid } from './pixel-grid';
 import { poseKey, type Pose } from './pose';
-import type { Look } from './heroes/looks';
 import { FOOT_ORIGIN_ROW, FOOT_SPRITE } from './guards/figure';
 import { buildFootGuard } from './guards/foot';
 import { MOUNTED_ORIGIN_ROW, MOUNTED_SPRITE, buildMountedGuard } from './guards/mounted';
@@ -44,9 +42,6 @@ import type { Palette } from './guards/paint';
 
 export { GUARD_RHYTHM, QUIET, guardAttack, struckBeat, struckSecs, telegraphBeat } from './guards/rhythm';
 export { RANK_GOLD, CROSS_RED } from './guards/palettes';
-
-/** The name the look switch knows the retinue by: `?looks=guards:b`. */
-export const GUARD_LOOK_NAME = 'guards';
 
 /** Per-kind sprite bounds. The mounted knight is wider and taller than the rest. */
 export const GUARD_SPRITES: Readonly<Record<GuardKind, { readonly w: number; readonly h: number }>> = {
@@ -74,19 +69,19 @@ export const GUARD_ORIGIN_ROWS: Readonly<Record<GuardKind, number>> = {
 export const clampRank = (rank: number): number =>
   Number.isNaN(rank) ? 0 : Math.max(0, Math.min(MAX_RANK, Math.floor(rank)));
 
-type Builder = (pose: Pose, look: Look, pal: Palette, rank: number) => PixelGrid;
+type Builder = (pose: Pose, pal: Palette, rank: number) => PixelGrid;
 
 /** One row per kind, so a new kind in `sim/guards.ts` does not compile until it has a picture. */
 const GUARD_BUILDERS: Readonly<Record<GuardKind, Builder>> = {
-  archer: (pose, look, pal, rank) => buildFootGuard('archer', pose, look, pal, rank),
-  foot_soldier: (pose, look, pal, rank) => buildFootGuard('foot_soldier', pose, look, pal, rank),
-  priest: (pose, look, pal, rank) => buildFootGuard('priest', pose, look, pal, rank),
+  archer: (pose, pal, rank) => buildFootGuard('archer', pose, pal, rank),
+  foot_soldier: (pose, pal, rank) => buildFootGuard('foot_soldier', pose, pal, rank),
+  priest: (pose, pal, rank) => buildFootGuard('priest', pose, pal, rank),
   knight: buildMountedGuard,
 };
 
 /** The sprite cache key for one guard drawing: everything the grid varies by. */
-export function guardKey(kind: GuardKind, pose: Pose, rank: number, trim: string, look: Look): string {
-  return `guard|${kind}|${look}|${poseKey(pose)}|${clampRank(rank)}|${trim}`;
+export function guardKey(kind: GuardKind, pose: Pose, rank: number, trim: string): string {
+  return `guard|${kind}|${poseKey(pose)}|${clampRank(rank)}|${trim}`;
 }
 
 const cache = new Map<string, PixelGrid>();
@@ -97,11 +92,11 @@ const cache = new Map<string, PixelGrid>();
  * `stamps.get` returns a cached canvas without calling its painter, so a grid
  * built per frame is built and thrown away every frame. See `CLAUDE.md`.
  */
-export function guardGrid(kind: GuardKind, pose: Pose, rank: number, trim: string, look: Look): PixelGrid {
-  const key = guardKey(kind, pose, rank, trim, look);
+export function guardGrid(kind: GuardKind, pose: Pose, rank: number, trim: string): PixelGrid {
+  const key = guardKey(kind, pose, rank, trim);
   let grid = cache.get(key);
   if (!grid) {
-    grid = GUARD_BUILDERS[kind](pose, look, paletteFor(kind, look, trim), clampRank(rank));
+    grid = GUARD_BUILDERS[kind](pose, paletteFor(kind, trim), clampRank(rank));
     cache.set(key, grid);
   }
   return grid;

@@ -26,7 +26,7 @@ import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
 import { escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
-  GUARD_LOOK_NAME, GUARD_ORIGIN_ROWS, GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardGrid, guardKey,
+  GUARD_ORIGIN_ROWS, GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardGrid, guardKey,
   struckBeat, struckSecs, telegraphBeat,
 } from '../render/guard-grids';
 import { Regrowth } from '../sim/regrowth';
@@ -13390,11 +13390,10 @@ function guardPose(gd) {
 
 /** One guard body in a pose: disc, mirrored sprite on its feet, optional flash. */
 function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
-  const look = lookFor(GUARD_LOOK_NAME);
   const trim = retinueTrim();
   const size = GUARD_SPRITES[kind];
-  const key = guardKey(kind, pose, rank, trim, look);
-  const grid = guardGrid(kind, pose, rank, trim, look);
+  const key = guardKey(kind, pose, rank, trim);
+  const grid = guardGrid(kind, pose, rank, trim);
   ctx.save();
   ctx.translate(x, y);
   // Wider body, wider disc: a mounted knight on a foot soldier's disc looks

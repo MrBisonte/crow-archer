@@ -71,12 +71,11 @@ describe('thin marks', () => {
   it('draws the guard archer\'s bowstring two cells thick in every standing pose', () => {
     // The bow dropped across the shins in death frames 2 and 3 lays its
     // string one row thick under the stave. It is an open item, left out here.
-    for (const look of LOOKS)
-      for (const pose of ALL_POSES.filter((p) => p.kind !== 'death' || p.frame < 2)) {
-        const g = guardGrid('archer', pose, 0, TRIM, look);
-        expect(g.flat().includes(GUARD_STRING), `${look} ${poseKey(pose)} has a string`).toBe(true);
-        expectTwoThick(g, colourAt(g, GUARD_STRING), `${look} ${poseKey(pose)}`);
-      }
+    for (const pose of ALL_POSES.filter((p) => p.kind !== 'death' || p.frame < 2)) {
+      const g = guardGrid('archer', pose, 0, TRIM);
+      expect(g.flat().includes(GUARD_STRING), `${poseKey(pose)} has a string`).toBe(true);
+      expectTwoThick(g, colourAt(g, GUARD_STRING), poseKey(pose));
+    }
   });
 
   it('draws the bowman\'s bowstring and the crossbow\'s string two cells thick in every pose', () => {
