@@ -20,6 +20,9 @@
  */
 
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
+import { memoFoe, stamp } from '../paint-kit';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
+import { fadeOut } from '../fade';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
   WALK_FRAMES,
@@ -672,26 +675,17 @@ function crowWingOf(p: Pose): readonly [WingPosition, Stamped] {
  * shoulder.
  */
 function paintCrowWing(g: PixelGrid, b: Build, f: Frame, [at, way]: readonly [WingPosition, Stamped], side: 'near' | 'far', ink: Ink): void {
-  const stamp = CROW_WINGS[at];
+  const wing = CROW_WINGS[at];
   const flip = way === 'inverted';
-  const rows = flip ? [...stamp.rows].reverse() : stamp.rows;
-  const sy = flip ? stamp.rows.length - 1 - stamp.shoulder.y : stamp.shoulder.y;
+  const rows = flip ? [...wing.rows].reverse() : wing.rows;
+  const sy = flip ? wing.rows.length - 1 - wing.shoulder.y : wing.shoulder.y;
   const root = place(f, side === 'near' ? b.shoulder : { x: b.shoulder.x + b.farOffset.x, y: b.shoulder.y + b.farOffset.y });
   const r = side === 'near' ? ink.wing.coverts : darker(ink.wing.coverts);
   const lit = side === 'near' ? ink.wing.primary.lit : r.lit;
   const colour: Record<string, string> = {
     L: r.hi, l: r.lit, c: r.mid, C: r.shade, f: lit, F: r.shade, D: r.deep,
   };
-  const x0 = Math.round(root.x) - stamp.shoulder.x, y0 = Math.round(root.y) - sy;
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch === '.') continue;
-      const c = colour[ch];
-      if (c === undefined) throw new Error(`crow wing has no colour for '${ch}'`);
-      setPixel(g, x0 + dx, y0 + dy, c);
-    }
-  });
+  stamp(g, rows, Math.round(root.x) - wing.shoulder.x, Math.round(root.y) - sy, colour);
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
@@ -713,22 +707,9 @@ function buildBird(b: Build, pose: Pose, ink: Ink): Built {
 }
 
 
-/** Memoizes a bird's built poses, keyed by everything that varies. */
-function memoBirds<K extends string>(build: (kind: K, pose: Pose) => Built): (kind: K, pose: Pose) => Built {
-  const cache = new Map<string, Built>();
-  return (kind, pose) => {
-    const key = `${kind}|${poseKey(pose)}`;
-    let got = cache.get(key);
-    if (!got) {
-      got = build(kind, pose);
-      cache.set(key, got);
-    }
-    return got;
-  };
-}
-
-const crowBuilt = memoBirds<CrowKind>((kind, pose) => buildBird(crowBuild(kind), pose, CROW_INKS[kind]));
-const kingBuilt = memoBirds<'crowking'>((_kind, pose) => buildBird(kingBuild(), pose, KING_INK));
+/** A bird's built poses, memoized by kind and pose. */
+const crowBuilt = memoFoe<CrowKind, Built>((pose, kind) => buildBird(crowBuild(kind), pose, CROW_INKS[kind]));
+const kingBuilt = memoFoe<'crowking', Built>((pose) => buildBird(kingBuild(), pose, KING_INK));
 
 /** A grid cell as pixels from the origin, facing +x. */
 const fromOrigin = (sprite: { readonly w: number }, originRow: number, c: Pt | null): Pt | null =>
@@ -739,17 +720,25 @@ export const CROW_ART: BirdArt<CrowKind> = {
   name: 'crow',
   sprite: CROW_SPRITE,
   originRow: CROW_ORIGIN_ROW,
-  grid: (kind, pose) => crowBuilt(kind, pose).grid,
-  eye: (kind, pose) => fromOrigin(CROW_SPRITE, CROW_ORIGIN_ROW, crowBuilt(kind, pose).eye),
+  grid: (kind, pose) => crowBuilt(pose, kind).grid,
+  eye: (kind, pose) => fromOrigin(CROW_SPRITE, CROW_ORIGIN_ROW, crowBuilt(pose, kind).eye),
 };
+
+/** The cached canvas for a posed bird, and where to draw it relative to the origin. */
+export function birdCanvas<K extends string>(art: BirdArt<K>, kind: K, pose: Pose, tint: Tint): Placed {
+  return posedCanvas({
+    key: `${art.name}|${kind}|${poseKey(pose)}`, grid: art.grid(kind, pose), sprite: art.sprite,
+    origin: { col: art.sprite.w / 2, row: art.originRow }, tint,
+  });
+}
 
 /** The crow king. One kind. */
 export const KING_ART: BirdArt<'crowking'> = {
   name: 'crowking',
   sprite: KING_SPRITE,
   originRow: KING_ORIGIN_ROW,
-  grid: (kind, pose) => kingBuilt(kind, pose).grid,
-  eye: (kind, pose) => fromOrigin(KING_SPRITE, KING_ORIGIN_ROW, kingBuilt(kind, pose).eye),
+  grid: (kind, pose) => kingBuilt(pose, kind).grid,
+  eye: (kind, pose) => fromOrigin(KING_SPRITE, KING_ORIGIN_ROW, kingBuilt(pose, kind).eye),
 };
 
 // ── Picking a pose ───────────────────────────────────────────────────────────
@@ -801,7 +790,7 @@ export function crowFallPose(secsDown: number): Pose {
 
 /** How opaque a fallen crow is `secsDown` after it was killed: whole, then fading out. */
 export function crowFallAlpha(secsDown: number): number {
-  return Math.max(0, Math.min(1, (CROW_FALL_SECS - secsDown) / CROW_FADE_SECS));
+  return fadeOut(secsDown, CROW_FALL_SECS, CROW_FADE_SECS);
 }
 
 /**

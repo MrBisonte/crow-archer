@@ -19,6 +19,7 @@ import {
 } from '../pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 import type { PixelGrid } from '../pixel-grid';
+import { MISSING } from '../paint-kit';
 
 const mask = (g: PixelGrid): string => g.map((r) => r.map((c) => (c ? '#' : '.')).join('')).join('\n');
 const lowestRow = (g: PixelGrid): number => g.reduce((low, r, y) => (r.some((c) => c !== null) ? y : low), -1);
@@ -67,6 +68,7 @@ for (const bird of BIRDS) {
             expect(gridSize(g)).toEqual(bird.art.sprite);
             expect(raggedRows(g)).toEqual([]);
             expect(invalidColours(g)).toEqual([]);
+            expect(g.flat(), 'a wing letter with no colour').not.toContain(MISSING);
             expect(countFilled(g)).toBeGreaterThan(bird.minCells);
             // The outline is the outermost ring, so a filled edge cell means
             // the drawing ran off the frame and was cut.

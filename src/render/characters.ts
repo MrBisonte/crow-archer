@@ -18,6 +18,7 @@ import {
   SPEAR_THRUST as SIM_SPEAR_THRUST,
 } from '../sim/weapons';
 import { TEAM_COLOURS } from './palette';
+import { mixHex } from './pixel-grid';
 import type { CharacterKind } from '../net/protocol';
 import { paintArcherBow } from './archer-bow';
 import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
@@ -29,7 +30,8 @@ import { paintSapperCharge } from './sapper-charge';
 import { WIZARD_ART } from './heroes/wizard';
 import { KNIGHT_ARTS } from './heroes/knight';
 import { paintKnightWeapon } from './knight-weapon';
-import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
+import { heroCanvas, type HeroArt } from './heroes/hero-art';
+import { TRUE_COLOURS, type Tint } from './posed-canvas';
 import { paintWizardStaff } from './wizard-staff';
 import {
   SPRITE_ORIGIN_ROW,
@@ -253,22 +255,6 @@ function poseOf(v: CharacterVisual, loopT: number): Pose {
       : TRUE_COLOURS,
     draw: v.attack.stage === 'windup' ? Math.max(0, Math.min(v.attack.frac, 1)) : 0,
   };
-}
-
-/**
- * Mixes a `#rrggbb` colour toward another. Values outside 0..1 are the
- * caller's problem; both washes here are clamped at construction.
- */
-function mixHex(from: string, to: string, amount: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    const a = parseInt(from.slice(i, i + 2), 16);
-    const b = parseInt(to.slice(i, i + 2), 16);
-    out += Math.round(a + (b - a) * amount)
-      .toString(16)
-      .padStart(2, '0');
-  }
-  return out;
 }
 
 /**

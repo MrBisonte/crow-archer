@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ALL_POSES, poseKey } from './pose';
+import { MISSING } from './paint-kit';
 import { gridSize, installStubCanvas, raggedRows } from './grid-testkit';
 import type { HeroArt } from './heroes/hero-art';
 import { ARCHER_ART } from './heroes/archer';
@@ -37,6 +38,7 @@ describe('posed heroes', () => {
         const grid = art.grid(pose, TRIM);
         expect(gridSize(grid), poseKey(pose)).toEqual({ w: art.sprite.w, h: art.sprite.h });
         expect(raggedRows(grid), poseKey(pose)).toEqual([]);
+        expect(grid.flat(), `${poseKey(pose)} painted a letter its palette lacks`).not.toContain(MISSING);
       }
     });
   }

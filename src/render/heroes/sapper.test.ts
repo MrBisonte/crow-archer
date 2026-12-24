@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MISSING_LETTER, SAPPER_ART, SAPPER_ORIGIN_ROW, SAPPER_SPRITE, THROW_STRIKE_SECS, throwAttack, limb } from './sapper';
+import { SAPPER_ART, SAPPER_ORIGIN_ROW, SAPPER_SPRITE, THROW_STRIKE_SECS, throwAttack } from './sapper';
+import { MISSING, limb } from '../paint-kit';
 import { makePixelGrid } from '../pixel-grid';
 import { MIN_LEG_GAP } from './stride';
 import { ALL_POSES, RELEASE_POSE_SECS, poseKey, selectPose, ALIVE, UNHURT, Motion, type Pose } from '../pose';
@@ -69,10 +70,10 @@ describe('the sapper, posed', () => {
   }
 
   it('paints every letter of its drawings from its own palette', () => {
-    // A letter with no colour paints MISSING_LETTER instead of throwing, so
+    // A letter with no colour paints MISSING instead of throwing, so
     // the art never stops the game; this is where it fails instead.
     for (const pose of ALL_POSES) {
-      expect([...gridColours(grid(pose))], poseKey(pose)).not.toContain(MISSING_LETTER);
+      expect([...gridColours(grid(pose))], poseKey(pose)).not.toContain(MISSING);
     }
   });
 

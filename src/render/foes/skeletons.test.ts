@@ -9,10 +9,10 @@ import { describe, expect, it } from 'vitest';
 import {
   SKELETON_ART, SKELETON_INK, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE, skeletonWeaponCells,
 } from './skeletons';
-import { MISSING } from './skeleton-kit';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 import { selectiveOutline, type PixelGrid } from '../pixel-grid';
+import { MISSING } from '../paint-kit';
 
 /** The shins, from below the knee to the ankle: the rows a fused pair of legs shows on. */
 const SHIN_ROWS = [38, 39];

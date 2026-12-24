@@ -27,7 +27,8 @@ import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import { along, layDown, limb, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
+import { shaft } from './enemy-paint';
+import { along, layDown, limb, stamp, type Cell, type Palette, type Ramp } from './paint-kit';
 
 export const SOLDIER_SPRITE = { w: 32, h: 36 } as const;
 
@@ -821,7 +822,8 @@ function paintLying(g: PixelGrid, kind: SoldierKind, pal: Palette, settled: Sett
   const eye = EYES[kind];
   pixelRect(corpse, 10 + eye.x - 1, 3 + eye.y, 2, 1, pal.k!);
   paintDropped(g, kind, floor, pal);
-  layDown(g, corpse, 2, GROUND, 11, 0, floor);
+  // Rows 2..GROUND of the standing drawing; its column 11 lands on the floor row.
+  layDown(corpse.slice(2, GROUND + 1), g, { x: 11, y: 0 }, { x: 0, y: floor });
   // The near arm: flung up as he lands, then fallen across him.
   const shoulder = { x: 14, y: floor - 8 };
   const elbow = still ? { x: 17, y: floor - 6 } : { x: 15, y: floor - 12 };

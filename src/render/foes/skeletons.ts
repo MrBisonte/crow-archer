@@ -21,9 +21,9 @@
 import { pixelRect, selectiveOutline, setPixel, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import {
-  blank, fromOrigin, memoFoe, reach, rod, stamp, turnLeft,
-  type Cell, type FoeArt, type Palette,
+  blank, fromOrigin, rod, turnLeft, type FoeArt,
 } from './skeleton-kit';
+import { along, memoFoe, stamp, type Cell, type Palette } from '../paint-kit';
 
 /** The three skeletons the castle gauntlet and the bosses raise. */
 export const SKELETON_KINDS = ['normal', 'fire', 'ice'] as const;
@@ -474,8 +474,8 @@ const figureHold = (f: Figure): Hold => ({ hand: handOf(nearShoulder(f), f.near)
  */
 function paintWeapon(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
   const grip = { x: hand.x, y: hand.y };
-  const butt = reach(grip, angle, -2);
-  const head = reach(grip, angle, 10);
+  const butt = along(grip, angle, -2);
+  const head = along(grip, angle, 10);
   rod(g, butt, head, pal.H!, pal.S!);
   // The femur's head and its knuckle, knobbed past the shaft.
   pixelRect(g, head.x - 1, head.y - 1, 4, 3, pal.B!);

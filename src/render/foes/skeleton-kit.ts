@@ -1,6 +1,6 @@
 /**
- * What the skeleton and the rat share: the palette letters, the two painting
- * primitives, the grid cache, the canvas blit, and the pose a contact
+ * What the skeleton and the rat share: the painting primitives the other
+ * characters lack (`../paint-kit.ts` has the rest, the grid cache with them), the canvas blit, and the pose a contact
  * attacker is in.
  *
  * The rat is a skeleton in the simulation (`spawnSkeleton('rat')`): it walks
@@ -10,34 +10,10 @@
  */
 
 import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-grid';
-import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { lineCells, type Cell } from '../paint-kit';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
+import { fadeOut } from '../fade';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
-import type { Tint } from '../heroes/hero-art';
-
-/** One letter per tone. `.` in a stamp is transparent. */
-export type Palette = Readonly<Record<string, string>>;
-
-/**
- * The colour a stamp letter with no palette entry is painted in.
- *
- * Loud on purpose: a typo in a stamp shows as a magenta cell on the sheet,
- * and the tests fail on any grid that contains it, so nothing throws at draw
- * time and nothing goes missing silently.
- */
-export const MISSING = '#FF00FF';
-
-/** A point in grid cells. */
-export interface Cell { readonly x: number; readonly y: number }
-
-/** Stamps letter rows into the grid with the top-left at (x, y). */
-export function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx, y + dy, pal[ch] ?? MISSING);
-    }
-  });
-}
 
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
 export function turnLeft(rows: readonly string[]): string[] {
@@ -56,51 +32,13 @@ export function turnLeft(rows: readonly string[]): string[] {
  * square brush rather than a horizontal run keeps it two thick at any angle.
  */
 export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): void {
-  const pts = line(a, b);
+  const pts = lineCells(a, b);
   for (const p of pts) pixelRect(g, p.x, p.y, 2, 2, dark);
   for (const p of pts) setPixel(g, p.x, p.y, lit);
 }
 
-/** The cells of a line from `a` to `b`, inclusive, one per step on the long axis. */
-export function line(a: Cell, b: Cell): Cell[] {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const out: Cell[] = [];
-  for (let i = 0; i <= n; i++) {
-    out.push({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) });
-  }
-  return out;
-}
-
-/** A point `len` cells from `from` at `angle` radians (0 is +x, positive turns down). */
-export const reach = (from: Cell, angle: number, len: number): Cell => ({
-  x: Math.round(from.x + Math.cos(angle) * len),
-  y: Math.round(from.y + Math.sin(angle) * len),
-});
-
 /** A fresh grid of the given size. */
 export const blank = (s: { readonly w: number; readonly h: number }): PixelGrid => makePixelGrid(s.w, s.h);
-
-/**
- * A grid builder wrapped in a module-level cache keyed by everything that
- * varies: the kind and the pose.
- *
- * `stamps.get` returns a cached canvas without calling its painter, so a grid
- * built per frame is built and thrown away every frame. See `CLAUDE.md`.
- */
-export function memoFoe<K extends string>(
-  build: (pose: Pose, kind: K) => PixelGrid,
-): (pose: Pose, kind: K) => PixelGrid {
-  const cache = new Map<string, PixelGrid>();
-  return (pose, kind) => {
-    const key = `${kind}|${poseKey(pose)}`;
-    let grid = cache.get(key);
-    if (!grid) {
-      grid = build(pose, kind);
-      cache.set(key, grid);
-    }
-    return grid;
-  };
-}
 
 /** A posed foe's drawing: its frame, the cell on its origin, and its grids. */
 export interface FoeArt<K extends string> {
@@ -128,14 +66,11 @@ export interface FoeArt<K extends string> {
 /** The cached canvas for a posed foe, and where to draw it relative to the origin. */
 export function foeCanvas<K extends string>(
   art: FoeArt<K>, pose: Pose, kind: K, tint: Tint,
-): { canvas: HTMLCanvasElement; dx: number; dy: number } {
-  const { w, h } = art.sprite;
-  const grid = art.grid(pose, kind);
-  const key = `${art.name}|${kind}|${poseKey(pose)}`;
-  const canvas = tint.kind === 'flat'
-    ? spriteFlashCanvas(key, grid, w, h, tint.colour)
-    : spriteCanvas(key, grid, w, h);
-  return { canvas, dx: -art.originCol, dy: -art.originRow };
+): Placed {
+  return posedCanvas({
+    key: `${art.name}|${kind}|${poseKey(pose)}`, grid: art.grid(pose, kind), sprite: art.sprite,
+    origin: { col: art.originCol, row: art.originRow }, tint,
+  });
 }
 
 /** Converts a grid cell to pixels from the origin, for a sprite with its origin on `originCol`, `originRow`. */
@@ -178,7 +113,5 @@ export const REMAINS_FADE_SECS = 0.5;
 
 /** How opaque remains are `secsDown` seconds after the kill: solid, then a fade, then gone. */
 export function remainsAlpha(secsDown: number): number {
-  const left = REMAINS_SECS - secsDown;
-  if (left <= 0) return 0;
-  return Math.min(1, left / REMAINS_FADE_SECS);
+  return fadeOut(secsDown, REMAINS_SECS, REMAINS_FADE_SECS);
 }

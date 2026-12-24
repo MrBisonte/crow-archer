@@ -17,6 +17,7 @@
  */
 
 import type { Pt, SapperRig } from './heroes/sapper';
+import { cell, plotLine } from './cell-plot';
 
 /** Cells from the elbow to the fist: the forearm, which is what turns to the aim. */
 const FOREARM = 5;
@@ -52,18 +53,6 @@ export interface ChargePose {
   readonly wash: (colour: string) => string;
   /** Where the body this frame holds the charge. See `SAPPER_ART.rig`. */
   readonly rig: SapperRig;
-}
-
-/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-  const h = Math.floor(w / 2);
-  ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
-}
-
-/** A straight run of cells `w` wide from `a` to `b`. */
-function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
 }
 
 /**

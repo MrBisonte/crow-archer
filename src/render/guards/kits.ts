@@ -16,7 +16,8 @@
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
 import type { AttackStance, Body } from './figure';
-import { ball, limb, ramp, rod, segment, tone, type Cell, type Palette, type Ramp } from './paint';
+import { ball, rod } from './paint';
+import { limb, ramp, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { CROSS_RED, CROSS_SHADE } from './palettes';
 import { HABIT, HOOD, IRON_CAP, JACK, paintHand, type Head } from './parts';
 

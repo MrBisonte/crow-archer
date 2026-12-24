@@ -24,7 +24,8 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
-import { memoGrids, type HeroArt } from './hero-art';
+import { limb, segment, stamp, withTrim, type Cell, type Palette, type Ramp } from '../paint-kit';
+import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -34,16 +35,11 @@ export const SAPPER_ORIGIN_ROW = 34;
 /** The row the soles stand on. */
 const GROUND = 42;
 
-/** The colour a palette letter with no entry paints, so a test can find it by name. */
-export const MISSING_LETTER = '#FF00FF';
-
 // ── The palette ─────────────────────────────────────────────────────────────
 //
 // One letter per tone, four tones a material, lit from the upper left the way
 // the forest tiles are. `*` and `#` are the team trim and its shade, filled in
 // per call from the trim the caller hands over.
-
-type Palette = Readonly<Record<string, string>>;
 
 const IRON = { I: '#9A9EA6', i: '#5C6068', n: '#2E3036' };
 const BRASS = { G: '#F2D27A', g: '#C29A3E', q: '#7A5A1E' };
@@ -67,33 +63,6 @@ const PALETTE: Palette = {
   // The fuse cord: tarred hemp, coiled.
   C: '#DCC474', c: '#AE9248', x: '#725E28', X: '#4A3C14',
 };
-
-/** The trim and a shade of it, so a strap or a tail can turn a fold. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
-
-/** A `#rrggbb` colour scaled toward black. */
-function shadeHex(hex: string, k: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    out += Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0');
-  }
-  return out;
-}
-
-/** A palette's colour for a letter, or the loud `MISSING_LETTER` the tests look for. */
-const tone = (pal: Palette, ch: string): string => pal[ch] ?? MISSING_LETTER;
-
-/** Stamps letter rows into the grid. `.` is transparent. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch !== '.') setPixel(g, x + dx, y + dy, tone(pal, ch));
-    }
-  });
-}
 
 // ── The head ─────────────────────────────────────────────────────────────────
 //
@@ -155,44 +124,6 @@ const TORSO = [
 ];
 
 // ── Limbs ────────────────────────────────────────────────────────────────────
-
-/** A point in grid cells. */
-interface Cell { readonly x: number; readonly y: number }
-
-/** A three-tone ramp for a limb: the lit edge, the body, the shaded edge. */
-interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/**
- * One straight run of a limb, `w` cells thick, lit down its left edge, or
- * along its top edge on a run flatter than 45 degrees. Steps along the long
- * axis and lays the brush across it, so it never comes out thinner than `w`
- * however it is angled. The rule is `segment`'s in ../guards/paint.ts.
- */
-function limbSegment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
-  for (let i = 0; i <= n; i++) {
-    const x = Math.round(a.x + ((b.x - a.x) * i) / n);
-    const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-    if (steep) {
-      const x0 = x - Math.floor(w / 2);
-      pixelRect(g, x0, y, w, 1, r.body);
-      setPixel(g, x0, y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
-    } else {
-      const y0 = y - Math.floor(w / 2);
-      pixelRect(g, x, y0, 1, w, r.body);
-      setPixel(g, x, y0, r.lit);
-      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
-    }
-  }
-}
-
-/** A limb from `from` to `to` bending through `mid`, one ramp for both runs. Exported for its test. */
-export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
-  limbSegment(g, from, mid, w, r);
-  limbSegment(g, mid, to, w, r);
-}
 
 /**
  * A work boot, heel at `x`, sole on row `sole`, toe toward +x: a short shaft,
@@ -409,8 +340,8 @@ function farArm(pal: Palette): ArmTones {
 
 /** An arm from a shoulder through an elbow to a hand, the forearm in its own material. */
 function paintArm(g: PixelGrid, sh: Cell, el: Cell, hd: Cell, tones: ArmTones, fist: string, w: number): void {
-  limbSegment(g, sh, el, w, tones.sleeve);
-  limbSegment(g, el, hd, w, tones.fore);
+  segment(g, sh, el, w, tones.sleeve);
+  segment(g, el, hd, w, tones.fore);
   pixelRect(g, hd.x - 1, hd.y, 3, 2, fist);
 }
 
@@ -497,7 +428,7 @@ function paintCoil(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
   pixelRect(g, cx + 3, cy - 1, 3, 2, pal.X!);
   // The loose end, trailing the step, its tip a burnt red.
   const end = { x: cx - 5 - Math.max(0, f.sway), y: cy + 9 };
-  limbSegment(g, { x: cx - 3, y: cy + 4 }, end, 2, { lit: pal.c!, body: pal.x!, dark: pal.X! });
+  segment(g, { x: cx - 3, y: cy + 4 }, end, 2, { lit: pal.c!, body: pal.x!, dark: pal.X! });
   pixelRect(g, end.x - 1, end.y + 1, 2, 1, pal.r!);
 }
 
@@ -651,7 +582,7 @@ function deathDrawing(f: DeathFrame): Drawing {
 }
 
 function buildSapper(pose: Pose, trim: string): PixelGrid {
-  const pal = withTrim(PALETTE, trim);
+  const pal = withTrim(PALETTE, trim, HERO_TRIM_SHADE);
   const g = makePixelGrid(SAPPER_SPRITE.w, SAPPER_SPRITE.h);
   const d = drawingOf(pose);
   if (d.kind === 'lying') paintLying(g, pal, d.settled === 'still');

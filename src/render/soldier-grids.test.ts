@@ -15,11 +15,11 @@ import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import type { PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey, type Pose } from './pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
-import { unknownLetters } from './enemy-paint';
 import {
   SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
 } from './soldier-grids';
 import { COMMANDER_COLOURS } from './commander-grids';
+import { unknownLetters } from './paint-kit';
 
 const grid = (kind: SoldierKind, pose: Pose): PixelGrid => SOLDIER_ART[kind].grid(pose, '');
 

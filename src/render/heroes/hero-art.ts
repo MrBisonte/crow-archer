@@ -10,8 +10,12 @@
  */
 
 import type { PixelGrid } from '../pixel-grid';
-import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
+import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
 import { poseKey, type Pose } from '../pose';
+import { memoBy } from '../paint-kit';
+
+/** How far toward black a hero's trim shade (`#`) is from the trim itself (`*`). */
+export const HERO_TRIM_SHADE = 0.6;
 
 /** A posed hero's drawing. `R` is what its live weapon needs from the body. */
 export interface HeroArt<R> {
@@ -30,42 +34,20 @@ export interface HeroArt<R> {
 }
 
 /**
- * Wraps a grid builder in a module-level cache keyed by everything that varies.
- *
- * `stamps.get` returns a cached canvas without calling its painter, so a grid
- * built per frame is built and thrown away every frame. See `CLAUDE.md`.
+ * `memoBy` for a hero's grid builder, keyed by the pose and the trim.
  */
 export function memoGrids(
   build: (pose: Pose, trim: string) => PixelGrid,
 ): (pose: Pose, trim: string) => PixelGrid {
-  const cache = new Map<string, PixelGrid>();
-  return (pose, trim) => {
-    const key = `${poseKey(pose)}|${trim}`;
-    let grid = cache.get(key);
-    if (!grid) {
-      grid = build(pose, trim);
-      cache.set(key, grid);
-    }
-    return grid;
-  };
+  return memoBy((pose: Pose, trim: string) => `${poseKey(pose)}|${trim}`, build);
 }
-
-/** How the body is coloured this frame: its own colours, or one flat colour (a hit flash, a corpse). */
-export type Tint =
-  | { readonly kind: 'true' }
-  | { readonly kind: 'flat'; readonly colour: string };
-
-export const TRUE_COLOURS: Tint = { kind: 'true' };
 
 /** The cached canvas for a posed hero, and where to draw it relative to the origin. */
 export function heroCanvas<R>(
   art: HeroArt<R>, pose: Pose, trim: string, tint: Tint, scale = 1,
-): { canvas: HTMLCanvasElement; dx: number; dy: number } {
-  const { w, h } = art.sprite;
-  const grid = art.grid(pose, trim);
-  const key = `${art.name}|${poseKey(pose)}`;
-  const canvas = tint.kind === 'flat'
-    ? spriteFlashCanvas(key, grid, w, h, tint.colour, scale)
-    : spriteCanvas(`${key}|${trim}`, grid, w, h, scale);
-  return { canvas, dx: -(w * scale) / 2, dy: -art.originRow * scale };
+): Placed {
+  return posedCanvas({
+    key: `${art.name}|${poseKey(pose)}`, colourKey: `|${trim}`, grid: art.grid(pose, trim),
+    sprite: art.sprite, origin: { col: art.sprite.w / 2, row: art.originRow }, tint, scale,
+  });
 }

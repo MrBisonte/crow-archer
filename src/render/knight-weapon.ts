@@ -12,6 +12,7 @@
  */
 
 import type { KnightRig, RigPoint } from './heroes/knight';
+import { cell, overlay, plotLine, plotOverlay, square, type Pt } from './cell-plot';
 
 /** The weapon in the hand. */
 export type KnightWeapon =
@@ -66,20 +67,6 @@ const GUARD = '#8A8E98';
 const GRIP = '#4A2C10';
 const EMBER = '#FF7A1F';
 
-interface Pt { readonly x: number; readonly y: number }
-
-/** A square mark `w` cells wide centred on a point, snapped to the cell lattice. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-  const h = Math.floor(w / 2);
-  ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
-}
-
-/** A straight run of cells `w` wide from `a` to `b`. */
-function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
-}
-
 const along = (p: Pt, d: Pt, k: number): Pt => ({ x: p.x + d.x * k, y: p.y + d.y * k });
 
 /**
@@ -105,7 +92,7 @@ function plotPlateLimb(ctx: CanvasRenderingContext2D, a: RigPoint, b: RigPoint, 
   ctx.fillStyle = p.wash(p.rig.steel[2]!);
   plotLine(ctx, a, b, 2);
   ctx.fillStyle = p.wash(p.rig.steel[3]!);
-  plotLine(ctx, along(a, lit, 0.7), along(b, lit, 0.7), 1);
+  plotOverlay(ctx, along(a, lit, 0.7), along(b, lit, 0.7));
 }
 
 /** The gauntlet closed on the haft, over it: a lit knuckle row and a brass cuff. */
@@ -118,7 +105,7 @@ function plotFist(ctx: CanvasRenderingContext2D, at: Pt, d: Pt, p: KnightWeaponP
   ctx.fillStyle = p.wash(p.rig.steel[2]!);
   cell(ctx, at.x + lit.x * 0.5, at.y + lit.y * 0.5, 3);
   ctx.fillStyle = p.wash(p.rig.steel[4]!);
-  cell(ctx, at.x + lit.x * 1.2, at.y + lit.y * 1.2, 1);
+  overlay(ctx, at.x + lit.x * 1.2, at.y + lit.y * 1.2);
   ctx.fillStyle = p.wash(p.rig.brass);
   plotLine(ctx, along(along(at, d, -3), lit, 1), along(along(at, d, -3), lit, -1), 2);
 }
@@ -137,7 +124,7 @@ function plotSpear(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, reach: number, t
   ctx.fillStyle = p.wash(WOOD);
   plotLine(ctx, butt, end, 2);
   ctx.fillStyle = p.wash(WOOD_LIT);
-  plotLine(ctx, along(butt, lit, 0.6), along(end, lit, 0.6), 1);
+  plotOverlay(ctx, along(butt, lit, 0.6), along(end, lit, 0.6));
   // Leather bindings, two cells across the haft so they survive a scale down.
   ctx.fillStyle = p.wash(BINDING);
   for (const k of [10, shaft - 4]) plotLine(ctx, along(along(g, d, k), lit, 1), along(along(g, d, k), lit, -1), 2);
@@ -150,13 +137,13 @@ function plotSpear(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, reach: number, t
   for (let k = -1; k <= HEAD + 1; k++) {
     const t = Math.max(0, Math.min(1, k / HEAD));
     const c = along(end, d, k);
-    cell(ctx, c.x, c.y, headWidth(t) + 2);
+    square(ctx, c.x, c.y, headWidth(t) + 2);
   }
   if (flash) { ctx.shadowColor = FLASH; ctx.shadowBlur = 8; }
   ctx.fillStyle = p.wash(flash ? FLASH : HEAD_STEEL);
   for (let k = 0; k <= HEAD; k++) {
     const c = along(end, d, k);
-    cell(ctx, c.x, c.y, headWidth(k / HEAD));
+    square(ctx, c.x, c.y, headWidth(k / HEAD));
   }
   ctx.shadowBlur = 0;
   // The fuller's lit and shaded faces, in a second pass so the next step of
@@ -166,9 +153,9 @@ function plotSpear(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, reach: number, t
     if (headWidth(k / HEAD) < 3) continue;
     const c = along(end, d, k);
     ctx.fillStyle = p.wash(HEAD_LIT);
-    cell(ctx, c.x + lit.x, c.y + lit.y, 1);
+    overlay(ctx, c.x + lit.x, c.y + lit.y);
     ctx.fillStyle = p.wash(HEAD_DARK);
-    cell(ctx, c.x - lit.x, c.y - lit.y, 1);
+    overlay(ctx, c.x - lit.x, c.y - lit.y);
   }
 }
 
@@ -194,7 +181,7 @@ function plotFireSword(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, blade: numbe
   ctx.fillStyle = p.wash(BLADE_HOT);
   for (let k = 0; k <= blade; k++) {
     const c = along(g, d, 5 + k);
-    cell(ctx, c.x, c.y, width(k));
+    square(ctx, c.x, c.y, width(k));
   }
   ctx.shadowBlur = 0;
   // The cooler edge and the white-hot core, in a second pass so the next step
@@ -202,9 +189,9 @@ function plotFireSword(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, blade: numbe
   for (let k = 0; k <= blade - 3; k++) {
     const c = along(g, d, 5 + k);
     ctx.fillStyle = p.wash(BLADE_EDGE);
-    cell(ctx, c.x - lit.x * 1.5, c.y - lit.y * 1.5, 1);
+    overlay(ctx, c.x - lit.x * 1.5, c.y - lit.y * 1.5);
     ctx.fillStyle = p.wash(BLADE_CORE);
-    cell(ctx, c.x + lit.x * 0.5, c.y + lit.y * 0.5, 1);
+    overlay(ctx, c.x + lit.x * 0.5, c.y + lit.y * 0.5);
   }
 }
 
@@ -234,7 +221,7 @@ export function paintKnightWeapon(ctx: CanvasRenderingContext2D, p: KnightWeapon
   ctx.fillStyle = p.wash(p.rig.steel[2]!);
   cell(ctx, hand.elbow.x, hand.elbow.y, 3);
   ctx.fillStyle = p.wash(p.rig.steel[4]!);
-  cell(ctx, hand.elbow.x - 1, hand.elbow.y - 1, 1);
+  overlay(ctx, hand.elbow.x - 1, hand.elbow.y - 1);
   plotFist(ctx, fist, d, p);
 }
 

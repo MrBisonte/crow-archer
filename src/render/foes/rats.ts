@@ -15,7 +15,8 @@
 
 import { makePixelGrid, pixelEllipse, pixelRect, selectiveOutline, setPixel, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { blank, fromOrigin, memoFoe, rod, type Cell, type FoeArt, type Palette } from './skeleton-kit';
+import { blank, fromOrigin, rod, type FoeArt } from './skeleton-kit';
+import { memoFoe, type Cell, type Palette } from '../paint-kit';
 
 /** A rat has one kind. The type exists so it shares the skeleton's art contract. */
 export type RatKind = 'rat';

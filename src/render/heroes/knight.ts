@@ -30,8 +30,9 @@
  * that `KNIGHT_ARTS[kind].rig` gives for each pose.
  */
 
-import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, mixHex, pixelRect, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
+import { stamp, type Cell, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
@@ -51,8 +52,6 @@ export type KnightKind = (typeof KNIGHT_KINDS)[number];
 // Metal is five letters, darkest first: `B b a A W` for the near side. The
 // shading below picks among them by surface normal. `*`, `#` and `+` are the
 // team trim, its shade and its light, filled in per call.
-
-type Palette = Readonly<Record<string, string>>;
 
 /** Metal ramps, darkest to the spec. */
 const STEEL: Record<KnightKind, readonly string[]> = {
@@ -80,16 +79,6 @@ function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': mixHex(trim, '#000000', 0.42), '+': mixHex(trim, '#FFFFFF', 0.45) };
 }
 
-/** A `#rrggbb` colour moved `t` of the way to another. */
-function mixHex(a: string, b: string, t: number): string {
-  let out = '#';
-  for (let i = 1; i < 7; i += 2) {
-    const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
-    out += Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
-  }
-  return out;
-}
-
 /** What one build paints with: the palette with the trim, and the metal ramp for the kind. */
 interface Ink {
   readonly pal: Palette;
@@ -100,9 +89,6 @@ interface Ink {
 }
 
 // ── Shading ──────────────────────────────────────────────────────────────────
-
-/** A point in grid cells. */
-interface Cell { readonly x: number; readonly y: number }
 
 /** One row of a plate: its row and its first and last filled column. */
 interface Span { readonly y: number; readonly l: number; readonly r: number }
@@ -198,24 +184,6 @@ function ellipseSpans(cx: number, cy: number, rx: number, ry: number): Span[] {
     out.push({ y, l: Math.round(cx - half), r: Math.round(cx + half) - 1 });
   }
   return out;
-}
-
-/** Stamps letter rows into the grid. `.` is transparent; any other letter must be in the palette. */
-function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal: Palette): void {
-  rows.forEach((row, dy) => {
-    for (let dx = 0; dx < row.length; dx++) {
-      const ch = row[dx]!;
-      if (ch === '.') continue;
-      const c = pal[ch];
-      if (!c) throw new Error(`knight palette has no colour for '${ch}'`);
-      setPixel(g, x + dx, y + dy, c);
-    }
-  });
-}
-
-/** A rectangle of one colour. */
-function rect(g: PixelGrid, x: number, y: number, w: number, h: number, c: string): void {
-  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) setPixel(g, xx, yy, c);
 }
 
 // ── The figure: where everything is in a pose ─────────────────────────────────
@@ -459,7 +427,7 @@ function paintSabaton(g: PixelGrid, ankle: Cell, side: Side, ink: Ink): void {
     { y: ankle.y + 1, l: x, r: x + 6 },
   ], 'dome', side, ink);
   // The sole, dark, running to the point of the toe.
-  rect(g, x, ankle.y + 2, 8, 1, ink.steel[side === 'near' ? 1 : 0]!);
+  pixelRect(g, x, ankle.y + 2, 8, 1, ink.steel[side === 'near' ? 1 : 0]!);
 }
 
 // ── Body ────────────────────────────────────────────────────────────────────
@@ -516,13 +484,13 @@ function paintBascinet(g: PixelGrid, o: Cell, eye: 'open' | 'shut', ink: Ink): v
   ];
   plate(g, visor, 'dome', 'near', ink);
   // Eye slit along the top of the snout, and breath holes punched in its side.
-  rect(g, X + 8, Y + 7, 5, 1, ink.pal.x!);
-  rect(g, X + 9, Y + 8, 3, 1, ink.pal.x!);
-  if (eye === 'open') rect(g, X + 10, Y + 7, 2, 1, ink.pal.e!);
-  rect(g, X + 11, Y + 10, 1, 1, ink.pal.x!);
-  rect(g, X + 13, Y + 9, 1, 1, ink.pal.x!);
+  pixelRect(g, X + 8, Y + 7, 5, 1, ink.pal.x!);
+  pixelRect(g, X + 9, Y + 8, 3, 1, ink.pal.x!);
+  if (eye === 'open') pixelRect(g, X + 10, Y + 7, 2, 1, ink.pal.e!);
+  pixelRect(g, X + 11, Y + 10, 1, 1, ink.pal.x!);
+  pixelRect(g, X + 13, Y + 9, 1, 1, ink.pal.x!);
   // The visor's pivot, bronze, at the temple.
-  rect(g, X + 6, Y + 6, 2, 2, ink.pal.G!);
+  pixelRect(g, X + 6, Y + 6, 2, 2, ink.pal.G!);
   setPixel(g, X + 6, Y + 6, ink.pal.g!);
 }
 
@@ -557,13 +525,13 @@ function paintTabardFront(g: PixelGrid, u: Cell, ink: Ink): void {
   });
   // The cross, under the pauldron: two cells thick both ways, so it survives
   // any scale, lit on its upper and left faces.
-  rect(g, 19 + u.x, 22 + u.y, 2, 7, ink.pal['*']!);
-  rect(g, 16 + u.x, 24 + u.y, 8, 2, ink.pal['*']!);
-  rect(g, 20 + u.x, 22 + u.y, 1, 7, ink.pal['#']!);
-  rect(g, 16 + u.x, 25 + u.y, 8, 1, ink.pal['#']!);
-  rect(g, 19 + u.x, 22 + u.y, 1, 2, ink.pal['+']!);
-  rect(g, 16 + u.x, 24 + u.y, 3, 1, ink.pal['+']!);
-  rect(g, 20 + u.x, 24 + u.y, 1, 1, ink.pal['*']!);
+  pixelRect(g, 19 + u.x, 22 + u.y, 2, 7, ink.pal['*']!);
+  pixelRect(g, 16 + u.x, 24 + u.y, 8, 2, ink.pal['*']!);
+  pixelRect(g, 20 + u.x, 22 + u.y, 1, 7, ink.pal['#']!);
+  pixelRect(g, 16 + u.x, 25 + u.y, 8, 1, ink.pal['#']!);
+  pixelRect(g, 19 + u.x, 22 + u.y, 1, 2, ink.pal['+']!);
+  pixelRect(g, 16 + u.x, 24 + u.y, 3, 1, ink.pal['+']!);
+  pixelRect(g, 20 + u.x, 24 + u.y, 1, 1, ink.pal['*']!);
 }
 
 /** The tabard's skirt over the hips: the belt, and the front flap swinging with the near thigh. */
@@ -572,7 +540,7 @@ function paintTabardSkirt(g: PixelGrid, u: Cell, f: Figure, ink: Ink): void {
     setPixel(g, x, 29 + u.y, x < 19 + u.x ? ink.pal.L! : ink.pal.l!);
     setPixel(g, x, 30 + u.y, ink.pal.L!);
   }
-  rect(g, 22 + u.x, 29 + u.y, 2, 2, ink.pal.g!);
+  pixelRect(g, 22 + u.x, 29 + u.y, 2, 2, ink.pal.g!);
   setPixel(g, 23 + u.x, 30 + u.y, ink.pal.G!);
   // The front flap: pinned at the belt, its hem carried forward by the near
   // knee and back by half the sway, with the trim along the hem.
@@ -673,9 +641,9 @@ function paintLying(g: PixelGrid, ink: Ink, settled: boolean): void {
   }
 
   // The shield, fallen flat on the ground beside him, seen edge-on.
-  rect(g, 13, floor - 1, 16, 1, ink.pal.g!);
-  rect(g, 13, floor, 17, 1, ink.pal.G!);
-  rect(g, 19, floor - 1, 4, 1, ink.pal['*']!);
+  pixelRect(g, 13, floor - 1, 16, 1, ink.pal.g!);
+  pixelRect(g, 13, floor, 17, 1, ink.pal.G!);
+  pixelRect(g, 19, floor - 1, 4, 1, ink.pal['*']!);
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────

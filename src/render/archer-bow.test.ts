@@ -7,7 +7,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { bowGeometry, paintArcherBow, plotLine, BOW_FRAME, type BowPose } from './archer-bow';
+import { bowGeometry, paintArcherBow, BOW_FRAME, type BowPose } from './archer-bow';
+import { plotLine } from './cell-plot';
 import { ARCHER_ART } from './heroes/archer';
 import { ALL_POSES } from './pose';
 import { hairlines, meanCell, recorder } from './weapon-testkit';

@@ -38,7 +38,8 @@ import { FOOT_ORIGIN_ROW, FOOT_SPRITE } from './guards/figure';
 import { buildFootGuard } from './guards/foot';
 import { MOUNTED_ORIGIN_ROW, MOUNTED_SPRITE, buildMountedGuard } from './guards/mounted';
 import { paletteFor } from './guards/palettes';
-import type { Palette } from './guards/paint';
+import { memoBy, type Palette } from './paint-kit';
+import { posedCanvas, type Placed, type Tint } from './posed-canvas';
 
 export { GUARD_RHYTHM, QUIET, guardAttack, struckBeat, struckSecs, telegraphBeat } from './guards/rhythm';
 export { RANK_GOLD, CROSS_RED } from './guards/palettes';
@@ -84,20 +85,22 @@ export function guardKey(kind: GuardKind, pose: Pose, rank: number, trim: string
   return `guard|${kind}|${poseKey(pose)}|${clampRank(rank)}|${trim}`;
 }
 
-const cache = new Map<string, PixelGrid>();
-
 /**
- * The grid for one guard, memoized.
+ * The grid for one guard, memoized by `guardKey`.
  *
  * `stamps.get` returns a cached canvas without calling its painter, so a grid
  * built per frame is built and thrown away every frame. See `CLAUDE.md`.
  */
-export function guardGrid(kind: GuardKind, pose: Pose, rank: number, trim: string): PixelGrid {
-  const key = guardKey(kind, pose, rank, trim);
-  let grid = cache.get(key);
-  if (!grid) {
-    grid = GUARD_BUILDERS[kind](pose, paletteFor(kind, trim), clampRank(rank));
-    cache.set(key, grid);
-  }
-  return grid;
+export const guardGrid: (kind: GuardKind, pose: Pose, rank: number, trim: string) => PixelGrid = memoBy(
+  guardKey,
+  (kind, pose, rank, trim) => GUARD_BUILDERS[kind](pose, paletteFor(kind, trim), clampRank(rank)),
+);
+
+/** The cached canvas for one guard, and where to draw it relative to the origin. */
+export function guardCanvas(kind: GuardKind, pose: Pose, rank: number, trim: string, tint: Tint): Placed {
+  const sprite = GUARD_SPRITES[kind];
+  return posedCanvas({
+    key: guardKey(kind, pose, rank, trim), grid: guardGrid(kind, pose, rank, trim), sprite,
+    origin: { col: sprite.w / 2, row: GUARD_ORIGIN_ROWS[kind] }, tint,
+  });
 }

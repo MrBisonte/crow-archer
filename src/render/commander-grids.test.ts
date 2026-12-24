@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest';
 import type { PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey, type Pose } from './pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
-import { unknownLetters } from './enemy-paint';
 import {
   COMMANDER_ART, COMMANDER_COLOURS, COMMANDER_ORIGIN_ROW, COMMANDER_SPRITE, COMMANDER_STAMPS,
 } from './commander-grids';
 import { SOLDIER_SPRITE } from './soldier-grids';
+import { unknownLetters } from './paint-kit';
 
 const grid = (pose: Pose): PixelGrid => COMMANDER_ART.grid(pose, '');
 
