@@ -5,10 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { paintWizardStaff, staffGeometry } from './wizard-staff';
+import { paintWizardStaff, plotLine, staffGeometry } from './wizard-staff';
 import { WIZARD_ART } from './heroes/wizard';
 import { LOOKS } from './heroes/looks';
-import { meanCell, recorder } from './weapon-testkit';
+import { hairlines, meanCell, recorder } from './weapon-testkit';
+
+/** The iron of look B's ferrule and claws, the painter's own colour. */
+const IRON = '#8A8E9A';
 
 const IDLE = { kind: 'idle', frame: 0 } as const;
 
@@ -63,4 +66,20 @@ describe('the wizard staff', () => {
       expect(meanCell(up, rig.wood.lit).x).toBeLessThan(meanCell(up, rig.wood.body).x);
     });
   }
+
+  it('refuses a mark one cell wide, which the canvas scaling down deletes, and takes one two wide', () => {
+    const { ctx } = recorder();
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 1)).toThrow(/THIN/);
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 2)).not.toThrow();
+  });
+
+  it('draws the claws round look B\'s crystal two cells wide at every aim', () => {
+    const rig = WIZARD_ART.rig(IDLE, 'b');
+    for (const aim of [0, -0.8, -Math.PI / 2, 0.6, Math.PI / 4]) {
+      const { ctx, rects } = recorder();
+      paintWizardStaff(ctx, { aim, t: 0, cooldown: null, wash: (c) => c, rig });
+      expect(rects.some((r) => r.style === IRON), `aim ${aim}`).toBe(true);
+      expect(hairlines(rects, IRON), `aim ${aim}`).toEqual([]);
+    }
+  });
 });

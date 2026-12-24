@@ -7,12 +7,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { bowGeometry, paintArcherBow, BOW_FRAME, type BowPose } from './archer-bow';
+import { bowGeometry, paintArcherBow, plotLine, BOW_FRAME, type BowPose } from './archer-bow';
 import { ARCHER_ART } from './heroes/archer';
 import { ALL_POSES } from './pose';
-import { meanCell, recorder } from './weapon-testkit';
+import { hairlines, meanCell, recorder } from './weapon-testkit';
 
 /** The painter's own colours for the marks checked below. */
+const STRING = '#CFC3A4';
+const STRING_TAUT = '#F2EAD2';
+const SHAFT = '#D8BC88';
+const SHAFT_DARK = '#9A7A4A';
 const STAVE = '#7A5322';
 const STAVE_LIT = '#B88A48';
 
@@ -130,6 +134,30 @@ describe('the archer\'s bow, as marks on the screen', () => {
     paintArcherBow(ctx, pose(over));
     return rects;
   };
+
+  it('refuses a mark one cell wide, which the canvas scaling down deletes, and takes one two wide', () => {
+    const { ctx } = recorder();
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 1)).toThrow(/THIN/);
+    expect(() => plotLine(ctx, { x: 0, y: 0 }, { x: 6, y: 3 }, 2)).not.toThrow();
+  });
+
+  it('draws the string and the arrow shaft two cells wide at every aim and draw', () => {
+    for (const aim of [0, -0.7, -Math.PI / 2, 0.9, Math.PI / 4]) {
+      for (const draw of [0, 0.3, 0.6, 1]) {
+        const rects = paint({ aim, draw });
+        const string = draw > 0.35 ? STRING_TAUT : STRING;
+        expect(rects.some((r) => r.style === string), `aim ${aim} draw ${draw}`).toBe(true);
+        expect(hairlines(rects, string), `aim ${aim} draw ${draw}`).toEqual([]);
+        expect(hairlines(rects, SHAFT_DARK), `aim ${aim} draw ${draw}`).toEqual([]);
+      }
+    }
+  });
+
+  it('paints the shaft\'s lit edge over the shaft, not as a line of its own', () => {
+    const rects = paint({ draw: 0.6 });
+    expect(rects.some((r) => r.style === SHAFT)).toBe(true);
+    expect(meanCell(rects, SHAFT).y).toBeLessThan(meanCell(rects, SHAFT_DARK).y);
+  });
 
   it('lights the stave on the face up and to the left, aimed ahead or straight up', () => {
     // The stave runs across the aim: upright when aimed ahead, so its lit face
