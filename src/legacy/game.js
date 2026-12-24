@@ -13047,15 +13047,19 @@ function drawFrozenOverlay(e) {
 
 /**
  * A crow's pose this frame, from what the run knows about it: a fresh hit, a
- * dive closing on the hero or a peck that just landed, and whether a net is
- * holding it in the air. See `crowPose` in src/render/foes/crows.ts.
+ * dive closing on the hero or a peck that just landed, and whether a net or
+ * ice is holding it in the air. A pinned crow cannot dive, so it cruises
+ * whatever its distance, as a pinned skeleton does not swing. See `crowPose`
+ * in src/render/foes/crows.ts.
  */
 function crowPoseOf(c) {
+  const pinned = isFrozen(c) || c.heldTimer > 0;
   const hurt = c.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - c.hitFlash) : UNHURT;
-  const dive = c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
+  const dive = pinned ? CRUISE
+    : c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
     : c.peckedAt !== undefined ? pecked(gameTime - c.peckedAt)
     : CRUISE;
-  const motion = c.heldTimer > 0 ? Motion.STILL : Motion.MOVING;
+  const motion = pinned ? Motion.STILL : Motion.MOVING;
   return crowPose({ hurt, dive, motion, wingPhase: c.wingPhase, clock: loopT + (c.entityPhase || 0) });
 }
 
@@ -17786,6 +17790,8 @@ export const devHooks = {
   skeletonRemains: () => skeletonRemains,
   /** The pose key a skeleton or rat is drawn in this frame. */
   skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
+  /** The pose key a crow is drawn in this frame. */
+  crowPoseKey: (c) => poseKey(crowPoseOf(c)),
   /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
   bossPoseKey: () => poseKey(posedBossPose()),
   mouse: () => mouse,

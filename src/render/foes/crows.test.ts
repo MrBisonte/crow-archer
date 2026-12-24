@@ -142,6 +142,13 @@ describe('crowPose', () => {
     expect(at({ dive: pecked(0) })).toBe('attack3');
   });
 
+  it('dives only on what the caller says: a pinned crow is passed CRUISE, not its distance', () => {
+    // crowPose reads the dive as given. A netted or iced crow near the hero
+    // still has a closing distance, so its caller must not pass one.
+    expect(at({ dive: closing(30), motion: Motion.STILL })).toMatch(/^attack/);
+    expect(at({ dive: CRUISE, motion: Motion.STILL })).toBe('idle0');
+  });
+
   it('lets a fresh hit outrank the dive', () => {
     expect(at({ dive: closing(PECK_RANGE_PX), hurt: struck(HIT_POSE_SECS / 2) })).toBe('hit');
   });

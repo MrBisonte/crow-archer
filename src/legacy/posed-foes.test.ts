@@ -90,3 +90,37 @@ describe('the dark knight', () => {
     expect(g.bossPoseKey()).not.toMatch(/^attack/);
   });
 });
+
+describe('a pinned crow', () => {
+  interface Crow { x: number; y: number; state: string; frozenTimer?: number; heldTimer: number }
+
+  /** An aggro crow 30 px from the hero, well inside its dive. */
+  function diving(): Crow {
+    g.takeClock();
+    g.pick('archer');
+    g.go('playing');
+    g.generateMap('forest');
+    g.spawnCrow();
+    const c = (g.crows() as Crow[]).at(-1);
+    if (c === undefined) throw new Error('spawnCrow put nothing on the field');
+    const p = g.player() as { x: number; y: number };
+    c.state = 'aggro'; c.x = p.x + 30; c.y = p.y; c.heldTimer = 0; c.frozenTimer = 0;
+    return c;
+  }
+
+  it('dives when free', () => {
+    expect(g.crowPoseKey(diving())).toMatch(/^attack/);
+  });
+
+  it('hovers when iced, rather than diving on the spot', () => {
+    const c = diving();
+    c.frozenTimer = 2;
+    expect(g.crowPoseKey(c)).toMatch(/^idle/);
+  });
+
+  it('hovers when netted, rather than diving on the spot', () => {
+    const c = diving();
+    c.heldTimer = 2;
+    expect(g.crowPoseKey(c)).toMatch(/^idle/);
+  });
+});
