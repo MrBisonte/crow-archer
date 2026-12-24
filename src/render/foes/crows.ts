@@ -785,8 +785,8 @@ function crowWingOf(p: Pose): readonly [WingPosition, Stamped] {
     case 'attack': return [(['up', 'tucked', 'upBack', 'brake'] as const)[p.frame], 'upright'];
     case 'hit': return ['upBack', 'upright'];
     // Upside down in the fall, the wing streams up off the belly; on the
-    // ground it lies spread behind.
-    case 'death': return [(['up', 'upBack', 'down', 'level'] as const)[p.frame], p.frame === 2 ? 'inverted' : 'upright'];
+    // ground it lies spread flat behind and under the body.
+    case 'death': return [(['up', 'upBack', 'down', 'flat'] as const)[p.frame], p.frame === 2 ? 'inverted' : 'upright'];
   }
 }
 

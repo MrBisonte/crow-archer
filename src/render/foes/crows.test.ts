@@ -107,6 +107,17 @@ for (const bird of BIRDS) {
   });
 }
 
+describe('a fallen crow', () => {
+  it('lies with its wing spread flat behind it on the ground', () => {
+    // The flat wing reaches back to the frame's edge: its outline is on
+    // column 1, the first column inside the empty edge.
+    const leftmost = (g: PixelGrid): number => Math.min(...g.map((r) => r.findIndex((c) => c !== null)).filter((x) => x >= 0));
+    for (const kind of CROW_KINDS) {
+      for (const look of LOOKS) expect(leftmost(CROW_ART.grid(kind, LAST_DEATH, look)), `${kind} ${look}`).toBe(1);
+    }
+  });
+});
+
 describe('the white crow', () => {
   it('differs from the black one in shape as well as colour, in every look', () => {
     for (const look of LOOKS) {
