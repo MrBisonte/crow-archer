@@ -76,10 +76,7 @@ import {
 } from '../render/ultimate-fx';
 import { ULTIMATE_ICON_ROWS } from '../render/ultimate-icons';
 import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
-import {
-  makePixelGrid, setPixel, pixelRect, pixelEllipse, pixelCurve, pixelOutline, pixelTriangleUp,
-  animFrame3, ANIM_FRAMES,
-} from '../render/pixel-grid';
+import { animFrame3 } from '../render/pixel-grid';
 import {
   ARCHER_SPRITE,
   WIZARD_SPRITE,
@@ -99,20 +96,18 @@ import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sap
 import { paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
-import { lookFor } from '../render/heroes/looks';
+import { LOOKS, lookFor } from '../render/heroes/looks';
 import {
   CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, CROW_LOOK_NAME, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
   closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
 } from '../render/foes/crows';
 import {
-  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release, down,
+  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, ALL_POSES, struck, windup, release, down,
 } from '../render/pose';
-import { ALL_POSES } from '../render/pose';
 import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
 import { RAT_ART, ratEyeGlow } from '../render/foes/rats';
 import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
-import { LOOKS } from '../render/heroes/looks';
 import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';

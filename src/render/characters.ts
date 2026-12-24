@@ -19,7 +19,6 @@ import {
 } from '../sim/weapons';
 import { TEAM_COLOURS } from './palette';
 import type { CharacterKind } from '../net/protocol';
-import { animFrame3, type PixelGrid } from './pixel-grid';
 import { paintArcherBow } from './archer-bow';
 import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
 import { ARCHER_ART } from './heroes/archer';
@@ -33,7 +32,6 @@ import { paintKnightWeapon } from './knight-weapon';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
-import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
   SPRITE_ORIGIN_ROW,
 } from './character-grids';
@@ -96,7 +94,6 @@ export function drawCharacter(
   if (v.dead && (!posed || fallen(v))) ctx.globalAlpha = DOWN_ALPHA;
   paintContactShadow(ctx, look);
   ctx.save();
-  if (v.dead && !posed) collapse(ctx, look.shadowY);
   PAINTERS[v.character](ctx, poseOf(v, loopT));
   ctx.restore();
   // The halo goes on last so it reads as a shell around the body, not a ring
@@ -126,9 +123,6 @@ const DOWN_WASH = 0.75;
 
 /** Alpha of a downed body. Visible enough to find, dim enough to ignore. */
 const DOWN_ALPHA = 0.42;
-
-/** Radians a downed body tips over. Short of flat, so the shape stays legible. */
-const DOWN_TILT = 1.2;
 
 const WHITE = '#FFFFFF';
 
@@ -314,17 +308,6 @@ function paintContactShadow(ctx: CanvasRenderingContext2D, look: Silhouette): vo
 }
 
 /**
- * Lays a downed body over, pivoting at the feet so it falls rather than sinks.
- * A body that simply vanished would take the one fact a team-mate wants with
- * it: where the fight was lost.
- */
-function collapse(ctx: CanvasRenderingContext2D, feetY: number): void {
-  ctx.translate(0, feetY);
-  ctx.rotate(DOWN_TILT);
-  ctx.translate(0, -feetY);
-}
-
-/**
  * Amber halo, same pulse for all three. The legacy game gave it to the archer
  * and wizard only, which made a shielded knight indistinguishable from one
  * about to die — a gap, so the knight gets one too.
@@ -341,49 +324,9 @@ function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Sil
   ctx.shadowBlur = 0;
 }
 
-/**
- * Blits a hero's baked body (see character-grids.ts), choosing the cached
- * canvas that matches this frame's wash: real colours, an all-white flash
- * silhouette, or an all-grey down silhouette. Team trim is already baked
- * into `grid` (buildXGrid's trim parameter), so only the wash — and which
- * cached canvas that implies — is picked per frame, not the whole body.
- *
- * `key` must already be unique per distinct grid shape (character, and
- * frame or kind where those vary) — this function only adds the wash/trim
- * suffix on top. `extraDy` is the body's walk bob (`walkBob`).
- */
-function paintBakedBody(
-  ctx: CanvasRenderingContext2D,
-  p: Pose,
-  key: string,
-  sprite: { w: number; h: number },
-  grid: PixelGrid,
-  extraDy = 0,
-): void {
-  const dx = -sprite.w / 2, dy = -SPRITE_ORIGIN_ROW + extraDy;
-  const canvas =
-    p.white > 0 ? spriteFlashCanvas(key, grid, sprite.w, sprite.h, WHITE)
-    : p.grey > 0 ? spriteFlashCanvas(key, grid, sprite.w, sprite.h, CORPSE_GREY)
-    : spriteCanvas(`${key}|${p.trim}`, grid, sprite.w, sprite.h);
-  ctx.drawImage(canvas, dx, dy);
-}
-
 // ---------------------------------------------------------------------------
 // Archer
 // ---------------------------------------------------------------------------
-
-/**
- * The body's rise and fall over a stride, in whole pixels.
- *
- * Twice the stride frequency, because a body rises once per step and there are
- * two steps to a cycle: highest as the legs pass, lowest on each contact.
- *
- * Whole pixels, because a sprite drawn on a half pixel is a sprite with a
- * blurred edge, and the whole art style is that the edge is hard.
- */
-function walkBob(phase: number): number {
-  return Math.abs(Math.sin(phase)) > 0.5 ? 0 : -1;
-}
 
 function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the archer's drawn poses (see heroes/archer.ts),

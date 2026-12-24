@@ -230,7 +230,7 @@ describe('drawCharacter', () => {
   for (const character of KINDS) {
     it(`draws the ${character} without throwing`, () => {
       expect(() => draw({ character })).not.toThrow();
-      // The body itself is one drawImage call now (see paintBakedBody), not
+      // The body itself is one drawImage call now (see heroCanvas), not
       // a few dozen individual shape draws — this floor is a "did the
       // shadow, body and weapon all actually run" sanity check, not a count
       // calibrated to the old per-shape implementation.
@@ -323,19 +323,8 @@ describe('drawCharacter', () => {
       expect(bodyCanvas(draw({ dead: true }))).toBeDefined();
     });
 
-    // Any hero still on the three-frame stride; a posed hero falls instead.
-    // Once every hero is posed there is none, and this reports as skipped.
-    const unposed = KINDS.find((c) => headroom(c) === 0);
-    it.runIf(unposed !== undefined)('is faded and tipped over, unlike a live one', () => {
-      const live = draw({ character: unposed! });
-      const down = draw({ character: unposed!, dead: true });
-      expect(down.valuesOf('globalAlpha')).toContain(0.42);
-      expect(live.valuesOf('globalAlpha')).toHaveLength(0);
-      expect(down.countOf('rotate')).toBe(live.countOf('rotate') + 1);
-    });
-
     it('is greyed rather than painted in its own colours', () => {
-      // Down bakes a corpse-grey silhouette (see paintBakedBody), a
+      // Down bakes a corpse-grey silhouette (see heroCanvas), a
       // different cached canvas from the body's own colours.
       for (const character of KINDS) {
         const live = draw({ character });
@@ -373,7 +362,7 @@ describe('drawCharacter', () => {
   describe('the hit flash', () => {
     it('washes the body white', () => {
       // A lit blink frame bakes an all-white silhouette (see
-      // paintBakedBody), a different cached canvas from the body's own
+      // heroCanvas), a different cached canvas from the body's own
       // colours.
       const bare = draw({ character: 'archer' });
       const hit = draw({ character: 'archer', hitFlash: 0.3 });
