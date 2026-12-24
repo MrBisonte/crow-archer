@@ -612,10 +612,6 @@ function paintBoot(g: PixelGrid, ankle: Cell, pal: Palette): void {
   pixelRect(g, ankle.x - 1, sole, 4, 1, pal.Z!);
 }
 
-/**
- * The trunk: a garment from the shoulders to a skirt over the hips, lit down
- * the back, with a belt and a hem that trails the step.
- */
 /** Four tones of one material: lit, base, shade, deep. */
 type Tones = readonly [string, string, string, string];
 
@@ -627,6 +623,10 @@ const SKIRTS: Record<Look, Record<SoldierKind, Tones>> = {
   b: { spearman: ['T', 't', 'u', 'U'], shieldman: ['T', 't', 'u', 'U'], archer: ['L', 'l', 'd', 'D'] },
 };
 
+/**
+ * The trunk: a garment from the shoulders to a skirt over the hips, lit down
+ * the back, with a belt and a hem that trails the step.
+ */
 function paintTrunk(g: PixelGrid, u: Cell, hipDrop: number, sway: number, pal: Palette, skirt: Tones): void {
   const top = 14 + u.y;
   const belt = 22 + Math.round((u.y + hipDrop) / 2);

@@ -19,7 +19,10 @@ import {
 
 /** Seconds a spearman's charge shows the gather before it runs. */
 export const GATHER_SECS = 0.1;
-/** Seconds the recovery shows after a spearman's charge ends. */
+/**
+ * Seconds the recovery shows past a full charge's length, counted from the
+ * charge's start: a charge that rock cut short recovers for longer.
+ */
 export const RECOVER_SECS = 0.2;
 /** Seconds of a bowman's cooldown spent drawing before the shot. */
 export const DRAW_SECS = 0.6;
