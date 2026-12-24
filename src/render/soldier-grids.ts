@@ -1,31 +1,21 @@
 /**
- * The garrison's three foot soldiers, in profile facing +x, in every pose and
- * in two looks.
+ * The garrison's three foot soldiers, in profile facing +x, in every pose.
  *
  * 32x36 cells, 1.4x the 16x24 body they shipped at, with the soles on row 34:
  * six rows under the origin row, as row 22 was six under row 16. The hitbox is
  * unchanged, so the sprite overhangs it. The frame is wider than the body so a
  * levelled spear, a shield bash and a body lying full length all fit in it.
  *
- * The two looks differ in design, not only in colour:
- *
- * - **A, the royal levy.** Crimson and steel. The spearman wears a kettle helm
- *   over a mail coif and a crimson tabard with a gold cross, and carries an
- *   ash spear with a crimson pennon. The shieldman is a man-at-arms in a
- *   bascinet and breastplate behind a crimson heater shield with a gold
- *   chevron. The bowman wears a crimson hood with a long tail over a buff
- *   padded coat and shoots a longbow.
- * - **B, the free company.** Mail and dark leather, nothing matching. The
- *   spearman wears a conical nasal helm, a black beard and a hauberk, and
- *   carries a winged boar spear. The shieldman has a flat-topped pot helm, a
- *   red beard, an olive padded coat and a round shield painted black and bone.
- *   The bowman is masked by a rust scarf under a leather hood and shoots a
- *   crossbow.
+ * They are the royal levy, in crimson and steel. The spearman wears a kettle
+ * helm over a mail coif and a crimson tabard with a gold cross, and carries an
+ * ash spear with a crimson pennon. The shieldman is a man-at-arms in a
+ * bascinet and breastplate behind a crimson heater shield with a gold
+ * chevron. The bowman wears a crimson hood with a long tail over a buff
+ * padded coat and shoots a longbow.
  *
  * Each kind keeps a colour mass of its own as well as its own silhouette, so
- * the three still read apart across the bastion: in A a red body, a grey body
- * behind a red shield, a buff body under a red hood; in B a grey body, an
- * olive body behind a black-and-bone disc, a brown body with a rust mask.
+ * the three still read apart across the bastion: a red body, a grey body
+ * behind a red shield, a buff body under a red hood.
  *
  * The weapons are baked: a soldier's weapon only ever points the way the body
  * faces, so a pose fixes it. The legs follow the profile stride the heroes use:
@@ -35,9 +25,8 @@
 
 import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
-import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
-import { memoGrids, type HeroArt } from './heroes/hero-art';
-import type { Look } from './heroes/looks';
+import { poseKey, type Pose, type WalkFrame, type IdleFrame, type AttackFrame, type DeathFrame } from './pose';
+import type { HeroArt } from './heroes/hero-art';
 import { along, layDown, limb, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const SOLDIER_SPRITE = { w: 32, h: 36 } as const;
@@ -53,8 +42,8 @@ const INK = '#0C0A0A';
 
 // ── Palettes ───────────────────────────────────────────────────────────────
 //
-// One letter per tone, lit from the upper left. Every kind in a look shares
-// the letters, so a part is drawn once and coloured per kind and per look.
+// One letter per tone, lit from the upper left. Every kind shares the
+// letters, so a part is drawn once and coloured per kind.
 //
 //   S s k K e   skin: lit, base, shade, deep, eye
 //   H h         hair and beard
@@ -87,48 +76,17 @@ const LEVY: Palette = {
   F: '#C83440', f: '#8C1E2C', X: '#F2CC56', x: '#B08428',
 };
 
-const COMPANY: Palette = {
-  ...SKIN, ...WOOD, ...BLADE,
-  H: '#3A2C24', h: '#221812',
-  M: '#D2CEC2', m: '#9A968A', n: '#666258', N: '#3E3B35',
-  L: '#949A9E', l: '#666C72', d: '#43484E', D: '#2A2E32',
-  T: '#8A5E3A', t: '#6A4428', u: '#4A2E1A', U: '#2E1C0E',
-  R: '#8A5E3A', r: '#6A4428', q: '#4A2E1A', Q: '#2E1C0E',
-  G: '#D4A848', g: '#8A6622',
-  P: '#5C544A', p: '#423C34', o: '#2C2822', O: '#1C1914',
-  B: '#6A4C34', b: '#4A3422', z: '#2E2014', Z: '#18100A',
-  F: '#2C2826', f: '#181514', X: '#E2D8BE', x: '#A89C82',
+/** What each kind changes in the levy's palette: the colour mass it is told apart by. */
+const KIND_TONES: Record<SoldierKind, Palette> = {
+  spearman: {},
+  // Steel breast over a crimson skirt: the garment ramp is the plate.
+  shieldman: { T: '#C8D0DA', t: '#96A0AE', u: '#68727E', U: '#40484F' },
+  // A buff padded coat under the crimson hood.
+  archer: { T: '#D8C08C', t: '#B49A66', u: '#8A7248', U: '#5C4A2E' },
 };
 
-/** What each kind changes in its look's palette: the colour mass it is told apart by. */
-const KIND_TONES: Record<Look, Record<SoldierKind, Palette>> = {
-  a: {
-    spearman: {},
-    // Steel breast over a crimson skirt: the garment ramp is the plate.
-    shieldman: { T: '#C8D0DA', t: '#96A0AE', u: '#68727E', U: '#40484F' },
-    // A buff padded coat under the crimson hood.
-    archer: { T: '#D8C08C', t: '#B49A66', u: '#8A7248', U: '#5C4A2E' },
-  },
-  b: {
-    // The hauberk is the garment; the leather is the belt and the skirt.
-    spearman: { T: '#949A9E', t: '#666C72', u: '#43484E', U: '#2A2E32', H: '#58402C', h: '#34241A' },
-    // An olive padded coat, a red beard.
-    shieldman: {
-      T: '#8A8C52', t: '#686A3A', u: '#484A26', U: '#2C2E16', H: '#B4502A', h: '#7E3418',
-      L: '#8A8C52', l: '#686A3A', d: '#484A26', D: '#2C2E16',
-    },
-    // Dark leather, a rust scarf for a mask.
-    archer: {
-      L: '#8A5E3A', l: '#6A4428', d: '#4A2E1A', D: '#2E1C0E',
-      R: '#B4502A', r: '#8A3A1E', q: '#5E2412', Q: '#3A160A',
-    },
-  },
-};
-
-const BASE: Record<Look, Palette> = { a: LEVY, b: COMPANY };
-
-function paletteOf(kind: SoldierKind, look: Look): Palette {
-  return { ...BASE[look], ...KIND_TONES[look][kind] };
+function paletteOf(kind: SoldierKind): Palette {
+  return { ...LEVY, ...KIND_TONES[kind] };
 }
 
 /**
@@ -141,10 +99,8 @@ function paletteOf(kind: SoldierKind, look: Look): Palette {
  */
 export const SOLDIER_PALETTES: Record<SoldierKind, Record<string, string>> = Object.fromEntries(
   SOLDIER_KINDS.map((kind) => {
-    const flat: Record<string, string> = { accent: paletteOf(kind, 'a').t! };
-    for (const look of ['a', 'b'] as const) {
-      for (const [k, c] of Object.entries(paletteOf(kind, look))) flat[`${look}.${k}`] = c;
-    }
+    const pal = paletteOf(kind);
+    const flat: Record<string, string> = { ...pal, accent: pal.t! };
     return [kind, flat];
   }),
 ) as Record<SoldierKind, Record<string, string>>;
@@ -155,104 +111,53 @@ export const SOLDIER_PALETTES: Record<SoldierKind, Record<string, string>> = Obj
 // on the right with the nose off the front edge. Each kind's headgear is drawn
 // into its head, because a helm's shape is most of what a head says.
 
-type Heads = Record<SoldierKind, readonly string[]>;
-
-const HEADS: Record<Look, Heads> = {
-  a: {
-    // A kettle helm, its brim casting the face in shadow, over a mail coif.
-    spearman: [
-      '....mmmm....',
-      '..mMMmmmmn..',
-      '.mMmmmmmmnn.',
-      'mmmmmmmmmnnN',
-      'NnnnnnnnnnNN',
-      '.lLlkkkkkk..',
-      '.lLlksSSek..',
-      '.lLlssSSSSs.',
-      '.llLksssKs..',
-      '..lLlksss...',
-      '..lllllll...',
-    ],
-    // A bascinet, round and drawn back to a point, with its mail curtain.
-    shieldman: [
-      '...mmm......',
-      '..mMMmmm....',
-      '.mMMmmmmn...',
-      '.mMmmmmmnn..',
-      '.mmmmmmnnNN.',
-      '.lLnNkkkkk..',
-      '.lLlksSSek..',
-      '.lLlksSSSSs.',
-      '.llLlssKs...',
-      '..lLlLss....',
-      '..llllll....',
-    ],
-    // A crimson chaperon: a hood with a short cape over the shoulders.
-    archer: [
-      '....rrrr....',
-      '...rRRrrr...',
-      '..rRRrrrrq..',
-      '..rRrrrqkk..',
-      '.rRrrrqkSSs.',
-      '.rrrrqksSek.',
-      '.rrrrqsSSSSs',
-      '.qrrrqksKs..',
-      '..qrrrqkk...',
-      '..qqrrrqqq..',
-      '..qqqqqqqq..',
-    ],
-  },
-  b: {
-    // A conical nasal helm, its bar down the nose, and a black beard.
-    spearman: [
-      '.....mn.....',
-      '....mMmn....',
-      '...mMmmnn...',
-      '..mMmmmnnn..',
-      '..gGggggggg.',
-      '..hhhkknNk..',
-      '..hhksSnek..',
-      '..hhhssnSSs.',
-      '..hhHHHHH...',
-      '...hHHHHh...',
-      '....hhhh....',
-    ],
-    // A flat-topped pot helm, dented, and a red beard to the chest.
-    shieldman: [
-      '..nnnnnn....',
-      '..mMMmmnn...',
-      '..mMmmmnN...',
-      '..mmmmnmN...',
-      '..NNNNNNNN..',
-      '..hhkSSSek..',
-      '..hhsSSSSSs.',
-      '..hHHHsKs...',
-      '..hHHHHHHH..',
-      '...hHHHHHh..',
-      '....hHHHh...',
-    ],
-    // A leather hood, and a rust scarf over the nose and mouth.
-    archer: [
-      '....LLLL....',
-      '...LLlll....',
-      '..LLlllld...',
-      '..Llllldkk..',
-      '.LlllldSSs..',
-      '.lllldsSek..',
-      '.llllRRRRRs.',
-      '.lllRRRrrRR.',
-      '.dllrRrrrr..',
-      '..dlrrrrdd..',
-      '..dddddddd..',
-    ],
-  },
+const HEADS: Record<SoldierKind, readonly string[]> = {
+  // A kettle helm, its brim casting the face in shadow, over a mail coif.
+  spearman: [
+    '....mmmm....',
+    '..mMMmmmmn..',
+    '.mMmmmmmmnn.',
+    'mmmmmmmmmnnN',
+    'NnnnnnnnnnNN',
+    '.lLlkkkkkk..',
+    '.lLlksSSek..',
+    '.lLlssSSSSs.',
+    '.llLksssKs..',
+    '..lLlksss...',
+    '..lllllll...',
+  ],
+  // A bascinet, round and drawn back to a point, with its mail curtain.
+  shieldman: [
+    '...mmm......',
+    '..mMMmmm....',
+    '.mMMmmmmn...',
+    '.mMmmmmmnn..',
+    '.mmmmmmnnNN.',
+    '.lLnNkkkkk..',
+    '.lLlksSSek..',
+    '.lLlksSSSSs.',
+    '.llLlssKs...',
+    '..lLlLss....',
+    '..llllll....',
+  ],
+  // A crimson chaperon: a hood with a short cape over the shoulders.
+  archer: [
+    '....rrrr....',
+    '...rRRrrr...',
+    '..rRRrrrrq..',
+    '..rRrrrqkk..',
+    '.rRrrrqkSSs.',
+    '.rrrrqksSek.',
+    '.rrrrqsSSSSs',
+    '.qrrrqksKs..',
+    '..qrrrqkk...',
+    '..qqrrrqqq..',
+    '..qqqqqqqq..',
+  ],
 };
 
 /** Where each head's eye is, within the head stamp, so a blink or a death can close it. */
-const EYES: Record<Look, Record<SoldierKind, Cell>> = {
-  a: { spearman: { x: 8, y: 6 }, shieldman: { x: 8, y: 6 }, archer: { x: 9, y: 5 } },
-  b: { spearman: { x: 8, y: 6 }, shieldman: { x: 8, y: 5 }, archer: { x: 9, y: 5 } },
-};
+const EYES: Record<SoldierKind, Cell> = { spearman: { x: 8, y: 6 }, shieldman: { x: 8, y: 6 }, archer: { x: 9, y: 5 } };
 
 // ── The figure: where everything is in a pose ─────────────────────────────────
 
@@ -589,10 +494,9 @@ function ramps(pal: Palette, [a, b, c, d]: readonly [string, string, string, str
   };
 }
 
-/** The letters a kind's sleeves are drawn in, per look. */
-const SLEEVES: Record<Look, Record<SoldierKind, readonly [string, string, string, string]>> = {
-  a: { spearman: ['L', 'l', 'd', 'D'], shieldman: ['L', 'l', 'd', 'D'], archer: ['T', 't', 'u', 'U'] },
-  b: { spearman: ['T', 't', 'u', 'U'], shieldman: ['L', 'l', 'd', 'D'], archer: ['L', 'l', 'd', 'D'] },
+/** The letters a kind's sleeves are drawn in. */
+const SLEEVES: Record<SoldierKind, readonly [string, string, string, string]> = {
+  spearman: ['L', 'l', 'd', 'D'], shieldman: ['L', 'l', 'd', 'D'], archer: ['T', 't', 'u', 'U'],
 };
 
 function paintLeg(g: PixelGrid, leg: Leg, r: Ramp, pal: Palette): void {
@@ -617,10 +521,9 @@ type Tones = readonly [string, string, string, string];
 
 const COAT: Tones = ['T', 't', 'u', 'U'];
 
-/** The letters each kind's skirt is drawn in, when it is not the coat's own cloth. */
-const SKIRTS: Record<Look, Record<SoldierKind, Tones>> = {
-  a: { spearman: ['T', 't', 'u', 'U'], shieldman: ['R', 'r', 'q', 'Q'], archer: ['T', 't', 'u', 'U'] },
-  b: { spearman: ['T', 't', 'u', 'U'], shieldman: ['T', 't', 'u', 'U'], archer: ['L', 'l', 'd', 'D'] },
+/** The letters each kind's skirt is drawn in: the shieldman's is crimson under his steel. */
+const SKIRTS: Record<SoldierKind, Tones> = {
+  spearman: ['T', 't', 'u', 'U'], shieldman: ['R', 'r', 'q', 'Q'], archer: ['T', 't', 'u', 'U'],
 };
 
 /**
@@ -653,44 +556,31 @@ function paintTrunk(g: PixelGrid, u: Cell, hipDrop: number, sway: number, pal: P
   pixelRect(g, 18 + u.x, belt, 2, 1, pal.G!);
 }
 
-/** What each kind adds over the trunk in each look: a device, plate, quilting, studs. */
-function paintTrunkDetail(g: PixelGrid, kind: SoldierKind, look: Look, u: Cell, pal: Palette): void {
-  const at = (x: number, y: number): Cell => ({ x: x + u.x, y: y + u.y });
-  if (look === 'a' && kind === 'spearman') {
-    // A gold cross on the tabard, and the hauberk's hem showing under it.
-    const c = at(13, 16);
-    pixelRect(g, c.x, c.y, 2, 6, pal.G!);
-    pixelRect(g, c.x - 2, c.y + 1, 6, 2, pal.G!);
-    pixelRect(g, c.x + 1, c.y + 2, 1, 4, pal.g!);
-    pixelRect(g, c.x - 2, c.y + 2, 6, 1, pal.g!);
-    return;
+/** What each kind adds over the trunk: a device, plate, quilting. */
+function paintTrunkDetail(g: PixelGrid, kind: SoldierKind, u: Cell, pal: Palette): void {
+  switch (kind) {
+    case 'spearman': {
+      // A gold cross on the tabard, and the hauberk's hem showing under it.
+      const c = { x: 13 + u.x, y: 16 + u.y };
+      pixelRect(g, c.x, c.y, 2, 6, pal.G!);
+      pixelRect(g, c.x - 2, c.y + 1, 6, 2, pal.G!);
+      pixelRect(g, c.x + 1, c.y + 2, 1, 4, pal.g!);
+      pixelRect(g, c.x - 2, c.y + 2, 6, 1, pal.g!);
+      return;
+    }
+    case 'shieldman':
+      // The breastplate's ridge and the light along its curve.
+      for (let y = 15; y <= 20; y++) setPixel(g, 19 + u.x, y + u.y, pal.N!);
+      pixelRect(g, 13 + u.x, 15 + u.y, 3, 2, pal.M!);
+      return;
+    case 'archer':
+      // Quilting: a stitched line every other row.
+      for (let y = 16; y <= 21; y += 2) pixelRect(g, 12 + u.x, y + u.y, 7, 1, pal.u!);
   }
-  if (look === 'a' && kind === 'shieldman') {
-    // The breastplate's ridge and the light along its curve.
-    for (let y = 15; y <= 20; y++) setPixel(g, 19 + u.x, y + u.y, pal.N!);
-    pixelRect(g, 13 + u.x, 15 + u.y, 3, 2, pal.M!);
-    return;
-  }
-  if (kind === 'archer' && look === 'a') {
-    // Quilting: a stitched line every other row.
-    for (let y = 16; y <= 21; y += 2) pixelRect(g, 12 + u.x, y + u.y, 7, 1, pal.u!);
-    return;
-  }
-  if (kind === 'spearman') {
-    // Mail rings: a checker of the two lit tones.
-    for (let y = 15; y <= 21; y++) for (let x = 12; x <= 18; x++) if ((x + y) % 2 === 0) setPixel(g, x + u.x, y + u.y, pal.T!);
-    return;
-  }
-  if (kind === 'shieldman') {
-    for (let x = 13; x <= 19; x += 3) pixelRect(g, x + u.x, 15 + u.y, 1, 7, pal.u!);
-    return;
-  }
-  // The company's bowman: brass studs on the jerkin.
-  for (const [x, y] of [[14, 16], [17, 16], [14, 19], [17, 19]] as const) setPixel(g, x + u.x, y + u.y, pal.G!);
 }
 
-/** A spear: shaft from butt to grip to head, a steel head, and look A's pennon. */
-function paintSpear(g: PixelGrid, s: Spear, look: Look, frame: number, pal: Palette): void {
+/** A spear: shaft from butt to grip to head, a steel head, and a pennon. */
+function paintSpear(g: PixelGrid, s: Spear, frame: number, pal: Palette): void {
   const butt = along(s.grip, s.angle + Math.PI, s.behind);
   const neck = along(s.grip, s.angle, s.ahead - 4);
   const tip = along(s.grip, s.angle, s.ahead);
@@ -701,13 +591,6 @@ function paintSpear(g: PixelGrid, s: Spear, look: Look, frame: number, pal: Pale
   const side = { x: Math.round(-Math.sin(s.angle) * 1.5), y: Math.round(Math.cos(s.angle) * 1.5) };
   setPixel(g, mid.x + side.x, mid.y + side.y, pal.i!);
   setPixel(g, mid.x - side.x, mid.y - side.y, pal.I!);
-  if (look === 'b') {
-    // The boar spear's wings: a crossbar under the head.
-    const w = along(s.grip, s.angle, s.ahead - 5);
-    pixelRect(g, w.x - 1, w.y - 1, 3, 3, pal.n!);
-    setPixel(g, w.x - 1, w.y - 1, pal.m!);
-    return;
-  }
   // The pennon, just under the head. On a raised spear it hangs limp on the
   // forward side of the shaft, clear of the face; on a levelled one it hangs
   // under the shaft and its tail streams back. The tail flutters with the frame.
@@ -725,33 +608,18 @@ function paintSpear(g: PixelGrid, s: Spear, look: Look, frame: number, pal: Pale
 }
 
 /** A sword from the hand: a two-cell grip and guard, then the blade. */
-function paintSword(g: PixelGrid, hand: Cell, angle: number, look: Look, pal: Palette): void {
-  const len = look === 'a' ? 9 : 7;
+function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
   const guard = along(hand, angle, 1);
-  const tip = along(hand, angle, len);
+  const tip = along(hand, angle, 9);
   shaft(g, guard, tip, pal.I!, pal.i!);
   const across = { x: Math.round(-Math.sin(angle) * 2), y: Math.round(Math.cos(angle) * 2) };
   for (const c of [guard, { x: guard.x + across.x, y: guard.y + across.y }, { x: guard.x - across.x, y: guard.y - across.y }]) {
     setPixel(g, c.x, c.y, pal.g!);
     setPixel(g, c.x + 1, c.y, pal.G!);
   }
-  if (look === 'b') {
-    // The falchion's broad end.
-    const e = along(hand, angle, len - 2);
-    pixelRect(g, e.x - 1, e.y - 1, 2, 2, pal.i!);
-  }
 }
 
-/** Look A's heater shield and look B's round one, painted face-on toward +x. */
-function paintShield(g: PixelGrid, at: Cell, look: Look, pal: Palette): void {
-  if (look === 'a') {
-    stamp(g, HEATER, at.x, at.y, pal);
-    return;
-  }
-  stamp(g, ROUND, at.x - 1, at.y + 1, pal);
-}
-
-/** A heater shield, 8 by 13: steel rim, crimson field, a gold chevron. */
+/** A heater shield, 8 by 13, painted face-on toward +x: steel rim, crimson field, a gold chevron. */
 const HEATER = [
   'mMMMMMMn',
   'MFFFFFFn',
@@ -766,21 +634,6 @@ const HEATER = [
   '.mFFFfnN',
   '..mFfnN.',
   '...nNN..',
-];
-
-/** A round shield, 10 by 11: an iron rim, halves of black and bone, an iron boss. */
-const ROUND = [
-  '...nnnn...',
-  '..nXXFFn..',
-  '.nXXXFFfn.',
-  'nXXXXFFffn',
-  'nXXXmMFffn',
-  'nxXXMmnffN',
-  'nxXXmnNffN',
-  'nxxXXFFffN',
-  '.nxxXFffN.',
-  '..nxxFfN..',
-  '...NNNN...',
 ];
 
 /**
@@ -815,71 +668,8 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
   }
 }
 
-/**
- * A crossbow from its grip: a stock along `angle`, the prod across its front,
- * and the string spanned back to the nut, or loosed forward after a shot.
- */
-function paintCrossbow(g: PixelGrid, b: BowKit, pal: Palette): void {
-  const angle = -b.tilt;
-  const butt = along(b.grip, angle + Math.PI, 5);
-  const front = along(b.grip, angle, 9);
-  const loosed = b.nock === null && !b.arrow;
-  const nut = along(b.grip, angle, loosed ? 7 : 1);
-  // The prod across the front, its tips swept back toward the shooter.
-  const across = { x: -Math.sin(angle), y: Math.cos(angle) };
-  const back = { x: -Math.cos(angle), y: -Math.sin(angle) };
-  const prod = (k: number): Cell => {
-    const sweep = Math.abs(k) >= 3 ? 2 : Math.abs(k) >= 2 ? 1 : 0;
-    return { x: Math.round(front.x + across.x * k + back.x * sweep), y: Math.round(front.y + across.y * k + back.y * sweep) };
-  };
-  for (const k of [-3, 3]) shaft(g, prod(k), nut, pal.Y!, pal.Y!);
-  shaft(g, butt, front, pal.W!, pal.V!);
-  for (let k = -3; k <= 3; k++) {
-    const c = prod(k);
-    pixelRect(g, c.x, c.y, 2, 1, pal.n!);
-    setPixel(g, c.x + 1, c.y, pal.N!);
-  }
-  if (b.arrow) {
-    const head = along(b.grip, angle, 11);
-    shaft(g, nut, head, pal.i!, pal.n!);
-    setPixel(g, head.x, head.y, pal.I!);
-  }
-}
-
-/** The crossbow's hold for the company bowman: its own angles, the same grip and hands. */
-function crossbowKit(pose: Pose, bow: BowKit): BowKit {
-  switch (pose.kind) {
-    case 'walk': return { ...bow, tilt: -0.35, nock: null, arrow: true };
-    case 'idle': return { ...bow, tilt: -0.2, nock: null, arrow: true };
-    case 'attack': {
-      const tilts = [0.35, 0, 0, 0.4];
-      return { grip: [{ x: 19, y: 18 }, { x: 19, y: 16 }, { x: 19, y: 16 }, { x: 18, y: 16 }][pose.frame]!,
-        tilt: tilts[pose.frame]!, nock: pose.frame < 3 ? bow.grip : null, arrow: pose.frame < 3 };
-    }
-    case 'hit': return { ...bow, tilt: 0.9, nock: null, arrow: true };
-    case 'death': return { ...bow, tilt: -0.6, nock: null, arrow: false };
-  }
-}
-
-/** Where the crossbowman's hands go: one on the grip, one under the prod. */
-function crossbowArms(pose: Pose, arms: Arms, kit: BowKit): Arms {
-  if (pose.kind !== 'attack') return arms;
-  const fore = along(kit.grip, -kit.tilt, 5);
-  return {
-    nearElbow: { x: kit.grip.x - 3, y: kit.grip.y + 3 }, nearHand: kit.grip,
-    farElbow: { x: fore.x - 4, y: fore.y + 4 }, farHand: { x: fore.x, y: fore.y + 1 },
-  };
-}
-
-/** Look A's quiver on the bowman's back, the fletching out of its mouth. */
-function paintQuiver(g: PixelGrid, u: Cell, look: Look, pal: Palette): void {
-  if (look === 'b') {
-    // The company carries a bolt case at the hip instead.
-    pixelRect(g, 9 + u.x, 21 + u.y, 3, 6, pal.t!);
-    pixelRect(g, 9 + u.x, 21 + u.y, 1, 6, pal.T!);
-    pixelRect(g, 9 + u.x, 20 + u.y, 3, 1, pal.i!);
-    return;
-  }
+/** The quiver on the bowman's back, the fletching out of its mouth. */
+function paintQuiver(g: PixelGrid, u: Cell, pal: Palette): void {
   for (let i = 0; i < 10; i++) {
     const x = 9 + Math.round(i * 0.3) + u.x, y = 15 + i + u.y;
     pixelRect(g, x, y, 3, 1, pal.V!);
@@ -891,7 +681,7 @@ function paintQuiver(g: PixelGrid, u: Cell, look: Look, pal: Palette): void {
   setPixel(g, 9 + u.x, 14 + u.y, pal.r!);
 }
 
-/** Look A's hood tail, hanging from the crown and trailing the step. */
+/** The hood's tail, hanging from the crown and trailing the step. */
 function paintHoodTail(g: PixelGrid, head: Cell, sway: number, pal: Palette): void {
   for (let i = 0; i < 5; i++) {
     const x = head.x + 2 - Math.round((i * (2 + Math.max(0, sway))) / 6);
@@ -920,76 +710,67 @@ function bodyOf(pose: Pose): Body | Settled {
 }
 
 /** The arms, as cells, for a kind in a pose; shared by the painter and the weapon. */
-function armsOf(kind: SoldierKind, look: Look, pose: Pose): Arms {
+function armsOf(kind: SoldierKind, pose: Pose): Arms {
   switch (kind) {
     case 'spearman': return spearHold(pose).arms;
     case 'shieldman': return shieldHold(pose).arms;
-    case 'archer': {
-      const h = bowHold(pose);
-      return look === 'b' ? crossbowArms(pose, h.arms, crossbowKit(pose, h.weapon)) : h.arms;
-    }
+    case 'archer': return bowHold(pose).arms;
   }
 }
 
 /** The weapon, painted where the hold puts it, shifted by the upper body. */
-function paintWeapon(g: PixelGrid, kind: SoldierKind, look: Look, pose: Pose, u: Cell, pal: Palette): void {
+function paintWeapon(g: PixelGrid, kind: SoldierKind, pose: Pose, u: Cell, pal: Palette): void {
   const frame = pose.kind === 'hit' ? 0 : pose.frame;
   switch (kind) {
     case 'spearman': {
       const s = spearHold(pose).weapon;
-      paintSpear(g, { ...s, grip: plus(s.grip, u) }, look, frame, pal);
+      paintSpear(g, { ...s, grip: plus(s.grip, u) }, frame, pal);
       return;
     }
     case 'shieldman': {
       const h = shieldHold(pose);
-      paintSword(g, plus(h.arms.farHand, u), h.weapon.sword, look, pal);
+      paintSword(g, plus(h.arms.farHand, u), h.weapon.sword, pal);
       return;
     }
     case 'archer': {
       const b = bowHold(pose).weapon;
-      if (look === 'a') {
-        paintBow(g, { ...b, grip: plus(b.grip, u), nock: b.nock ? plus(b.nock, u) : null }, pal);
-      } else {
-        const k = crossbowKit(pose, b);
-        paintCrossbow(g, { ...k, grip: plus(k.grip, u), nock: k.nock ? plus(k.nock, u) : null }, pal);
-      }
+      paintBow(g, { ...b, grip: plus(b.grip, u), nock: b.nock ? plus(b.nock, u) : null }, pal);
     }
   }
 }
 
-function paintStanding(g: PixelGrid, kind: SoldierKind, look: Look, s: Standing, pal: Palette): void {
+function paintStanding(g: PixelGrid, kind: SoldierKind, s: Standing, pal: Palette): void {
   const { body, pose } = s;
   const u = upper(body);
-  const arms = armsOf(kind, look, pose);
-  const sleeve = ramps(pal, SLEEVES[look][kind]);
+  const arms = armsOf(kind, pose);
+  const sleeve = ramps(pal, SLEEVES[kind]);
   const leg = ramps(pal, ['P', 'p', 'o', 'O']);
   const head = { x: 10 + u.x - body.headBack, y: 3 + u.y };
 
   // ---- behind the body ----------------------------------------------------
-  if (kind === 'archer' && look === 'a') {
-    paintQuiver(g, u, look, pal);
+  if (kind === 'archer') {
+    paintQuiver(g, u, pal);
     paintHoodTail(g, head, body.sway, pal);
   }
   // The sword arm swings behind the shieldman, so its blade goes first too.
-  if (kind === 'shieldman' && !(pose.kind === 'attack' && pose.frame === 2)) paintWeapon(g, kind, look, pose, u, pal);
+  if (kind === 'shieldman' && !(pose.kind === 'attack' && pose.frame === 2)) paintWeapon(g, kind, pose, u, pal);
   const fs = plus(FAR_SHOULDER, u);
   limb(g, fs, plus(arms.farElbow, u), plus(arms.farHand, u), 3, sleeve.far);
   paintLeg(g, body.back, leg.far, pal);
 
   // ---- body ---------------------------------------------------------------
-  paintTrunk(g, u, body.drop, body.sway, pal, SKIRTS[look][kind]);
-  paintTrunkDetail(g, kind, look, u, pal);
-  if (kind === 'archer' && look === 'b') paintQuiver(g, u, look, pal);
+  paintTrunk(g, u, body.drop, body.sway, pal, SKIRTS[kind]);
+  paintTrunkDetail(g, kind, u, pal);
   paintLeg(g, body.front, leg.near, pal);
   pixelRect(g, arms.farHand.x + u.x - 1, arms.farHand.y + u.y, 2, 2, pal.k!);
 
   // ---- head ---------------------------------------------------------------
-  stamp(g, HEADS[look][kind], head.x, head.y, pal);
-  const eye = EYES[look][kind];
+  stamp(g, HEADS[kind], head.x, head.y, pal);
+  const eye = EYES[kind];
   if (body.eye !== 'open') pixelRect(g, head.x + eye.x - 1, head.y + eye.y, 2, 1, body.eye === 'shut' ? pal.k! : pal.K!);
 
   // ---- in front -------------------------------------------------------------
-  if (kind !== 'shieldman') paintWeapon(g, kind, look, pose, u, pal);
+  if (kind !== 'shieldman') paintWeapon(g, kind, pose, u, pal);
   const ns = plus(NEAR_SHOULDER, u);
   limb(g, ns, plus(arms.nearElbow, u), plus(arms.nearHand, u), 3, sleeve.near);
   pixelRect(g, arms.nearHand.x + u.x - 1, arms.nearHand.y + u.y, 2, 2, pal.s!);
@@ -999,11 +780,12 @@ function paintStanding(g: PixelGrid, kind: SoldierKind, look: Look, s: Standing,
   }
   if (kind === 'shieldman') {
     const h = shieldHold(pose);
-    paintShield(g, plus(h.weapon.shield, u), look, pal);
+    const at = plus(h.weapon.shield, u);
+    stamp(g, HEATER, at.x, at.y, pal);
     if (pose.kind === 'attack' && pose.frame === 2) {
       // The chop comes over the shield, so the sword arm goes in front of it.
       limb(g, fs, plus(arms.farElbow, u), plus(arms.farHand, u), 3, sleeve.near);
-      paintWeapon(g, kind, look, pose, u, pal);
+      paintWeapon(g, kind, pose, u, pal);
     }
   }
 }
@@ -1013,7 +795,7 @@ function paintStanding(g: PixelGrid, kind: SoldierKind, look: Look, s: Standing,
  * from the same parts it stood in, with its weapon on the ground beside it.
  * The third frame lies a row off the ground, still settling.
  */
-function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, settled: Settled): void {
+function paintLying(g: PixelGrid, kind: SoldierKind, pal: Palette, settled: Settled): void {
   const still = settled === 'still';
   const floor = GROUND - (still ? 0 : 1);
   const corpse = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
@@ -1022,17 +804,17 @@ function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, s
     back: legOf({ x: HIP_BACK + 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
     front: legOf({ x: HIP_FRONT - 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
   };
-  const sleeve = ramps(pal, SLEEVES[look][kind]);
+  const sleeve = ramps(pal, SLEEVES[kind]);
   const leg = ramps(pal, ['P', 'p', 'o', 'O']);
-  if (kind === 'archer' && look === 'a') paintQuiver(corpse, { x: 0, y: 0 }, look, pal);
+  if (kind === 'archer') paintQuiver(corpse, { x: 0, y: 0 }, pal);
   paintLeg(corpse, body.back, leg.far, pal);
-  paintTrunk(corpse, { x: 0, y: 0 }, 0, 0, pal, SKIRTS[look][kind]);
-  paintTrunkDetail(corpse, kind, look, { x: 0, y: 0 }, pal);
+  paintTrunk(corpse, { x: 0, y: 0 }, 0, 0, pal, SKIRTS[kind]);
+  paintTrunkDetail(corpse, kind, { x: 0, y: 0 }, pal);
   paintLeg(corpse, body.front, leg.near, pal);
-  stamp(corpse, HEADS[look][kind], 10, 3, pal);
-  const eye = EYES[look][kind];
+  stamp(corpse, HEADS[kind], 10, 3, pal);
+  const eye = EYES[kind];
   pixelRect(corpse, 10 + eye.x - 1, 3 + eye.y, 2, 1, pal.k!);
-  paintDropped(g, kind, look, floor, pal);
+  paintDropped(g, kind, floor, pal);
   layDown(g, corpse, 2, GROUND, 11, 0, floor);
   // The near arm: flung up as he lands, then fallen across him.
   const shoulder = { x: 14, y: floor - 8 };
@@ -1043,48 +825,61 @@ function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, s
 }
 
 /** The weapon on the ground beside a body that has fallen. */
-function paintDropped(g: PixelGrid, kind: SoldierKind, look: Look, floor: number, pal: Palette): void {
+function paintDropped(g: PixelGrid, kind: SoldierKind, floor: number, pal: Palette): void {
   switch (kind) {
     case 'spearman':
-      paintSpear(g, { grip: { x: 14, y: floor }, angle: 0, ahead: 17, behind: 13 }, look, 0, pal);
+      paintSpear(g, { grip: { x: 14, y: floor }, angle: 0, ahead: 17, behind: 13 }, 0, pal);
       return;
     case 'shieldman':
-      paintSword(g, { x: 24, y: floor }, -0.1, look, pal);
-      if (look === 'a') pixelRect(g, 20, floor - 2, 11, 3, pal.F!);
-      else pixelRect(g, 20, floor - 2, 11, 3, pal.X!);
+      paintSword(g, { x: 24, y: floor }, -0.1, pal);
+      pixelRect(g, 20, floor - 2, 11, 3, pal.F!);
       pixelRect(g, 20, floor - 2, 11, 1, pal.m!);
       pixelRect(g, 20, floor, 11, 1, pal.N!);
       return;
     case 'archer':
-      if (look === 'a') {
-        for (let x = 6; x <= 29; x++) {
-          const t = (x - 17.5) / 12;
-          const y = floor - Math.round((1 - t * t) * 3);
-          setPixel(g, x, y, pal.V!);
-          setPixel(g, x, y + 1, pal.v!);
-        }
-      } else {
-        paintCrossbow(g, { grip: { x: 22, y: floor - 1 }, tilt: 0, nock: null, arrow: false }, pal);
+      for (let x = 6; x <= 29; x++) {
+        const t = (x - 17.5) / 12;
+        const y = floor - Math.round((1 - t * t) * 3);
+        setPixel(g, x, y, pal.V!);
+        setPixel(g, x, y + 1, pal.v!);
       }
   }
 }
 
-function buildSoldier(kind: SoldierKind, pose: Pose, look: Look): PixelGrid {
-  const pal = paletteOf(kind, look);
+function buildSoldier(kind: SoldierKind, pose: Pose): PixelGrid {
+  const pal = paletteOf(kind);
   const g = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
   const body = bodyOf(pose);
-  if (body === 'falling' || body === 'still') paintLying(g, kind, look, pal, body);
-  else paintStanding(g, kind, look, { body, pose }, pal);
+  if (body === 'falling' || body === 'still') paintLying(g, kind, pal, body);
+  else paintStanding(g, kind, { body, pose }, pal);
   return selectiveOutline(g, INK);
 }
 
-/** One soldier kind as posed art. Soldiers carry no team trim: the argument is not read. */
+/**
+ * Every soldier grid built so far, keyed by kind and pose, which is everything
+ * that varies. `stamps.get` returns a cached canvas without calling its
+ * painter, so an unmemoized grid is built and thrown away every frame.
+ */
+const _soldierGrids = new Map<string, PixelGrid>();
+
+/** A soldier kind in a pose, built once and then reused. */
+export function soldierGrid(kind: SoldierKind, pose: Pose): PixelGrid {
+  const key = `${kind}|${poseKey(pose)}`;
+  let grid = _soldierGrids.get(key);
+  if (!grid) {
+    grid = buildSoldier(kind, pose);
+    _soldierGrids.set(key, grid);
+  }
+  return grid;
+}
+
+/** One soldier kind as posed art. Soldiers carry no team trim: the grid reads the pose alone. */
 function soldierArt(kind: SoldierKind): HeroArt<null> {
   return {
     name: `soldier-${kind}`,
     sprite: SOLDIER_SPRITE,
     originRow: SOLDIER_ORIGIN_ROW,
-    grid: memoGrids((pose, _trim, look) => buildSoldier(kind, pose, look)),
+    grid: (pose) => soldierGrid(kind, pose),
     rig: () => null,
   };
 }
@@ -1097,9 +892,7 @@ export const SOLDIER_ART: Record<SoldierKind, HeroArt<null>> = {
 };
 
 /** Every stamp this module paints with, for the test that every letter has a colour. */
-export const SOLDIER_STAMPS: readonly (readonly string[])[] = [
-  ...Object.values(HEADS.a), ...Object.values(HEADS.b), HEATER, ROUND,
-];
+export const SOLDIER_STAMPS: readonly (readonly string[])[] = [...Object.values(HEADS), HEATER];
 
-/** The palette a kind is painted in, in a look. */
+/** The palette a kind is painted in. */
 export const soldierPalette = paletteOf;

@@ -25,7 +25,7 @@ import { HOOF_ROW } from './guards/mounted';
 import { MISSING } from './guards/paint';
 import { HORSE, baseColours, paletteFor } from './guards/palettes';
 import { SOLDIER_PALETTES } from './soldier-grids';
-import { COMMANDER_PALETTES } from './commander-grids';
+import { COMMANDER_COLOURS } from './commander-grids';
 
 const KINDS: readonly GuardKind[] = GUARD_KINDS;
 const RANKS: readonly number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);
@@ -248,7 +248,7 @@ describe('guard grids', () => {
     // The team trim is the hero's to pick and is left out.
     const enemy = new Set([
       ...Object.values(SOLDIER_PALETTES).flatMap((p) => Object.values(p)),
-      ...LOOKS.flatMap((look) => Object.values(COMMANDER_PALETTES[look])),
+      ...Object.values(COMMANDER_COLOURS),
     ].map((c) => c.toUpperCase()));
     const shared = new Set<string>();
     for (const kind of KINDS)

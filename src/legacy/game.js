@@ -13410,6 +13410,13 @@ function paintGuardBody(x, y, kind, rank, team, facing, pose, flash) {
   ctx.restore();
 }
 
+/**
+ * The look `heroCanvas` is handed for the soldiers and the commander. They have
+ * one drawing each and their grids read the pose alone; the argument stays
+ * only until `heroCanvas` stops taking a look.
+ */
+const GARRISON_LOOK = undefined;
+
 /** The figures from CONFIG that time a soldier's attacks, for garrison-pose. */
 const SOLDIER_TIMING = {
   chargeSecs: CONFIG.soldierSpearChargeSecs, shotInterval: CONFIG.soldierArcherShotInterval,
@@ -13453,7 +13460,7 @@ function drawFallenSoldier(f) {
   ctx.translate(f.x, f.y + CONFIG.hudHeight);
   drawSoldierShadow();
   if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', lookFor('soldiers'), TRUE_COLOURS);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', GARRISON_LOOK, TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
@@ -13509,7 +13516,7 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', lookFor('soldiers'),
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', GARRISON_LOOK,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
@@ -14276,7 +14283,7 @@ function drawCommander() {
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', lookFor('commander'),
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', GARRISON_LOOK,
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
