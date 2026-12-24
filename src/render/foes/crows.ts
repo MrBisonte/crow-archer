@@ -41,6 +41,7 @@ import {
   despeckle, fillPoly, paintWing, place, rimOutline, shadedEllipse, stroke,
   type Edge3, type Frame, type Pt, type Ramp, type Rim, type WingBuild, type WingInk,
 } from './bird-paint';
+import { lowestRow, shiftRows } from './boss-kit';
 
 // ── Kinds and frames ─────────────────────────────────────────────────────────
 
@@ -823,23 +824,6 @@ function paintCrowWing(g: PixelGrid, b: Build, f: Frame, [at, way]: readonly [Wi
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
-
-/** Moves every row down by `dy` (up if negative); rows pushed off the grid are lost. */
-function shiftRows(g: PixelGrid, dy: number): PixelGrid {
-  if (dy === 0) return g;
-  const h = g.length, w = g[0]?.length ?? 0;
-  const out = makePixelGrid(w, h) as (string | null)[][];
-  for (let y = 0; y < h; y++) {
-    const src = g[y - dy];
-    if (src) out[y] = src.slice();
-  }
-  return out;
-}
-
-const lowestRow = (g: PixelGrid): number => {
-  for (let y = g.length - 1; y >= 0; y--) if (g[y]!.some((c) => c !== null)) return y;
-  return -1;
-};
 
 interface Built { readonly grid: PixelGrid; readonly eye: Pt | null }
 
