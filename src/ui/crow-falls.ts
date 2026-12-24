@@ -2,12 +2,16 @@
  * Crows shot down in a match, falling out of the air.
  *
  * The wire says only which crows exist. A crow that was over the field in one
- * snapshot and is missing from the next was shot; one that was at the left
- * edge flew off. Pure: given snapshots and a time, it returns where each fall
- * started and how long ago, and the drawing decides the rest.
+ * drawn frame and is missing from the next was shot; one that was at the left
+ * edge flew off. Pure: given the bodies drawn each frame and a time, it returns
+ * where each fall started and how long ago, and the drawing decides the rest.
+ *
+ * It reads the drawn view, not the snapshots. The live crow is drawn from the
+ * interpolated view, which runs a delay behind the wire, so a fall started on
+ * a snapshot's arrival played under a crow still on screen for that delay.
  */
 
-import { EntityKind, type Snapshot } from '../net/protocol';
+import { EntityKind, type EntitySnapshot } from '../net/protocol';
 import { CROW_FALL_SECS } from '../render/foes/crows';
 
 /** One crow falling: where it was hit, and seconds since. */
@@ -21,14 +25,14 @@ export interface CrowFall {
 const OFF_FIELD_X = 0;
 
 export class CrowFalls {
-  /** Every crow in the last snapshot, by id. */
+  /** Every crow in the last drawn frame, by id. */
   #seen = new Map<number, { x: number; y: number }>();
   #falls: { x: number; y: number; at: number }[] = [];
 
-  /** Compares a snapshot against the previous one and starts a fall for each crow shot down. */
-  observe(snap: Snapshot, now: number): void {
+  /** Compares this frame's drawn bodies against the last frame's and starts a fall for each crow shot down. */
+  observe(drawn: readonly EntitySnapshot[], now: number): void {
     const next = new Map<number, { x: number; y: number }>();
-    for (const e of snap.entities) if (e.kind === EntityKind.CROW) next.set(e.id, { x: e.x, y: e.y });
+    for (const e of drawn) if (e.kind === EntityKind.CROW) next.set(e.id, { x: e.x, y: e.y });
     for (const [id, at] of this.#seen) {
       if (!next.has(id) && at.x > OFF_FIELD_X) this.#falls.push({ ...at, at: now });
     }

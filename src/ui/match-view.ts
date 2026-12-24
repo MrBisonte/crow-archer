@@ -312,7 +312,6 @@ export class MatchView {
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
     this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
-    this.#crowFalls.observe(snap, this.#now());
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
   }
@@ -411,6 +410,8 @@ export class MatchView {
     const now = this.#now();
     const loopT = now / 1000;
     const visible = this.#interpolator.at(now);
+    // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
+    this.#crowFalls.observe(visible, now);
 
     for (const e of visible) {
       if (e.kind === EntityKind.PICKUP) this.#drawDrop(e, loopT);
