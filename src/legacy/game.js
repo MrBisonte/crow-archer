@@ -159,6 +159,7 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
+import { invitedRoom, joinsUnasked } from '../net/invite-link';
 
 // Standalone synth reading ZzFX-style parameter arrays.
 // https://github.com/KilledByAPixel/ZzFX — MIT License
@@ -4379,6 +4380,7 @@ function installInput() {
     if (!keys[e.key] && e.key === CONFIG.keys.snipe) pressShift();
     if (!keys[e.key] && isKeyFor(e.key, CONFIG.keys.net)) startRangerNet();
     if (!keys[e.key] && e.key === CONFIG.keys.unstick) forceUnstick();
+    if (!keys[e.key] && isKeyFor(e.key, 'l')) multiplayerSession?.shareRoom();
     // The name bookkeeping — including the held key that starts repeating
     // under a new name once shift comes down mid-hold — lives in
     // src/sim/input.ts, where its awkward cases are unit-tested without a
@@ -16867,13 +16869,22 @@ let lastTs = 0, loopT = 0;
  */
 let multiplayerSession = null;
 
+/**
+ * The room the page's link named. Kept until a session has connected and asked
+ * for it, so a server that did not answer can be tried again, and dropped after,
+ * so leaving the room and opening the screen again does not walk back into it.
+ * @type {string | null}
+ */
+let invitedCode = null;
+
 function openMultiplayer() {
-  multiplayerSession = new MultiplayerSession(canvas);
+  multiplayerSession = new MultiplayerSession(canvas, invitedCode);
   // Connecting is async; the screen draws its own connecting and failure states
   void multiplayerSession.open();
 }
 
 function closeMultiplayer() {
+  if (multiplayerSession?.phase === 'live') invitedCode = null;
   multiplayerSession?.close();
   multiplayerSession = null;
 }
@@ -17964,6 +17975,11 @@ export function boot() {
   // Printed once so the verbs are discoverable from the console itself rather
   // than only from a document the player would have to already be reading.
   log.info('boot', 'console: siege(n) hurt(n) crack(hp) retinue() rite(char)');
+
+  // An invite link opens on its room rather than on the title. One that names a
+  // server waits on the title, and the player's own M takes them to the room.
+  invitedCode = invitedRoom(location.search);
+  if (joinsUnasked(location.search)) transitionTo('multiplayer');
 
   FEATHERS.init();
   TALENTS.init();

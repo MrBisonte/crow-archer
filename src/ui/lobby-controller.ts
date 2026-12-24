@@ -12,6 +12,7 @@ import type {
   MatchResult,
   PlayerSlot,
   PlayerStart,
+  RoomCode,
   ServerMessage,
   Snapshot,
   WinCondition,
@@ -103,12 +104,18 @@ export class LobbyController {
   #canvasW: number;
   #canvasH: number;
   #codeBuffer: string = '';  // for host_join screen text input
+  readonly #copyInvite: (code: RoomCode) => Promise<string>;
+  /** The last copy, with its room: another room's lobby has copied nothing yet. */
+  #invite: { code: RoomCode; notice: string } | null = null;
 
   constructor(options: {
     transport: Transport;
     canvas: HTMLCanvasElement;
+    /** Puts a link to the room on the clipboard, and answers what to tell the player. */
+    copyInvite: (code: RoomCode) => Promise<string>;
   }) {
     this.#transport = options.transport;
+    this.#copyInvite = options.copyInvite;
     this.#state = initialLobbyState();
     const ctx = options.canvas.getContext('2d');
     if (!ctx) throw new Error('Failed to get 2D context');
@@ -171,6 +178,23 @@ export class LobbyController {
     }
   }
 
+  /** Asks the server for a seat in this room, from a typed code or from a link. */
+  joinRoom(code: RoomCode): void {
+    const { state: next, send } = transitionLobby(this.#state, { type: 'ENTER_CODE', code });
+    this.#setState(next, send);
+  }
+
+  /**
+   * Copies a link to the room, and does nothing outside a lobby. Not a key in
+   * handleKey, which runs a frame after the press: Safari only allows a copy
+   * that starts inside the key event itself.
+   */
+  shareRoom(): void {
+    const code = this.#state.roomCode;
+    if (this.#state.screen !== 'lobby' || !code) return;
+    void this.#copyInvite(code).then((notice) => { this.#invite = { code, notice }; });
+  }
+
   /**
    * Handle a key press. Returns true if handled by the lobby, false if it
    * should propagate to the game.
@@ -197,11 +221,7 @@ export class LobbyController {
       }
       if (key === 'Enter') {
         if (this.#codeBuffer.length === 4) {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'ENTER_CODE',
-            code: this.#codeBuffer as any,
-          });
-          this.#setState(next, send);
+          this.joinRoom(this.#codeBuffer);
           this.#codeBuffer = '';
           return true;
         }
@@ -419,7 +439,9 @@ export class LobbyController {
 
     this.#ctx.font = '16px monospace';
     y += 40;
-    this.#ctx.fillText(`CODE: ${this.#state.roomView.code}`, x, y);
+    const { code } = this.#state.roomView;
+    const invite = this.#invite?.code === code ? this.#invite.notice : '[L] COPY LINK';
+    this.#ctx.fillText(`CODE: ${code}  ${invite}`, x, y);
     y += 30;
 
     // Mode (clickable for host)

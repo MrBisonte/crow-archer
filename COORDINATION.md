@@ -63,7 +63,8 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r24 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-24` | Gather the player experience branches; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `aa8e7e5` (PR #63). Feature branches merge here, never to `origin`. |
+| `Merger` | `integration/round-24` | Gather the player experience branches; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `aa8e7e5` (PR #63). Feature branches merge here, never to `origin`. Merged feat/invite-link c2e7157. |
+| `Player experience` | `feat/invite-link` | Copy a link to a room from the lobby; a page opened from it joins the room | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-invite-link`, cut from `master` `aa8e7e5`. No protocol change. Touches the keydown listener, the end of `boot()`, `openMultiplayer()` and `closeMultiplayer()` in `game.js`, and the lobby in `src/ui`. Independent of `feat/first-two-minutes`. A review found three defects, all fixed: a copy Safari may refuse, an invite lost when the server did not answer, and a link that connected to a server it named with no key pressed. Alex handed it over on 12-25. Gates on `aa8e7e5`: typecheck 0, full suite green, build 0. Not checked: a real clipboard copy, and Safari. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.

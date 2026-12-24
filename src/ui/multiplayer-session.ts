@@ -10,6 +10,8 @@
  * It owns the socket, so leaving the screen closes it.
  */
 
+import { inviteLink } from '../net/invite-link';
+import type { RoomCode } from '../net/protocol';
 import { defaultServerUrl } from '../net/server-url';
 import { WsTransport } from '../net/ws-transport';
 import { LobbyController, type MatchStartInfo } from './lobby-controller';
@@ -21,6 +23,25 @@ const NAME_KEY = 'crowArcher.playerName';
 /** How the session is getting on, for the screen to report. */
 export type SessionPhase = 'connecting' | 'live' | 'failed';
 
+/** What the lobby says when there is no link to send. */
+const NO_LINK = 'NO LINK, SHARE THE CODE';
+
+/**
+ * Copies a link to the room and answers what the lobby should say. Every way it can fail reads the same to a player,
+ * who still has the code: a page opened from disk, a page served without HTTPS,
+ * which browsers give no clipboard, or a browser that refuses.
+ */
+async function copyInvite(code: RoomCode): Promise<string> {
+  const link = inviteLink(location.href, code);
+  if (!link) return NO_LINK;
+  try {
+    await navigator.clipboard.writeText(link);
+    return 'LINK COPIED';
+  } catch {
+    return NO_LINK;
+  }
+}
+
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
   #transport: WsTransport | null = null;
@@ -31,8 +52,12 @@ export class MultiplayerSession {
   /** Keys held on the previous frame, so a hold is not read as a new press. */
   #wasDown = new Set<string>();
 
-  constructor(canvas: HTMLCanvasElement) {
+  /** The room an invite link named, joined as soon as the socket is live. */
+  readonly #invited: RoomCode | null;
+
+  constructor(canvas: HTMLCanvasElement, invited: RoomCode | null) {
     this.#canvas = canvas;
+    this.#invited = invited;
   }
 
   get phase(): SessionPhase {
@@ -97,11 +122,12 @@ export class MultiplayerSession {
 
     const transport = new WsTransport({ url, name });
     this.#transport = transport;
-    this.#controller = new LobbyController({ transport, canvas: this.#canvas });
+    this.#controller = new LobbyController({ transport, canvas: this.#canvas, copyInvite });
 
     try {
       await transport.connect();
       this.#phase = 'live';
+      if (this.#invited) this.#controller?.joinRoom(this.#invited);
     } catch (err) {
       this.#phase = 'failed';
       this.#failure = err instanceof Error ? err.message : String(err);
@@ -173,6 +199,14 @@ export class MultiplayerSession {
       seed: started.seed,
       you: this.#controller?.state.userSlot ?? 0,
     });
+  }
+
+  /**
+   * Copies an invite link. Called from the keydown event rather than from
+   * frame(), and refused in a match, where the same key belongs to the game.
+   */
+  shareRoom(): void {
+    if (!this.matchStart()) this.#controller?.shareRoom();
   }
 
   /** Closes the socket. Called when the screen is left, however it is left. */

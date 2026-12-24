@@ -361,7 +361,7 @@ Every fifteen seconds or so a **crow** drifts across. It dies to one hit and dro
 ### Joining a game
 
 1. Open the server's URL and press **M**.
-2. One player presses **H** to host, which shows a four-letter code. Everyone else presses **J**, types the code, and hits **Enter**.
+2. One player presses **H** to host, which shows a four-letter code. **L** copies a link to the room: a friend who opens it goes straight in. Without the link, everyone else presses **J**, types the code, and hits **Enter**.
 3. The host sets the mode with **D** for deathmatch or **C** for co-op, the map with **G** for forest or **V** for castle, and what the match plays to with **F** (frag target, 10 to 30) or **T** (time limit, 5 to 10 minutes). Pick one win condition, not both. Everyone presses **R**, and it starts once the last player is ready.
 
 Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
@@ -379,7 +379,7 @@ npm run dev
 
 The dev server proxies the socket through to the game server, so `http://localhost:8081` reaches both.
 
-The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either.
+The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either, and an invite link carries it along. `?room=QRTZ` is the invite: the page joins that room as it opens, or once the player presses **M** when the link also names a server. A page opened from disk, or served over plain `http` from another machine, cannot copy a link, and the lobby says to share the code.
 
 ### Deploying
 
@@ -407,7 +407,7 @@ fly deploy
 
 Leave the machine count at **1** with `fly scale count 1`. Rooms live in the process's memory, so a second machine would hold rooms the first cannot see, and a player would join a code their friend is not in. Auto-stop is off so the machine does not nap between matches.
 
-Everyone opens the same URL, one player hosts, and the others join with the four-letter code.
+Everyone opens the same URL, one player hosts, and the others join with the link or the four-letter code.
 
 Fly over Railway on cost, decided against a €20/month ceiling: this game is bandwidth-bound rather than CPU-bound, at roughly 15 KB/s per client or about 54 MB per player-hour, and egress is $0.02/GB on Fly against $0.05/GB on Railway. Railway Hobby's $5 monthly credit is a floor rather than a discount, so it bills $5 even while idle and its advantage disappears exactly when players arrive. Any host that takes a Dockerfile and assigns `PORT` still works; nothing in the repo is Fly-specific but this file.
 
