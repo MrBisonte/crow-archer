@@ -16,6 +16,7 @@ import {
   ROCK_SHAPES,
   TREE_LOOKS,
   WATER_BODY,
+  paintAsh,
   paintFlowers,
   paintForestGround,
   paintForestRock,
@@ -55,6 +56,24 @@ const edgeLine = (g: PixelGrid, side: Side, depth = 0): (string | null)[] =>
     if (side === 'left') return g[i]![depth]!;
     return g[i]![N - 1 - depth]!;
   });
+
+describe('forest burnt ground', () => {
+  const BURNT = around(TILE.ASH, { '0,-1': TILE.SAPLING });
+
+  it('draws no seam between burnt tiles, a sapling among them', () => {
+    for (const seed of SEEDS) {
+      const g = paint((q) => paintAsh(q, seed, BURNT));
+      for (const side of ['top', 'left'] as const) expect(new Set(edgeLine(g, side)).size).toBe(1);
+      expect(edgeLine(g, 'top')[0]).toBe(edgeLine(g, 'bottom')[0]);
+    }
+  });
+
+  it('lets the grass in along a side that did not burn, never in a straight line', () => {
+    const g = paint((q) => paintAsh(q, 31, around(TILE.ASH, { '-1,0': TILE.EMPTY })));
+    const reach = Array.from({ length: N }, (_, x) => g.findIndex((row) => row[x] !== GRASS));
+    expect(new Set(reach).size).toBeGreaterThan(1);
+  });
+});
 
 describe('forest trees', () => {
   it('reaches exactly the four looks by seed', () => {

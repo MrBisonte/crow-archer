@@ -9,11 +9,11 @@ import { BASTION_THEME } from './bastion-tiles';
 import { CASTLE_THEME } from './castle-tiles';
 import { CAVERN_THEME } from './cavern-tiles';
 import {
-  GRASS, WATER_BODY, paintFlowers, paintForestGround, paintForestRock, paintForestTree, paintMeadow, paintOak,
-  paintPath, paintTallGrass, paintTallGrassFront, paintWater,
+  GRASS, WATER_BODY, paintAsh, paintFlowers, paintForestGround, paintForestRock, paintForestTree, paintMeadow, paintOak,
+  paintPath, paintSapling, paintTallGrass, paintTallGrassFront, paintWater,
 } from './forest-tiles';
 import { MAZE_THEME } from './maze-tiles';
-import { setPixel, pixelRect, pixelEllipse, pixelTriangleUp } from './pixel-grid';
+import { setPixel, pixelRect, pixelTriangleUp } from './pixel-grid';
 import { TILE_GRID, paintTile, waterSpans, type AnimatedPalette, type TilePainters, type TileSite, type TileTheme } from './tile-kit';
 
 /** Grid geometry the renderer needs. Injected so render code has no global config. */
@@ -37,33 +37,8 @@ export const TILE_PAINTERS: TilePainters = {
   [TILE.MEADOW]: (grid, { seed, at }) => paintMeadow(grid, seed, at),
   [TILE.FLOWERS]: (grid, { seed, at }) => paintFlowers(grid, seed, at),
   [TILE.TALL_GRASS]: (grid, { seed, at }) => paintTallGrass(grid, seed, at),
-  [TILE.ASH]: (grid, { seed }) => {
-    // Charred ground, passable but scorched
-    pixelRect(grid, 0, 0, 16, 16, '#141410');
-    pixelRect(grid, 0, 0, 16, 1, '#100f0c');
-    pixelRect(grid, 0, 0, 1, 16, '#100f0c');
-    if (seed % 5 === 0) pixelRect(grid, (seed % 11) + 2, (seed % 9) + 2, 2, 2, '#1e1a10');
-    if (seed % 7 === 0) pixelRect(grid, (seed % 9) + 4, (seed % 7) + 6, 2, 1, '#1e1a10');
-    if (seed % 3 === 0) setPixel(grid, (seed % 12) + 3, (seed % 10) + 9, '#26221a');
-    // What is left of the trunk that burned, on some tiles. Ash is where a
-    // tree used to be, and nothing in the tile said so.
-    if (seed % 4 === 2) {
-      const sx = (seed % 8) + 4;
-      pixelRect(grid, sx, 9, 2, 4, '#2a2018');
-      pixelRect(grid, sx, 9, 2, 1, '#3a2c20');
-    }
-  },
-  // Cover on its way back (sim/regrowth.ts): the TREE tile's silhouette at a
-  // third the height, on ground still charred from what burned. Deliberately
-  // small and dark — a player has to be able to tell at a glance that this is
-  // something they can still walk through and still burn.
-  [TILE.SAPLING]: (grid, { seed }) => {
-    pixelRect(grid, 0, 0, 16, 16, '#141410');
-    if (seed % 5 === 0) pixelRect(grid, (seed % 11) + 2, (seed % 9) + 2, 2, 2, '#1e1a10');
-    pixelRect(grid, 7, 11, 2, 4, '#4a3a1e');
-    pixelEllipse(grid, 8, 10, 3, 2.5, '#1e7a1e');
-    pixelEllipse(grid, 7, 9, 1.5, 1.5, '#27962a');
-  },
+  [TILE.ASH]: (grid, { seed, at }) => paintAsh(grid, seed, at),
+  [TILE.SAPLING]: (grid, { seed, at }) => paintSapling(grid, seed, at),
   [TILE.HUT]: (grid, { at }) => {
     const hutAbove = at(-1, 0) === TILE.HUT, hutLeft = at(0, -1) === TILE.HUT;
     // Ground beneath, then the outer wall, clay and stone

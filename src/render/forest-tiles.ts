@@ -11,7 +11,7 @@
  * inside each sprite, not from brighter colours.
  */
 
-import { isGrass, TILE } from '../sim/tilemap';
+import { isGrass, TILE, type TileId } from '../sim/tilemap';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
   breakBorder, canopy, hash01, line, paintBigQuarter, paintPool, pick, shadedBlob, trunk, tuft, wholeBig, FRONT_ROWS, TILE_GRID,
@@ -151,6 +151,48 @@ export function paintFlowers(grid: PixelGrid, seed: number, at: TileAt): void {
       setPixel(grid, x + dx, y + dy, b.hi);
     }
   });
+}
+
+/** Ground a fire has been over, and what lies in it. */
+const CHAR = { base: '#141410', rim: '#100f0c', cinder: '#1e1a10', speck: '#26221a', stump: '#2a2018', cut: '#3a2c20' } as const;
+
+const isBurnt = (t: TileId | undefined): boolean => t === TILE.ASH || t === TILE.SAPLING;
+
+/** How burnt ground meets what did not burn: ragged, so a burnt patch has a shape of its own. */
+const CHAR_BORDER: Border = {
+  differs: (t) => t !== undefined && !isBurnt(t),
+  outer: (t) => (isGrass(t) ? MEADOW_BASE : GRASS),
+  rim: CHAR.rim,
+  depth: [0, 4],
+};
+
+/** Charred ground with a cinder here and there, under ash and under a sapling. */
+function charredGround(grid: PixelGrid, seed: number, at: TileAt): void {
+  pixelRect(grid, 0, 0, N, N, CHAR.base);
+  if (pick(seed, 200, 3) === 0) pixelRect(grid, 2 + pick(seed, 201, 11), 2 + pick(seed, 202, 9), 2, 2, CHAR.cinder);
+  breakBorder(grid, seed, at, CHAR_BORDER);
+}
+
+/** What fire leaves: charred ground, passable, and on some tiles the stump of what burned. */
+export function paintAsh(grid: PixelGrid, seed: number, at: TileAt): void {
+  charredGround(grid, seed, at);
+  if (pick(seed, 203, 3) === 0) pixelRect(grid, 4 + pick(seed, 204, 8), 5 + pick(seed, 205, 6), 2, 1, CHAR.speck);
+  if (pick(seed, 206, 4) > 0) return;
+  const x = 4 + pick(seed, 207, 7);
+  pixelRect(grid, x, 8, 2, 4, CHAR.stump);
+  pixelRect(grid, x, 8, 2, 1, CHAR.cut);
+}
+
+/**
+ * Cover on its way back (sim/regrowth.ts): a tree at a third the height, on
+ * ground still charred. Small and dark on purpose: a player has to tell at a
+ * glance that they can still walk through it and still burn it.
+ */
+export function paintSapling(grid: PixelGrid, seed: number, at: TileAt): void {
+  charredGround(grid, seed, at);
+  pixelRect(grid, 7, 11, 2, 4, '#4a3a1e');
+  pixelEllipse(grid, 8, 10, 3, 2.5, '#1e7a1e');
+  pixelEllipse(grid, 7, 9, 1.5, 1.5, '#27962a');
 }
 
 /** Where a clump of tall grass roots, as [x, bottom row]; jittered by seed. */
