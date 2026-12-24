@@ -4,9 +4,9 @@
  * (src/legacy/game.js) and the multiplayer renderer (src/render/characters.ts).
  *
  * No grid is built here. Each hero lives in its own file under ./heroes/ and
- * exports a `HeroArt` whose `grid(pose, trim, look)` is memoized by
- * `memoGrids` (./heroes/hero-art.ts), keyed by the look, the pose and the
- * trim: a grid is built once and reused. This module re-exports the sizes so
+ * exports a `HeroArt` whose `grid(pose, trim)` is memoized by `memoGrids`
+ * (./heroes/hero-art.ts), keyed by the pose and the trim: a grid is built
+ * once and reused. This module re-exports the sizes so
  * that no caller changes.
  */
 

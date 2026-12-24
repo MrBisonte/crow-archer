@@ -31,9 +31,6 @@ const ORB = '#8888FF';
 const ORB_LIT = '#C8D0FF';
 const ORB_DARK = '#4A4AC8';
 const ORB_CORE = '#F4F6FF';
-/** Iron, for B's ferrule and the claws that hold the crystal. */
-const IRON = '#8A8E9A';
-const IRON_DARK = '#4A4E5A';
 
 export interface StaffPose {
   /** Local aim angle, already mirrored for the heading. */
@@ -60,7 +57,7 @@ export interface StaffGeometry {
   readonly elbow: Pt;
   readonly grip: Pt;
   readonly butt: Pt;
-  /** The centre of the orb or crystal. */
+  /** The centre of the orb. */
   readonly head: Pt;
   /** The angle the staff points along: the aim, or the rig's droop. */
   readonly angle: number;
@@ -182,8 +179,7 @@ export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): v
   ctx.fillStyle = p.wash(wood.lit);
   plotOverlay(ctx, { x: butt.x + lit.x * 0.8, y: butt.y + lit.y * 0.8 }, { x: neck.x + lit.x * 0.8, y: neck.y + lit.y * 0.8 });
 
-  if (p.rig.head === 'orb') paintOrbHead(ctx, head, cos, sin, p);
-  else paintCrystalHead(ctx, head, butt, cos, sin, p);
+  paintOrbHead(ctx, head, cos, sin, p);
 
   paintWizardArm(ctx, shoulder, elbow, grip, p.rig, p.wash);
 
@@ -224,7 +220,7 @@ function paintGlow(ctx: CanvasRenderingContext2D, at: Pt, t: number): void {
 }
 
 /**
- * Look A's head: a crook of wood curled round a round orb. The orb is five
+ * The head: a crook of wood curled round a round orb. The orb is five
  * cells across, lit on its upper left with a white core.
  */
 function paintOrbHead(ctx: CanvasRenderingContext2D, at: Pt, cos: number, sin: number, p: StaffPose): void {
@@ -247,33 +243,4 @@ function paintOrbHead(ctx: CanvasRenderingContext2D, at: Pt, cos: number, sin: n
   ctx.fillRect(x - 2, y - 2, 2, 2);
   ctx.fillStyle = ORB_CORE;
   ctx.fillRect(x - 2, y - 2, 1, 1);
-}
-
-/**
- * Look B's head: an iron ferrule and claws holding a long cut crystal along
- * the aim. The butt is shod in iron too, for a staff that is also a weapon.
- */
-function paintCrystalHead(ctx: CanvasRenderingContext2D, at: Pt, butt: Pt, cos: number, sin: number, p: StaffPose): void {
-  paintGlow(ctx, { x: at.x + cos, y: at.y + sin }, p.t);
-  ctx.fillStyle = p.wash(IRON_DARK);
-  plotLine(ctx, butt, { x: butt.x + cos * 2, y: butt.y + sin * 2 }, 2);
-  // The ferrule and two claws either side of the crystal's base, each claw
-  // two cells, the floor.
-  const px = -sin, py = cos;
-  ctx.fillStyle = p.wash(IRON);
-  plotLine(ctx, { x: at.x - cos * 3, y: at.y - sin * 3 }, { x: at.x - cos * 1, y: at.y - sin * 1 }, 3);
-  for (const s of [-1, 1]) {
-    plotLine(ctx, { x: at.x - cos + px * s * 2, y: at.y - sin + py * s * 2 },
-      { x: at.x + cos + px * s * 2, y: at.y + sin + py * s * 2 }, 2);
-  }
-  // The crystal: a long diamond along the aim, its lit face up.
-  const tip = { x: at.x + cos * 5, y: at.y + sin * 5 };
-  ctx.fillStyle = ORB_DARK;
-  plotLine(ctx, at, tip, 3);
-  ctx.fillStyle = ORB;
-  plotLine(ctx, at, { x: at.x + cos * 4, y: at.y + sin * 4 }, 2);
-  ctx.fillStyle = ORB_LIT;
-  plotOverlay(ctx, { x: at.x + cos, y: at.y + sin }, { x: at.x + cos * 3, y: at.y + sin * 3 });
-  ctx.fillStyle = ORB_CORE;
-  overlay(ctx, tip.x, tip.y);
 }

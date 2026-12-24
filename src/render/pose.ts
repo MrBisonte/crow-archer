@@ -2,7 +2,7 @@
  * The pose a body is drawn in, and the one rule that picks it.
  *
  * A hero's art is a function of a `Pose`, not of the game: each hero module
- * exports a `build(pose, trim, look)` that returns a grid (see
+ * exports a `build(pose, trim)` that returns a grid (see
  * `src/render/heroes/hero-art.ts`). Two runtimes draw heroes, the single-player
  * game and a match, and each knows different things in different shapes. Both
  * reduce what they know to a `PoseInput` and call `selectPose`, so a body walks,

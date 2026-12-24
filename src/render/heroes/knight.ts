@@ -1,24 +1,18 @@
 /**
- * The knight, in profile facing +x, in every pose, in two looks and two kinds.
+ * The knight, in profile facing +x, in every pose and in two kinds.
  *
  * 42x50 cells, 1.4x the 30x36 he shipped at. The feet stand on the same ground
  * point as before: the soles are on row 48, twelve rows under the origin row,
  * as row 34 was under row 22. The knight always stood four rows lower than the
  * other heroes, and he still does. The hitbox is unchanged.
  *
- * The two looks differ in design, not only in colour:
+ * The black knight: blackened plate edged in bronze, a pointed bascinet with a
+ * snouted visor over a mail cape, an oxblood tabard over the cuirass, and a
+ * tall kite shield. The team trim is the cross on the tabard and the cross on
+ * the shield.
  *
- * - **A, the polished knight.** Bright steel plate, a flat-topped great helm
- *   with a brass cross on its face and a horsehair plume, a laminated plate
- *   skirt, and a heater shield. The team trim is the plume and the chevron on
- *   the shield.
- * - **B, the black knight.** Blackened plate edged in bronze, a pointed
- *   bascinet with a snouted visor over a mail cape, an oxblood tabard over the
- *   cuirass, and a tall kite shield. The team trim is the cross on the tabard
- *   and the cross on the shield.
- *
- * Each look comes in two kinds: `normal`, and `fireSword`, the armour heated
- * while the fire sword burns. Kind changes the metal's colours only.
+ * He comes in two kinds: `normal`, and `fireSword`, the armour heated while
+ * the fire sword burns. Kind changes the metal's colours only.
  *
  * Plate is shaded, not painted tone by tone: each plate is a run of row spans,
  * and each cell takes its tone from the surface normal of a cylinder or a dome
@@ -39,7 +33,6 @@
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
-import type { Look } from './looks';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
 
@@ -62,46 +55,27 @@ export type KnightKind = (typeof KNIGHT_KINDS)[number];
 type Palette = Readonly<Record<string, string>>;
 
 /** Metal ramps, darkest to the spec. */
-const STEEL: Record<Look, Record<KnightKind, readonly string[]>> = {
-  a: {
-    normal: ['#2C3346', '#4E5A72', '#7C8AA4', '#B4C0D4', '#EEF4FF'],
-    fireSword: ['#4A1C0E', '#7E3418', '#B85A26', '#E8923E', '#FFE2A0'],
-  },
-  b: {
-    normal: ['#15171E', '#262A34', '#3C424F', '#5C6474', '#A2AABA'],
-    fireSword: ['#22100C', '#3E1A10', '#6A2A14', '#A4421C', '#F28A3A'],
-  },
+const STEEL: Record<KnightKind, readonly string[]> = {
+  normal: ['#15171E', '#262A34', '#3C424F', '#5C6474', '#A2AABA'],
+  fireSword: ['#22100C', '#3E1A10', '#6A2A14', '#A4421C', '#F28A3A'],
 };
 
-const COMMON = {
+const PALETTE: Palette = {
   // Eye slit and its glint.
   x: '#08090E', e: '#F2F6FF',
   // Leather straps and the belt.
   l: '#6A4426', L: '#3E2614',
+  // Bronze edging.
+  g: '#D9A55A', G: '#9A6A2A', h: '#5A3A14',
+  // Mail, two tones and the gaps between rings.
+  m: '#8A909C', M: '#5A606C', n: '#30343C',
+  // The tabard: oxblood wool.
+  c: '#9A3030', C: '#6E1E22', k: '#461218',
+  // The shield's field: black leather over wood.
+  v: '#3A3036', V: '#2A2228', u: '#1C161A',
 };
 
-const PALETTES: Record<Look, Palette> = {
-  a: {
-    ...COMMON,
-    // Brass: the face cross, the crest holder, the rivets.
-    g: '#F0CC62', G: '#B88A2E', h: '#6E4E16',
-    // The shield's field: argent enamel, three tones.
-    v: '#F2EEE2', V: '#C8C2B0', u: '#8E8878',
-  },
-  b: {
-    ...COMMON,
-    // Bronze edging.
-    g: '#D9A55A', G: '#9A6A2A', h: '#5A3A14',
-    // Mail, two tones and the gaps between rings.
-    m: '#8A909C', M: '#5A606C', n: '#30343C',
-    // The tabard: oxblood wool.
-    c: '#9A3030', C: '#6E1E22', k: '#461218',
-    // The shield's field: black leather over wood.
-    v: '#3A3036', V: '#2A2228', u: '#1C161A',
-  },
-};
-
-/** The trim, a shade of it and a light of it, so a plume or a cross can turn. */
+/** The trim, a shade of it and a light of it, so a cross can turn. */
 function withTrim(pal: Palette, trim: string): Palette {
   return { ...pal, '*': trim, '#': mixHex(trim, '#000000', 0.42), '+': mixHex(trim, '#FFFFFF', 0.45) };
 }
@@ -116,7 +90,7 @@ function mixHex(a: string, b: string, t: number): string {
   return out;
 }
 
-/** What one build paints with: the look's palette with the trim, and the metal ramp for the kind. */
+/** What one build paints with: the palette with the trim, and the metal ramp for the kind. */
 interface Ink {
   readonly pal: Palette;
   /** Metal, darkest to the spec. */
@@ -275,10 +249,8 @@ interface Figure {
   readonly guard: Guard;
   /** Rows the shield lags behind the body's bob. */
   readonly shieldLag: number;
-  /** Columns the plume or the tabard hem trails behind its rest. */
+  /** Columns the tabard hem trails behind its rest. */
   readonly sway: number;
-  /** Rows the plume lifts: up when he drops fast, down when he rises. */
-  readonly lift: number;
   /** The eye in the slit: open, or the glint gone (a blink, a wince, a death). */
   readonly eye: 'open' | 'shut';
   /** Columns and rows the helm sits off its rest: a duck, a slump. */
@@ -313,7 +285,7 @@ function walkFigure(f: WalkFrame): Figure {
   const swing = Math.round(WALK_SWING[f] * THROW);
   const drop = WALK_DROP[f];
   const liftB = WALK_LIFT_BACK[f], liftF = WALK_LIFT_FRONT[f];
-  // Everything loose lags the body by a frame: the plume, the hem, the shield.
+  // Everything loose lags the body by a frame: the hem, the shield.
   const prev = (f + 5) % 6;
   return {
     drop, lean: 0, breath: 0, guard: 'carry', eye: 'open', head: { x: 0, y: 0 },
@@ -321,14 +293,13 @@ function walkFigure(f: WalkFrame): Figure {
     front: { hip: { x: HIP_FRONT, y: HIP_Y + drop }, ankle: { x: STANCE_FRONT + swing, y: ANKLE_Y - liftF }, knee: liftF },
     shieldLag: WALK_DROP[prev]!,
     sway: Math.round(WALK_SWING[prev]! * 1.5),
-    lift: WALK_DROP[prev]! ? -1 : 0,
     // The spear arm swings a little against the front leg.
     elbow: { x: -Math.round(WALK_SWING[f] * 1), y: 0 },
   };
 }
 
 function idleFigure(f: IdleFrame): Figure {
-  // In, held, out, rest. The chest rises a row on the in-breath, the plume
+  // In, held, out, rest. The chest rises a row on the in-breath, the tabard
   // settles a beat behind it, and the glint in the slit goes out on the last.
   const breath = f === 1 || f === 2 ? 1 : 0;
   return {
@@ -337,7 +308,6 @@ function idleFigure(f: IdleFrame): Figure {
     front: { hip: { x: HIP_FRONT, y: HIP_Y }, ankle: { x: IDLE_FRONT, y: ANKLE_Y }, knee: 0 },
     shieldLag: f === 2 ? 1 : 0,
     sway: f === 2 || f === 3 ? 1 : 0,
-    lift: f === 1 ? 1 : 0,
     elbow: STILL_ELBOW,
   };
 }
@@ -349,7 +319,7 @@ function idleFigure(f: IdleFrame): Figure {
  * the charge with the shield coming up. 2 is the full brace, low behind the
  * shield, the back leg driven out. 3 is the lunge, the strike of a thrust and
  * the whole of a dash: the body thrown over the front knee, the back leg
- * straight behind, the shield swung open and the plume streaming.
+ * straight behind, the shield swung open and the tabard streaming.
  */
 function attackFigure(f: AttackFrame): Figure {
   const at = <T>(xs: readonly [T, T, T, T]): T => xs[f];
@@ -361,7 +331,6 @@ function attackFigure(f: AttackFrame): Figure {
     front: { hip: { x: HIP_FRONT, y: HIP_Y + drop }, ankle: { x: at([28, 30, 31, 32] as const), y: ANKLE_Y }, knee: at([1, 2, 3, 3] as const) },
     shieldLag: 0,
     sway: at([0, 2, 3, 4] as const),
-    lift: at([0, 1, 1, 2] as const),
     elbow: at([{ x: -3, y: -1 }, { x: -2, y: 0 }, { x: -1, y: 0 }, { x: 3, y: -1 }] as const),
   };
 }
@@ -371,7 +340,7 @@ const HIT_FIGURE: Figure = {
   drop: 1, lean: -2, breath: 0, guard: 'cover', eye: 'shut', head: { x: -1, y: 1 },
   back: { hip: { x: HIP_BACK, y: HIP_Y + 1 }, ankle: { x: 13, y: ANKLE_Y }, knee: 1 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 1 }, ankle: { x: 28, y: ANKLE_Y - 2 }, knee: 2 },
-  shieldLag: 0, sway: -2, lift: 2,
+  shieldLag: 0, sway: -2,
   elbow: { x: -2, y: 1 },
 };
 
@@ -380,7 +349,7 @@ const BUCKLE_FIGURE: Figure = {
   drop: 4, lean: -2, breath: 0, guard: 'slack', eye: 'shut', head: { x: -1, y: 1 },
   back: { hip: { x: HIP_BACK, y: HIP_Y + 4 }, ankle: { x: 14, y: ANKLE_Y }, knee: 3 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 4 }, ankle: { x: 27, y: ANKLE_Y }, knee: 4 },
-  shieldLag: 2, sway: 2, lift: -1,
+  shieldLag: 2, sway: 2,
   elbow: { x: -1, y: 3 },
 };
 
@@ -389,7 +358,7 @@ const KNEEL_FIGURE: Figure = {
   drop: 10, lean: -3, breath: 0, guard: 'slack', eye: 'shut', head: { x: -1, y: 2 },
   back: { hip: { x: HIP_BACK, y: HIP_Y + 10 }, ankle: { x: 11, y: ANKLE_Y }, knee: 7 },
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 10 }, ankle: { x: 30, y: ANKLE_Y }, knee: 6 },
-  shieldLag: 4, sway: 3, lift: -2,
+  shieldLag: 4, sway: 3,
   elbow: { x: -2, y: 4 },
 };
 
@@ -407,27 +376,26 @@ const SHOULDER: Cell = { x: 16, y: 21 };
 /** The spear elbow at rest, standing. */
 const ELBOW: Cell = { x: 19, y: 28 };
 
-function paintFigure(g: PixelGrid, f: Figure, look: Look, ink: Ink): void {
+function paintFigure(g: PixelGrid, f: Figure, ink: Ink): void {
   const u = upper(f);
   const hx = u.x + f.head.x, hy = u.y + f.head.y;
 
   // ---- behind the body ----------------------------------------------------
-  if (look === 'a') paintPlume(g, hx, hy, f, ink);
-  if (look === 'b') paintTabardBack(g, u, f, ink);
+  paintTabardBack(g, u, f, ink);
   // The far pauldron, a dark cap the live spear arm comes out from under.
   plate(g, ellipseSpans(15.5 + u.x, 21 + u.y, 3.4, 3), 'dome', 'far', ink);
   paintPlateLeg(g, f.back, 'far', ink);
 
   // ---- body ---------------------------------------------------------------
-  paintCuirass(g, u, look, ink);
+  paintCuirass(g, u, ink);
   paintPlateLeg(g, f.front, 'near', ink);
-  paintHips(g, u, f, look, ink);
-  paintShieldArm(g, u, f, look, ink);
-  paintPauldron(g, u, look, ink);
+  paintTabardSkirt(g, u, f, ink);
+  paintShieldArm(g, u, f, ink);
+  paintPauldron(g, u, ink);
 
   // ---- head and shield ----------------------------------------------------
-  paintHelm(g, { x: hx, y: hy }, f.eye, look, ink);
-  paintShield(g, shieldAt(f, look), look, ink);
+  paintBascinet(g, { x: hx, y: hy }, f.eye, ink);
+  paintKite(g, shieldAt(f), ink);
 }
 
 /**
@@ -435,8 +403,8 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, ink: Ink): void {
  * the shield, it is what keeps the shield on the body when the shield swings
  * up to cover or out on a lunge.
  */
-function paintShieldArm(g: PixelGrid, u: Cell, f: Figure, look: Look, ink: Ink): void {
-  const s = shieldAt(f, look);
+function paintShieldArm(g: PixelGrid, u: Cell, f: Figure, ink: Ink): void {
+  const s = shieldAt(f);
   const sh = { x: 21 + u.x, y: 21 + u.y };
   const grip = { x: s.x + 3, y: s.y + 7 };
   // The elbow forward of the chest, so the arm runs down the front of the
@@ -447,9 +415,9 @@ function paintShieldArm(g: PixelGrid, u: Cell, f: Figure, look: Look, ink: Ink):
 }
 
 /** The shield's top-left in a figure. */
-function shieldAt(f: Figure, look: Look): Cell {
+function shieldAt(f: Figure): Cell {
   const u = upper(f);
-  const base = look === 'a' ? { x: 25, y: 19 } : { x: 26, y: 19 };
+  const base = { x: 26, y: 19 };
   const off: Record<Guard, Cell> = {
     carry: { x: 0, y: 0 },
     brace: { x: 2, y: -3 },
@@ -498,10 +466,10 @@ function paintSabaton(g: PixelGrid, ankle: Cell, side: Side, ink: Ink): void {
 
 /**
  * The breastplate in profile: a back that falls nearly straight and a chest
- * that swells forward and comes back in to the waist. Under look B's tabard
- * only its shoulders and its back show.
+ * that swells forward and comes back in to the waist. Under the tabard only
+ * its shoulders and its back show.
  */
-function paintCuirass(g: PixelGrid, u: Cell, look: Look, ink: Ink): void {
+function paintCuirass(g: PixelGrid, u: Cell, ink: Ink): void {
   const back = [15, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15];
   const front = [23, 25, 26, 27, 27, 27, 26, 26, 25, 25, 24, 24];
   const spans = back.map((l, i) => ({ y: 18 + i + u.y, l: l + u.x, r: front[i]! + u.x }));
@@ -509,116 +477,26 @@ function paintCuirass(g: PixelGrid, u: Cell, look: Look, ink: Ink): void {
   // Gorget: a collar between helm and chest, so the helm does not sit on the
   // breastplate as one mass.
   plate(g, spansOf(15 + u.y, 17 + u.y, () => 17 + u.x, () => 24 + u.x), 'cylinder', 'near', ink);
-  if (look === 'a') {
-    // The plackart's edge across the belly, and a rivet line down the front.
-    for (let x = 16; x <= 25; x++) setPixel(g, x + u.x, 25 + u.y, ink.steel[1]!);
-    return;
-  }
   paintTabardFront(g, u, ink);
 }
 
-/** The fauld and tassets, over the tops of both thighs, and the sword belt. */
-function paintHips(g: PixelGrid, u: Cell, f: Figure, look: Look, ink: Ink): void {
-  if (look === 'b') { paintTabardSkirt(g, u, f, ink); return; }
-  // Two lames of fauld under the belt, each lapping the one below it.
-  for (let i = 0; i < 2; i++) {
-    const y = 30 + u.y + i * 2;
-    plate(g, spansOf(y, y + 1, () => 15 + u.x, () => 25 + u.x - i), 'cylinder', 'near', ink);
-    for (let x = 15 + u.x; x <= 25 + u.x - i; x++) setPixel(g, x, y + 1, ink.steel[1]!);
-  }
-  // The near tasset, hung off the fauld over the front thigh and swinging
-  // with it: a plate wider at its hem than at its strap.
-  const kneeX = Math.round((f.front.hip.x + f.front.ankle.x) / 2) + f.front.knee;
-  const lean = (kneeX - 23) / 2;
-  plate(g, spansOf(33 + f.drop, 36 + f.drop, (y) => 20 + u.x + lean * (y - 33 - f.drop) / 3 - (y - 33 - f.drop) / 3,
-    (y) => 25 + u.x + lean * (y - 33 - f.drop) / 3 + (y - 33 - f.drop) / 3), 'dome', 'near', ink);
-  // The sword belt, slung low on the hip, with its brass buckle.
-  for (let x = 15 + u.x; x <= 25 + u.x; x++) setPixel(g, x, 29 + u.y, x < 19 + u.x ? ink.pal.L! : ink.pal.l!);
-  rect(g, 22 + u.x, 29 + u.y, 2, 1, ink.pal.g!);
-}
-
-/** The near pauldron: the biggest plate on the body, and what says which shoulder is nearer. */
-function paintPauldron(g: PixelGrid, u: Cell, look: Look, ink: Ink): void {
+/**
+ * The near pauldron: the biggest plate on the body, and what says which
+ * shoulder is nearer. Over the tabard, a single cop edged in bronze, so the
+ * cross shows under it.
+ */
+function paintPauldron(g: PixelGrid, u: Cell, ink: Ink): void {
   const cx = 19.5 + u.x, cy = 20 + u.y;
-  if (look === 'b') {
-    // Over the tabard, a single cop edged in bronze, so the cross shows under it.
-    plate(g, ellipseSpans(cx, cy - 0.5, 5.2, 3.4), 'dome', 'near', ink);
-    for (let x = 16 + u.x; x <= 23 + u.x; x++) setPixel(g, x, 22 + u.y, x < 19 + u.x ? ink.pal.g! : ink.pal.G!);
-    return;
-  }
-  // Two lames under the cop, each a little narrower.
-  plate(g, spansOf(23 + u.y, 24 + u.y, () => 15 + u.x, () => 23 + u.x), 'cylinder', 'near', ink);
-  plate(g, spansOf(25 + u.y, 25 + u.y, () => 16 + u.x, () => 22 + u.x), 'cylinder', 'near', ink);
-  plate(g, ellipseSpans(cx, cy, 5.6, 3.8), 'dome', 'near', ink);
-  {
-    rect(g, 18 + u.x, 21 + u.y, 2, 1, ink.pal.G!);
-  }
+  plate(g, ellipseSpans(cx, cy - 0.5, 5.2, 3.4), 'dome', 'near', ink);
+  for (let x = 16 + u.x; x <= 23 + u.x; x++) setPixel(g, x, 22 + u.y, x < 19 + u.x ? ink.pal.g! : ink.pal.G!);
 }
 
-// ── Helms ───────────────────────────────────────────────────────────────────
-
-/** Paints the helm with its top-left offset by `o` from rest. */
-function paintHelm(g: PixelGrid, o: Cell, eye: 'open' | 'shut', look: Look, ink: Ink): void {
-  if (look === 'a') paintGreatHelm(g, o, eye, ink);
-  else paintBascinet(g, o, eye, ink);
-}
+// ── The helm ────────────────────────────────────────────────────────────────
 
 /**
- * Look A's great helm: a flat-topped barrel, the face forward and flat, the
- * eye slit a third of the way down, a brass cross over the face.
- */
-function paintGreatHelm(g: PixelGrid, o: Cell, eye: 'open' | 'shut', ink: Ink): void {
-  const X = 16 + o.x, Y = 4 + o.y;
-  const back = [3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1];
-  const front = [9, 10, 11, 11, 11, 11, 11, 11, 12, 12, 12, 11, 10];
-  plate(g, back.map((l, i) => ({ y: Y + i, l: X + l, r: X + front[i]! })), 'dome', 'near', ink);
-  // The eye slit, two rows, across the face to its front edge.
-  rect(g, X + 7, Y + 5, 5, 2, ink.pal.x!);
-  if (eye === 'open') rect(g, X + 9, Y + 5, 2, 1, ink.pal.e!);
-  // The brass cross: a brow band over the slit and a strip down the face.
-  rect(g, X + 6, Y + 4, 6, 1, ink.pal.g!);
-  rect(g, X + 9, Y + 7, 2, 5, ink.pal.G!);
-  setPixel(g, X + 9, Y + 7, ink.pal.g!);
-  // Breaths, punched in the cheek plate.
-  rect(g, X + 11, Y + 9, 1, 1, ink.pal.x!);
-  rect(g, X + 11, Y + 11, 1, 1, ink.pal.x!);
-  // The crest holder on the crown.
-  rect(g, X + 4, Y - 1, 3, 1, ink.pal.G!);
-  rect(g, X + 4, Y - 1, 1, 1, ink.pal.g!);
-}
-
-/**
- * Look A's plume: horsehair rising off the crest holder and falling back
- * behind the helm. It lags the body: it lifts when he drops and trails out as
- * he lunges, which is the motion that sells the weight of everything else.
- */
-function paintPlume(g: PixelGrid, hx: number, hy: number, f: Figure, ink: Ink): void {
-  const base = { x: 22 + hx, y: 3 + hy };
-  const crest = { x: 10 + hx - Math.round(f.sway / 2), y: -1 + hy - f.lift };
-  const tail = { x: 7 + hx - f.sway, y: 16 + hy - f.lift };
-  const n = 40;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, m = 1 - t;
-    const x = m * m * base.x + 2 * m * t * crest.x + t * t * tail.x;
-    const y = m * m * base.y + 2 * m * t * crest.y + t * t * tail.y;
-    // Thin at the holder, full where it turns over the back of the helm,
-    // thinning to a two-cell tip as it falls.
-    const w = Math.max(2, Math.round(6 * Math.sin(Math.PI * (0.12 + 0.88 * t))));
-    const cx = Math.round(x), cy = Math.round(y);
-    for (let k = 0; k < w; k++) {
-      // Lit along its top, shaded under, and combed into strands: a dark
-      // streak every few samples so it reads as hair and not as a hose.
-      const streak = k > 0 && k < w - 1 && i % 5 === 2;
-      const c = k === 0 ? '+' : k >= w - 2 || streak ? '#' : '*';
-      setPixel(g, cx, cy + k, ink.pal[c]!);
-    }
-  }
-}
-
-/**
- * Look B's bascinet: a skull rising to a point at the back, a snouted visor
- * pushed out forward with its slit and breaths, and a mail cape over the neck
- * and shoulders.
+ * The bascinet, its top-left offset by `o` from rest: a skull rising to a
+ * point at the back, a snouted visor pushed out forward with its slit and
+ * breaths, and a mail cape over the neck and shoulders.
  */
 function paintBascinet(g: PixelGrid, o: Cell, eye: 'open' | 'shut', ink: Ink): void {
   const X = 15 + o.x, Y = 3 + o.y;
@@ -664,7 +542,7 @@ function paintAventail(g: PixelGrid, X: number, Y: number, ink: Ink): void {
   }
 }
 
-// ── Look B's tabard ──────────────────────────────────────────────────────────
+// ── The tabard ──────────────────────────────────────────────────────────────
 
 /** The tabard over the chest, with the trim cross on it. */
 function paintTabardFront(g: PixelGrid, u: Cell, ink: Ink): void {
@@ -728,45 +606,10 @@ function paintTabardBack(g: PixelGrid, u: Cell, f: Figure, ink: Ink): void {
 /** Where the near knee sits standing at ease; the tabard's flap hangs straight from there. */
 const KNEE_REST = 25;
 
-// ── Shields ─────────────────────────────────────────────────────────────────
-
-function paintShield(g: PixelGrid, at: Cell, look: Look, ink: Ink): void {
-  if (look === 'a') paintHeater(g, at, ink);
-  else paintKite(g, at, ink);
-}
+// ── The shield ──────────────────────────────────────────────────────────────
 
 /**
- * Look A's heater shield, turned a little toward the viewer: a thick steel rim
- * down its near edge, an argent field, and a chevron in the team trim.
- */
-function paintHeater(g: PixelGrid, at: Cell, ink: Ink): void {
-  const rows = [
-    '.ssssssss.',
-    'sSvvvvvvVs',
-    'sSvvvvvvVs',
-    'sSvvv+*vVs',
-    'sSvv+**#Vs',
-    'sSv+*##*#s',
-    'sS+*#vV**s',
-    'sS*#vvVV#s',
-    'sS#vvvVVus',
-    '.sSvvvVVs.',
-    '.sSvvVVus.',
-    '..sSvVus..',
-    '..sSVus...',
-    '...sSs....',
-  ];
-  // The chevron's left arm, mirrored in by hand so its point sits off centre,
-  // the way a shield turned three-quarters shows it.
-  const pal = { ...ink.pal, s: ink.steel[1]!, S: ink.steel[3]! };
-  stamp(g, rows, at.x, at.y, pal);
-  // The near rim catches the spec at its top corner.
-  setPixel(g, at.x + 1, at.y + 1, ink.steel[4]!);
-  setPixel(g, at.x + 1, at.y + 2, ink.steel[4]!);
-}
-
-/**
- * Look B's kite shield: tall, rounded at the top and coming to a point, black
+ * The kite shield: tall, rounded at the top and coming to a point, black
  * leather in a bronze rim, a cross in the team trim.
  */
 function paintKite(g: PixelGrid, at: Cell, ink: Ink): void {
@@ -799,7 +642,7 @@ function paintKite(g: PixelGrid, at: Cell, ink: Ink): void {
  * lies a row off the ground, still settling; the fourth lies on it, the shield
  * fallen flat beside him.
  */
-function paintLying(g: PixelGrid, look: Look, ink: Ink, settled: boolean): void {
+function paintLying(g: PixelGrid, ink: Ink, settled: boolean): void {
   const floor = GROUND - (settled ? 0 : 1);
 
   // The far leg out along the ground, the near one bent at the knee.
@@ -816,11 +659,11 @@ function paintLying(g: PixelGrid, look: Look, ink: Ink, settled: boolean): void 
   const up = makePixelGrid(KNIGHT_SPRITE.w, KNIGHT_SPRITE.h);
   const laid: Ink = { ...ink, light: LIGHT_LAID };
   const still: Figure = idleFigure(3);
-  if (look === 'b') paintTabardBack(up, { x: 0, y: 0 }, still, laid);
-  paintCuirass(up, { x: 0, y: 0 }, look, laid);
-  paintHips(up, { x: 0, y: 0 }, still, look, laid);
-  paintPauldron(up, { x: 0, y: 0 }, look, laid);
-  paintHelm(up, { x: 0, y: 0 }, 'shut', look, laid);
+  paintTabardBack(up, { x: 0, y: 0 }, still, laid);
+  paintCuirass(up, { x: 0, y: 0 }, laid);
+  paintTabardSkirt(up, { x: 0, y: 0 }, still, laid);
+  paintPauldron(up, { x: 0, y: 0 }, laid);
+  paintBascinet(up, { x: 0, y: 0 }, 'shut', laid);
   const X0 = 14, Y0 = 3;
   for (let y = Y0; y <= 32; y++) {
     for (let x = 0; x < KNIGHT_SPRITE.w; x++) {
@@ -829,22 +672,10 @@ function paintLying(g: PixelGrid, look: Look, ink: Ink, settled: boolean): void 
     }
   }
 
-  // Look A's plume, spilled on the ground behind the helm.
-  if (look === 'a') {
-    rect(g, 0, floor - 2, 4, 1, ink.pal['+']!);
-    rect(g, 0, floor - 1, 5, 1, ink.pal['*']!);
-    rect(g, 0, floor, 6, 1, ink.pal['#']!);
-  }
-
   // The shield, fallen flat on the ground beside him, seen edge-on.
-  if (look === 'a') {
-    plate(g, [{ y: floor - 1, l: 15, r: 27 }, { y: floor, l: 14, r: 28 }], 'cylinder', 'near', ink);
-    rect(g, 19, floor - 1, 5, 1, ink.pal['*']!);
-  } else {
-    rect(g, 13, floor - 1, 16, 1, ink.pal.g!);
-    rect(g, 13, floor, 17, 1, ink.pal.G!);
-    rect(g, 19, floor - 1, 4, 1, ink.pal['*']!);
-  }
+  rect(g, 13, floor - 1, 16, 1, ink.pal.g!);
+  rect(g, 13, floor, 17, 1, ink.pal.G!);
+  rect(g, 19, floor - 1, 4, 1, ink.pal['*']!);
 }
 
 // ── The builder ──────────────────────────────────────────────────────────────
@@ -873,17 +704,17 @@ function deathDrawing(f: DeathFrame): Drawing {
 /** The outline's ink: near black, a touch of blue, so it reads as shadow on steel. */
 const OUTLINE = '#07080E';
 
-function inkFor(look: Look, kind: KnightKind, trim: string): Ink {
-  return { pal: withTrim(PALETTES[look], trim), steel: STEEL[look][kind], light: LIGHT };
+function inkFor(kind: KnightKind, trim: string): Ink {
+  return { pal: withTrim(PALETTE, trim), steel: STEEL[kind], light: LIGHT };
 }
 
-function builderFor(kind: KnightKind): (pose: Pose, trim: string, look: Look) => PixelGrid {
-  return (pose, trim, look) => {
-    const ink = inkFor(look, kind, trim);
+function builderFor(kind: KnightKind): (pose: Pose, trim: string) => PixelGrid {
+  return (pose, trim) => {
+    const ink = inkFor(kind, trim);
     const g = makePixelGrid(KNIGHT_SPRITE.w, KNIGHT_SPRITE.h);
     const d = drawingOf(pose);
-    if (d.kind === 'lying') paintLying(g, look, ink, d.settled);
-    else paintFigure(g, d.figure, look, ink);
+    if (d.kind === 'lying') paintLying(g, ink, d.settled);
+    else paintFigure(g, d.figure, ink);
     return selectiveOutline(g, OUTLINE);
   };
 }
@@ -919,10 +750,10 @@ export interface KnightRig {
 /** The angle the spear sags to through the first two death frames. */
 const DROOP: readonly number[] = [0.7, 1.2];
 
-function rigFor(kind: KnightKind): (pose: Pose, look: Look) => KnightRig {
-  return (pose, look) => {
-    const steel = STEEL[look][kind];
-    const brass = PALETTES[look].g!;
+function rigFor(kind: KnightKind): (pose: Pose) => KnightRig {
+  return (pose) => {
+    const steel = STEEL[kind];
+    const brass = PALETTE.g!;
     const o = (c: Cell): RigPoint => ({ x: c.x - KNIGHT_SPRITE.w / 2, y: c.y - KNIGHT_ORIGIN_ROW });
     const d = drawingOf(pose);
     if (d.kind === 'lying') {

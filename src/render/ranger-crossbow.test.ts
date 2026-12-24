@@ -16,7 +16,7 @@ const WOOD_LIT = '#B07A42';
 const STRING = '#B8AA88';
 const SHAFT = '#D8BC88';
 
-const idleRig = RANGER_ART.rig({ kind: 'idle', frame: 0 }, 'a');
+const idleRig = RANGER_ART.rig({ kind: 'idle', frame: 0 });
 
 const pose = (over: Partial<CrossbowPose> & { hold?: CrossbowHold } = {}): CrossbowPose => {
   const rig: RangerRig = over.hold ? { ...idleRig, hold: over.hold } : idleRig;
