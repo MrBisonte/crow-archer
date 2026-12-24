@@ -1,7 +1,7 @@
 /**
  * The crows and the crow king on the pose contract, checked as data (see
  * ../grid-testkit.ts for why a picture is not the assertion). Every pose of
- * every kind and look is built here, so a pose a runtime can ask for and the
+ * every kind is built here, so a pose a runtime can ask for and the
  * art cannot draw fails by name.
  */
 
@@ -13,7 +13,6 @@ import {
   KING_SPRITE, PECK_RANGE_PX, POSE_BY_KEY, closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose,
   pecked, screech, type BirdArt, type CrowState, type KingState,
 } from './crows';
-import { LOOKS } from '../heroes/looks';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, Motion, UNHURT, down, poseKey, struck,
   type Pose,
@@ -61,47 +60,40 @@ describe('the bird frames', () => {
 for (const bird of BIRDS) {
   describe(`the ${bird.name}, posed`, () => {
     for (const kind of bird.kinds) {
-      for (const look of LOOKS) {
-        describe(`${kind}, look ${look}`, () => {
-          for (const pose of ALL_POSES) {
-            it(`${poseKey(pose)} fills the frame, inside its edges`, () => {
-              const g = bird.art.grid(kind, pose, look);
-              expect(gridSize(g)).toEqual(bird.art.sprite);
-              expect(raggedRows(g)).toEqual([]);
-              expect(invalidColours(g)).toEqual([]);
-              expect(countFilled(g)).toBeGreaterThan(bird.minCells);
-              // The outline is the outermost ring, so a filled edge cell means
-              // the drawing ran off the frame and was cut.
-              expect(touchesEdge(g)).toBe(false);
-            });
-          }
-
-          it('flaps through six different drawings', () => {
-            expect(new Set(WALKS.map((p) => mask(bird.art.grid(kind, p, look)))).size).toBe(6);
+      describe(kind, () => {
+        for (const pose of ALL_POSES) {
+          it(`${poseKey(pose)} fills the frame, inside its edges`, () => {
+            const g = bird.art.grid(kind, pose);
+            expect(gridSize(g)).toEqual(bird.art.sprite);
+            expect(raggedRows(g)).toEqual([]);
+            expect(invalidColours(g)).toEqual([]);
+            expect(countFilled(g)).toBeGreaterThan(bird.minCells);
+            // The outline is the outermost ring, so a filled edge cell means
+            // the drawing ran off the frame and was cut.
+            expect(touchesEdge(g)).toBe(false);
           });
+        }
 
-          it('moves while it hovers', () => {
-            expect(new Set(IDLES.map((p) => mask(bird.art.grid(kind, p, look)))).size).toBeGreaterThan(1);
-          });
-
-          it('ends its death on the ground, outline on the ground row', () => {
-            expect(lowestRow(bird.art.grid(kind, LAST_DEATH, look))).toBe(bird.ground + 1);
-          });
-
-          it('opens its eye in flight and shuts it in death', () => {
-            for (const p of WALKS) expect(bird.art.eye(kind, p, look), poseKey(p)).not.toBeNull();
-            expect(bird.art.eye(kind, LAST_DEATH, look)).toBeNull();
-          });
-
-          it('builds each pose once', () => {
-            expect(bird.art.grid(kind, WALKS[2]!, look)).toBe(bird.art.grid(kind, WALKS[2]!, look));
-          });
+        it('flaps through six different drawings', () => {
+          expect(new Set(WALKS.map((p) => mask(bird.art.grid(kind, p)))).size).toBe(6);
         });
-      }
 
-      it(`${kind}: the two looks differ in shape, not only colour`, () => {
-        const differ = ALL_POSES.filter((p) => mask(bird.art.grid(kind, p, 'a')) !== mask(bird.art.grid(kind, p, 'b')));
-        expect(differ.length).toBeGreaterThan(ALL_POSES.length / 2);
+        it('moves while it hovers', () => {
+          expect(new Set(IDLES.map((p) => mask(bird.art.grid(kind, p)))).size).toBeGreaterThan(1);
+        });
+
+        it('ends its death on the ground, outline on the ground row', () => {
+          expect(lowestRow(bird.art.grid(kind, LAST_DEATH))).toBe(bird.ground + 1);
+        });
+
+        it('opens its eye in flight and shuts it in death', () => {
+          for (const p of WALKS) expect(bird.art.eye(kind, p), poseKey(p)).not.toBeNull();
+          expect(bird.art.eye(kind, LAST_DEATH)).toBeNull();
+        });
+
+        it('builds each pose once', () => {
+          expect(bird.art.grid(kind, WALKS[2]!)).toBe(bird.art.grid(kind, WALKS[2]!));
+        });
       });
     }
   });
@@ -112,20 +104,16 @@ describe('a fallen crow', () => {
     // The flat wing reaches back to the frame's edge: its outline is on
     // column 1, the first column inside the empty edge.
     const leftmost = (g: PixelGrid): number => Math.min(...g.map((r) => r.findIndex((c) => c !== null)).filter((x) => x >= 0));
-    for (const kind of CROW_KINDS) {
-      for (const look of LOOKS) expect(leftmost(CROW_ART.grid(kind, LAST_DEATH, look)), `${kind} ${look}`).toBe(1);
-    }
+    for (const kind of CROW_KINDS) expect(leftmost(CROW_ART.grid(kind, LAST_DEATH)), kind).toBe(1);
   });
 });
 
 describe('the white crow', () => {
-  it('differs from the black one in shape as well as colour, in every look', () => {
-    for (const look of LOOKS) {
-      // The crest and the longer hand change the outline; a wing over the
-      // crest can hide it on a frame or two.
-      const differ = ALL_POSES.filter((p) => mask(CROW_ART.grid('white', p, look)) !== mask(CROW_ART.grid('normal', p, look)));
-      expect(differ.length, look).toBeGreaterThanOrEqual(ALL_POSES.length * 0.75);
-    }
+  it('differs from the black one in shape as well as colour', () => {
+    // The crest and the longer hand change the outline; a wing over the
+    // crest can hide it on a frame or two.
+    const differ = ALL_POSES.filter((p) => mask(CROW_ART.grid('white', p)) !== mask(CROW_ART.grid('normal', p)));
+    expect(differ.length).toBeGreaterThanOrEqual(ALL_POSES.length * 0.75);
   });
 });
 

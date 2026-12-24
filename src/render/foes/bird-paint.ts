@@ -147,7 +147,7 @@ export function stroke(g: PixelGrid, a: Pt, b: Pt, w0: number, w1: number, t: Ed
 
 // ── The wing ─────────────────────────────────────────────────────────────────
 
-/** A wing's build: how long, how many feathers, and which are missing or broken. */
+/** A wing's build: how long and how many feathers. */
 export interface WingBuild {
   /** Root to wingtip along the leading edge, fully spread, in cells. */
   readonly span: number;
@@ -159,10 +159,6 @@ export interface WingBuild {
   readonly primaries: number;
   /** Feather widths at the root and the tip. Two at least, or a feather is a hairline. */
   readonly featherW: readonly [number, number];
-  /** Primaries (counted from the innermost) torn out entirely. */
-  readonly torn: readonly number[];
-  /** Primaries broken short, as fractions of their length. Missing index = whole. */
-  readonly broken: Readonly<Record<number, number>>;
   /** How far apart the primaries fan, radians from the innermost to the outermost. */
   readonly fan: number;
 }
@@ -190,8 +186,6 @@ export interface WingInk {
   readonly feather: Edge3;
   readonly featherAlt: Edge3;
   readonly primary: Edge3;
-  /** The tips of the primaries, when they are a different colour from the rest. */
-  readonly tip: string | null;
 }
 
 /** Where the leading edge, the feathers and the covert patch of a wing fall on the grid. */
@@ -226,11 +220,10 @@ function wingLayout(f: Frame, b: WingBuild, w: WingPose): WingLayout {
     feathers.push({ base: map(a, 0), tip: map(a, len), primary: false, k });
   }
   for (let j = 0; j < b.primaries; j++) {
-    if (b.torn.includes(j)) continue;
     const t = j / Math.max(1, b.primaries - 1);
     const a = b.span * (0.56 + 0.44 * t);
     const ang = b.fan * t;
-    const len = (b.chord + b.reach * Math.pow(t, 0.7)) * (b.broken[j] ?? 1);
+    const len = b.chord + b.reach * Math.pow(t, 0.7);
     // Lay the feather in the plane at `ang` toward the arm, then map both ends.
     const tipA = a + Math.sin(ang) * len, tipC = Math.cos(ang) * len;
     feathers.push({ base: map(a, 0), tip: map(tipA, tipC), primary: true, k: j });
@@ -253,10 +246,6 @@ export function paintWing(g: PixelGrid, f: Frame, b: WingBuild, w: WingPose, ink
   for (const fe of L.feathers) {
     const t = fe.primary ? ink.primary : fe.k % 2 === 0 ? ink.feather : ink.featherAlt;
     stroke(g, fe.base, fe.tip, w0, w1, t);
-    if (fe.primary && ink.tip) {
-      // The last third of a primary in the tip colour.
-      stroke(g, lerp(fe.base, fe.tip, 0.66), fe.tip, Math.max(2, w0 - 1), w1, { lit: ink.tip, body: ink.tip, dark: ink.tip });
-    }
   }
   const lead = L.coverts.slice(0, 3);
   fillPoly(g, L.coverts, (x, y) => {

@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CROW_WINGS } from './crow-wings';
+import { CROW_WINGS, WING_POSITIONS } from './crow-wings';
 import { MANGE_TUFT } from './rats';
 
 /**
@@ -26,10 +26,6 @@ function thinCells(rows: readonly string[]): string[] {
   return out;
 }
 
-/** A wing stamp as a whole or a torn wing draws it: `x` is drawn only whole, `y` only torn. */
-const wingAs = (rows: readonly string[], plumage: 'whole' | 'torn'): string[] =>
-  rows.map((r) => r.replace(plumage === 'whole' ? /y/g : /x/g, '.'));
-
 describe('hand-drawn foe marks are two cells across at least', () => {
   it('finds a one-cell mark when there is one', () => {
     expect(thinCells(['22', '22'])).toEqual([]);
@@ -41,11 +37,9 @@ describe('hand-drawn foe marks are two cells across at least', () => {
     expect(thinCells(MANGE_TUFT)).toEqual([]);
   });
 
-  for (const position of ['level', 'flat'] as const) {
-    for (const plumage of ['whole', 'torn'] as const) {
-      it(`the crow's ${position} wing, ${plumage}`, () => {
-        expect(thinCells(wingAs(CROW_WINGS[position].rows, plumage))).toEqual([]);
-      });
-    }
+  for (const position of WING_POSITIONS) {
+    it(`the crow's ${position} wing`, () => {
+      expect(thinCells(CROW_WINGS[position].rows)).toEqual([]);
+    });
   }
 });
