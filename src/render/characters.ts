@@ -392,7 +392,6 @@ function paintWizard(ctx: CanvasRenderingContext2D, p: Pose): void {
   });
 }
 
-/** Staff arm out to the aim, with the orb pulsing on the end of it. */
 // ---------------------------------------------------------------------------
 // Knight
 // ---------------------------------------------------------------------------

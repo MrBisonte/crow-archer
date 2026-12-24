@@ -7,12 +7,11 @@ else is linked, not restated.
 
 Each hero's grid builder lives in its own file under `src/render/heroes/`
 (`archer.ts`, `wizard.ts`, `knight.ts`, `ranger.ts`, `sapper.ts`), and
-`src/render/character-grids.ts` re-exports them. The three-frame stride
-machinery is `strideOf`/`paintLeg`/`paintBoots` in `src/render/heroes/stride.ts`;
-it refuses a stance too narrow for its throw rather than letting the legs weld,
-so the arithmetic below is enforced rather than remembered. The archer is the
-first hero on the pose contract (see "Posed heroes" below); the other four
-keep the three-frame stride until each is rebuilt on it.
+`src/render/character-grids.ts` re-exports their sprite sizes. All five heroes
+are on the pose contract (see "Posed heroes" below). The three-frame stride
+machinery (`strideOf`, `paintLeg`, `paintBoots`) was removed in round 22; the
+bullets below that name it record what it taught, and `MIN_LEG_GAP` in
+`src/render/heroes/stride.ts` is what is left of it.
 
 Living document. Anything that costs more than ten minutes to work out a second
 time belongs here.

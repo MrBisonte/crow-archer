@@ -64,7 +64,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r22 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-22` | Assemble round 22, the character art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `f578da5` (PR #61). Agent branches merge here, never to `origin`. Not pushed yet. |
+| `Merger` | `integration/round-22` | Assemble round 22, the character art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `f578da5` (PR #61). Agent branches merge here, never to `origin`. Not pushed yet. All nine C1 art branches merged (pilot, ranger, sapper, wizard, knight, skeletons and rats, garrison and commander, guards, crows, castle bosses). A four-area review and its four fix branches merged on 12-24: 11 important defects fixed with tests, dead code and stale comments removed. Held for Alex: looks A or B per character, the shared paint kit, two older commander bugs, one-cell texture detail. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
