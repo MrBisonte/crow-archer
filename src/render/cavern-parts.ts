@@ -15,8 +15,8 @@ import { TILE, type TileId } from '../sim/tilemap';
 import { memoBy } from './paint-kit';
 import { setPixel, type PixelGrid } from './pixel-grid';
 import {
-  dim, fillsOf, hash01, latticeSeed, MOST_FILLS, QUARTER_ORIGIN, quarterOf, shade, smoothNoise, TILE_GRID, type TileAt,
-  type TilePainters, type TileSite,
+  dim, eachCell, fillsOf, hash01, latticeSeed, MOST_FILLS, originOf, shade, smoothNoise, TILE_GRID, type TileAt, type TilePainters,
+  type TileSite,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -67,15 +67,6 @@ export function keptPerTile(patternOf: (site: TileSite) => (mx: number, my: numb
     eachCell(site, (_x, _y, mx, my) => colours.push(colourAt(mx, my)));
     return colours;
   });
-}
-
-/** The map pixel of a tile's top-left cell. */
-export const originOf = (site: TileSite): readonly [number, number] => [site.col * N, site.row * N];
-
-/** Runs `paint` for each cell of a tile, with the map pixel it stands on. */
-export function eachCell(site: TileSite, paint: (x: number, y: number, mx: number, my: number) => void): void {
-  const [ox, oy] = originOf(site);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) paint(x, y, ox + x, oy + y);
 }
 
 // ---------------------------------------------------------------------------
@@ -196,32 +187,6 @@ export function massOf(site: TileSite, o: Outline): Mass {
   return { open, zone, lip };
 }
 
-/** The colours of a rock mass. */
-export interface MassPaint {
-  /** The top's far edges, up and left, where the light falls. */
-  readonly rim: string;
-  /** Its right edge, turned from the light. */
-  readonly lee: string;
-  readonly top: (site: TileSite) => TileColours;
-  /** The front at a map pixel, `down` rows below the lip and `up` rows above the foot. */
-  readonly front: (mx: number, my: number, down: number, up: number) => string;
-}
-
-/** Paints the cells of one rock tile that belong to the mass; the rest stay as they were. */
-export function layMass(grid: PixelGrid, site: TileSite, mass: Mass, paint: MassPaint): void {
-  const top = paint.top(site);
-  eachCell(site, (x, y, mx, my) => {
-    const zone = mass.zone(x, y);
-    if (zone === 'out') return;
-    if (zone === 'front') {
-      let up = 0;
-      while (y + up + 1 < N && mass.zone(x, y + up + 1) === 'front') up++;
-      setPixel(grid, x, y, paint.front(mx, my, y - mass.lip[x]!, up));
-    } else if (mass.zone(x, y - 1) === 'out' || mass.zone(x - 1, y) === 'out') setPixel(grid, x, y, paint.rim);
-    else setPixel(grid, x, y, mass.zone(x + 1, y) === 'out' ? paint.lee : top[y * N + x]!);
-  });
-}
-
 // ---------------------------------------------------------------------------
 // What stands beside a floor tile
 // ---------------------------------------------------------------------------
@@ -325,15 +290,12 @@ export const CLUMP_LAYOUTS: readonly (readonly (readonly [number, number])[])[] 
 /** The colour a 32x32 picture uses for its contact shadow: laid by darkening the ground under it. */
 export const CAST_SHADE = 'rgba(0,0,0,0.45)';
 
-/** Lays the quarter of a 32x32 picture that stands on this tile over the ground already there. */
-export function layQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId): void {
-  const [qx, qy] = QUARTER_ORIGIN[quarterOf(at, kind)];
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const c = whole[qy + y]?.[qx + x];
-      if (c === CAST_SHADE) dim(grid, x, y, SHADOW_KEEP);
-      else if (c) setPixel(grid, x, y, c);
-    }
+/** Lays a quarter of a 32x32 picture over the ground already there. */
+export function layQuarter(grid: PixelGrid, quarter: PixelGrid): void {
+  quarter.forEach((row, y) => row.forEach((c, x) => {
+    if (c === CAST_SHADE) dim(grid, x, y, SHADOW_KEEP);
+    else if (c) setPixel(grid, x, y, c);
+  }));
 }
 
 // ---------------------------------------------------------------------------

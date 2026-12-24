@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { boot, devHooks as g } from '../legacy/game.js';
 import {
-  chestCanvas, chestGrid, discGrid, doorCanvas, doorGrid, FLAME_FRAMES, flameCanvas, flameFrame, flameGrid, keyGrid, lockState,
-  plateCanvas, plateGrid, shadowGrid, torchCanvas, torchGrid,
+  chestCanvas, chestGrid, doorCanvas, doorGrid, FLAME_FRAMES, flameCanvas, flameFrame, flameGrid, keyGrid, lockState,
+  ovalGrid, plateCanvas, plateGrid, torchCanvas, torchGrid,
 } from './maze-objects';
 import { MISSING } from './paint-kit';
 import type { PixelGrid } from './pixel-grid';
@@ -60,7 +60,7 @@ describe('the maze objects as grids', () => {
   });
 
   it('fills a disc and a shadow to the edge of their frames and no further', () => {
-    for (const grid of [discGrid(10, GOLD), shadowGrid(11, 3)]) {
+    for (const grid of [ovalGrid(10, 10, GOLD), ovalGrid(11, 3, GOLD)]) {
       expect(grid[0]!.some((c) => c !== null)).toBe(true);
       expect(grid[0]![0]).toBeNull();
     }

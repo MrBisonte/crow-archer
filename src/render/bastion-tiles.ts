@@ -15,11 +15,12 @@ import { FOREST_THEME } from './forest-tiles';
 import { memoBy } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  furrows, groundedArt, inReach, isRampart, mapNoise, raggedPatch, rampartGear, rampartSides, scatterMarks, SHADOW, sketch,
-  stainedGround, stalks, stalksFront, stamp, stampQuarter, towerLook, wander, type CellField, type MarkPainter, type RampartSides,
+  castWallShadow, inReach, mapNoise, raggedPatch, rampartGear, rampartSides, scatterMarks, SHADOW, sketch, stamp, towerLook, wander,
+  type CellField, type MarkPainter, type RampartSides,
 } from './bastion-parts';
 import {
-  hash01, latticeSeed, pick, TILE_GRID, type TilePainter, type TilePainters, type TileSite, type TileTheme,
+  bigQuarter, eachCell, fillsOf, FRONT_ROWS, hash01, inThickWall, latticeSeed, MOST_FILLS, pick, TILE_GRID, type TilePainter,
+  type TilePainters, type TileSite, type TileTheme,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -60,6 +61,36 @@ const INK: Readonly<Record<string, string>> = {
 // Ground
 // ---------------------------------------------------------------------------
 
+/** Bare ground with two soft tones of stain, longer than they are deep, across tile borders. */
+function stainedGround(grid: PixelGrid, site: TileSite): void {
+  const stain = mapNoise(site, 9, 1, 1.6), grain = mapNoise(site, 4, 2, 1.5);
+  eachCell(site, (x, y) => {
+    const n = stain(x, y) * 0.75 + grain(x, y) * 0.25;
+    setPixel(grid, x, y, n < 0.36 ? MUD.dark : n > 0.64 ? MUD.light : MUD.base);
+  });
+}
+
+/** Height in art pixels of the strip each pair of old wheel marks wanders in, and the gap between its wheels. */
+const FURROW_STRIP = 44, AXLE = 7;
+
+/**
+ * Pairs of old wheel marks running the way the siege comes, east to west. Each
+ * pair wanders over many tiles and fades out where the ground was trampled.
+ */
+function furrows(grid: PixelGrid, site: TileSite): void {
+  const fade = mapNoise(site, 26, 3, 2);
+  const first = Math.floor((site.row * N - AXLE - 1) / FURROW_STRIP) - 1;
+  for (let strip = first; strip < first + 4; strip++)
+    for (let x = 0; x < N; x++) {
+      const y = Math.round(strip * FURROW_STRIP + 10 + wander(site.col * N + x, 38, strip) * 24) - site.row * N;
+      if (fade(x, Math.max(0, Math.min(N - 1, y))) < 0.56) continue;
+      for (const wheel of [y, y + AXLE]) {
+        if (wheel < 0 || wheel >= N) continue;
+        setPixel(grid, x, wheel, MUD.rut);
+        setPixel(grid, x, wheel + 1, MUD.rutLit);
+      }
+    }
+}
 
 const isSnow = (t: number | undefined): boolean => t === TILE.MEADOW;
 const isRoad = (t: number | undefined): boolean => t === TILE.PATH;
@@ -101,12 +132,11 @@ const wornThrough = (site: TileSite): CellField => mapNoise(site, 7, 56, 1.5);
 function snow(grid: PixelGrid, site: TileSite): void {
   const depth = snowDepth(site), worn = wornThrough(site), lump = mapNoise(site, 5, 57, 1.8);
   const lies = (x: number, y: number): boolean => depth(x, y) >= 0.42 && worn(x, y) < 0.74;
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      if (!lies(x, y)) continue;
-      const n = lump(x, y), edge = !lies(x + 1, y + 1);
-      setPixel(grid, x, y, edge ? SLUSH.shade : n > 0.64 ? SLUSH.mottle : n < 0.34 ? SLUSH.trodden : SLUSH.base);
-    }
+  eachCell(site, (x, y) => {
+    if (!lies(x, y)) return;
+    const n = lump(x, y), edge = !lies(x + 1, y + 1);
+    setPixel(grid, x, y, edge ? SLUSH.shade : n > 0.64 ? SLUSH.mottle : n < 0.34 ? SLUSH.trodden : SLUSH.base);
+  });
 }
 
 /** Boot holes, grass showing through and a few clean crusts on the snow. */
@@ -135,11 +165,10 @@ const RUT_ROWS = [4, 10] as const;
  */
 function road(grid: PixelGrid, site: TileSite): void {
   const depth = raggedPatch(site, isRoad, 8, 0.3), worn = mapNoise(site, 7, 9, 2);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const d = depth(x, y);
-      if (d >= 0.52) setPixel(grid, x, y, d < 0.6 ? ROAD.rim : worn(x, y) > 0.6 ? ROAD.worn : ROAD.base);
-    }
+  eachCell(site, (x, y) => {
+    const d = depth(x, y);
+    if (d >= 0.52) setPixel(grid, x, y, d < 0.6 ? ROAD.rim : worn(x, y) > 0.6 ? ROAD.worn : ROAD.base);
+  });
   if (!isRoad(site.at(0, 0))) return;
   const across = isRoad(site.at(0, -1)) || isRoad(site.at(0, 1)) || !(isRoad(site.at(-1, 0)) || isRoad(site.at(1, 0)));
   /** Paints at `k` along the road and `d` across it, whichever way it runs. */
@@ -182,7 +211,7 @@ const MUD_MARKS: readonly MarkPainter[] = [
 
 /** The ground itself: mud, puddles, old snow, the log road. What stands on a tile stands on this. */
 function bed(grid: PixelGrid, site: TileSite): void {
-  stainedGround(grid, site, MUD);
+  stainedGround(grid, site);
   puddles(grid, site);
   if (inReach(site.at, isSnow)) snow(grid, site);
   if (inReach(site.at, isRoad)) road(grid, site);
@@ -190,8 +219,8 @@ function bed(grid: PixelGrid, site: TileSite): void {
 
 /** The ground of a tile with nothing standing on it, where the small marks have room. */
 function openGround(grid: PixelGrid, site: TileSite): void {
-  stainedGround(grid, site, MUD);
-  furrows(grid, site, MUD);
+  stainedGround(grid, site);
+  furrows(grid, site);
   puddles(grid, site);
   scatterMarks(grid, site, 20, 0.8, (g, x, y, s) => MUD_MARKS[pick(s, 30, MUD_MARKS.length)]!(g, x, y, s));
   if (inReach(site.at, isSnow)) { snow(grid, site); snowMarks(grid, site); }
@@ -217,6 +246,36 @@ export const LITTER: readonly PixelGrid[] = [
 function litter(grid: PixelGrid, seed: number): void {
   stamp(grid, LITTER[pick(seed, 80, LITTER.length)]!, 1 + pick(seed, 81, 4), 1 + pick(seed, 82, 3), MUD.shadow);
   if (pick(seed, 83, 4) === 0) stamp(grid, LITTER[pick(seed, 86, 2)]!, 7 + pick(seed, 84, 2), 7 + pick(seed, 85, 2), MUD.shadow);
+}
+
+// ---------------------------------------------------------------------------
+// Tall grass
+// ---------------------------------------------------------------------------
+
+/** Where a clump of stalks roots, as [x, bottom row]; jittered by seed. */
+const CLUMPS: readonly (readonly [number, number])[] = [[4, 7], [12, 6], [8, 11], [14, 13], [3, 15]];
+
+/** Clumps of tall stalks bent by the wind, a seed head on the tallest. */
+function stalks(grid: PixelGrid, seed: number): void {
+  CLUMPS.forEach(([cx, base], i) => {
+    const x = cx + pick(seed, 110 + i, 3) - 1, h = 5 + pick(seed, 100 + i, 3);
+    pixelRect(grid, x - 1, base - h + 2, 1, h - 1, SEDGE.body);
+    pixelRect(grid, x, base - h + 1, 1, h, SEDGE.lit);
+    pixelRect(grid, x + 1, base - h + 3, 1, h - 2, SEDGE.back);
+    pixelRect(grid, x + 1, base - h, 1, 2, SEDGE.head);
+    pixelRect(grid, x - 2, base - h + 1, 1, 2, SEDGE.head);
+  });
+}
+
+/** The stalks in front of a walker's feet: three short clumps along the bottom edge, never as high as a body. */
+function stalksFront(grid: PixelGrid, seed: number): void {
+  for (let i = 0; i < 3; i++) {
+    const x = 2 + i * 5 + pick(seed, 140 + i, 2), h = 3 + pick(seed, 150 + i, FRONT_ROWS - 3);
+    pixelRect(grid, x - 1, N - h + 2, 1, h - 2, SEDGE.body);
+    pixelRect(grid, x, N - h + 1, 1, h - 1, SEDGE.lit);
+    pixelRect(grid, x + 1, N - h + 2, 1, h - 2, SEDGE.back);
+    setPixel(grid, x + 1, N - h, SEDGE.head);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -478,7 +537,25 @@ export const TOWER = memoBy(String, (look: number) => {
 // The table
 // ---------------------------------------------------------------------------
 
-const { standing, walked } = groundedArt({ bed, open: openGround, plain: MUD.base });
+/** A painter over its ground, with the shadow a wall throws on both. */
+const over = (ground: TilePainter, paint: TilePainter): TilePainter => (grid, site) => {
+  ground(grid, site);
+  paint(grid, site);
+  castWallShadow(grid, site.at);
+};
+
+/** The rich painter, or the plainer one where the rich one costs more fills than a tile may. */
+const within = (rich: TilePainter, plainer: TilePainter): TilePainter => (grid, site) => {
+  rich(grid, site);
+  if (fillsOf(grid) > MOST_FILLS) plainer(grid, site);
+};
+
+/** Ground alone. Over the budget it gives up its small marks. */
+const walked = within(over(openGround, () => {}), over(bed, () => {}));
+
+/** An object on the ground. Over the budget it gives up the stains under it, never a part of itself. */
+const standing = (paint: TilePainter): TilePainter =>
+  within(over(bed, paint), over((grid) => pixelRect(grid, 0, 0, N, N, MUD.base), paint));
 
 const TILES: TilePainters = {
   ...FOREST_THEME.tiles,
@@ -486,19 +563,20 @@ const TILES: TilePainters = {
   [TILE.MEADOW]: walked,
   [TILE.PATH]: walked,
   [TILE.FLOWERS]: standing((grid, { seed }) => litter(grid, seed)),
-  [TILE.TALL_GRASS]: standing((grid, { seed }) => stalks(grid, seed, SEDGE)),
+  [TILE.TALL_GRASS]: standing((grid, { seed }) => stalks(grid, seed)),
   [TILE.ROCK]: (grid, site) => {
-    if (isRampart(site.at)) rampart(grid, site);
+    // The generator builds walls two tiles thick, or one thick along the edge of the map, and scatters loose rock one tile at a time.
+    if (inThickWall(site.at)) rampart(grid, site);
     else standing((g, { seed }) => stamp(g, RUBBLE[pick(seed, 12, RUBBLE.length)]!, 0, 1, MUD.shadow))(grid, site);
   },
   [TILE.TREE]: standing((grid, { seed }) => stamp(grid, COVER[pick(seed, 14, COVER.length)]!, 0, 0, MUD.shadow)),
-  [TILE.HUT]: standing((grid, site) => stampQuarter(grid, TOWER(towerLook(site, TOWER_LOOKS)), site.at, TILE.HUT, MUD.shadow)),
+  [TILE.HUT]: standing((grid, site) => stamp(grid, bigQuarter(TOWER(towerLook(site, TOWER_LOOKS)), site.at, TILE.HUT), 0, 0, MUD.shadow)),
 };
 
 /** The timber fort in the thaw. It holds no water, no great tree and nothing burnt, so those kinds are the forest's. */
 export const BASTION_THEME: TileTheme = {
   tiles: TILES,
-  tops: { [TILE.TALL_GRASS]: (grid, { seed }) => stalksFront(grid, seed, SEDGE) },
+  tops: { [TILE.TALL_GRASS]: (grid, { seed }) => stalksFront(grid, seed) },
   // The flicker over cover is cold light on snow.
   live: { ...FOREST_THEME.live, treeFlicker: (a) => `rgba(200,215,225,${a.toFixed(2)})` },
 };

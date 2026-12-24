@@ -64,6 +64,15 @@ export interface TileTheme {
   readonly live: AnimatedPalette;
 }
 
+/** The map pixel of a tile's top-left cell. */
+export const originOf = (site: TileSite): readonly [number, number] => [site.col * N, site.row * N];
+
+/** Runs `paint` for each cell of a tile, with the map pixel it stands on. */
+export function eachCell(site: TileSite, paint: (x: number, y: number, mx: number, my: number) => void): void {
+  const [ox, oy] = originOf(site);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) paint(x, y, ox + x, oy + y);
+}
+
 /**
  * Draws one tile at (x, y), `ts` px a side. The commonest colour goes down as
  * one rect for the whole tile, then only the other runs, and a run repeated on
@@ -535,12 +544,13 @@ export function wholeBig(build: (g: PixelGrid) => void): () => PixelGrid {
   };
 }
 
-/** The quarter of a whole 32x32 object that stands on this tile. */
-export function paintBigQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId = TILE.OAK): void {
+/** The quarter of a whole 32x32 object that stands on this tile, as a grid of its own. */
+export function bigQuarter(whole: PixelGrid, at: TileAt, kind: TileId): PixelGrid {
   const [ox, oy] = QUARTER_ORIGIN[quarterOf(at, kind)];
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const c = whole[oy + y]?.[ox + x];
-      if (c) setPixel(grid, x, y, c);
-    }
+  return whole.slice(oy, oy + N).map((row) => row.slice(ox, ox + N));
+}
+
+/** Paints that quarter over the tile's ground. */
+export function paintBigQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId = TILE.OAK): void {
+  bigQuarter(whole, at, kind).forEach((row, y) => row.forEach((c, x) => { if (c) setPixel(grid, x, y, c); }));
 }

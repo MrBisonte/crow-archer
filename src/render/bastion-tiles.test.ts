@@ -11,11 +11,11 @@ import { describe, expect, it } from 'vitest';
 
 import { towerSites } from '../sim/bastion-terrain';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
-import { castWallShadow, isRampart, mapNoise, patchField, rampartSides, SHADOW, towerLook } from './bastion-parts';
+import { castWallShadow, mapNoise, patchField, rampartSides, SHADOW, towerLook } from './bastion-parts';
 import { BASTION_THEME, COVER, LITTER, RUBBLE, TOWER, TOWER_LOOKS } from './bastion-tiles';
 import { gridColours, invalidColours } from './grid-testkit';
 import { luma, makePixelGrid, pixelRect, type PixelGrid } from './pixel-grid';
-import { fillsOf, FRONT_ROWS, paintTile, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+import { fillsOf, FRONT_ROWS, inThickWall, paintTile, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 const N = TILE_GRID;
 const EVERY_TILE = Object.values(TILE) as TileId[];
@@ -215,16 +215,16 @@ describe('rampart or rubble', () => {
 
   it('takes rock that fills a 2x2 block for a rampart, and a lone rock or a pair for rubble', () => {
     const barrier = [[G, G, G, G], [G, R, R, G], [G, R, R, G], [G, G, G, G]];
-    expect(isRampart(at(barrier, 1, 1))).toBe(true);
-    expect(isRampart(at(barrier, 2, 2))).toBe(true);
-    expect(isRampart(at([[G, G, G], [G, R, G], [G, G, G]], 1, 1))).toBe(false);
-    expect(isRampart(at([[G, G, G, G], [G, R, R, G], [G, G, G, G]], 1, 1))).toBe(false);
-    expect(isRampart(at([[G, G, G, G], [G, R, R, G], [G, G, R, G], [G, G, G, G]], 1, 2))).toBe(false);
+    expect(inThickWall(at(barrier, 1, 1))).toBe(true);
+    expect(inThickWall(at(barrier, 2, 2))).toBe(true);
+    expect(inThickWall(at([[G, G, G], [G, R, G], [G, G, G]], 1, 1))).toBe(false);
+    expect(inThickWall(at([[G, G, G, G], [G, R, R, G], [G, G, G, G]], 1, 1))).toBe(false);
+    expect(inThickWall(at([[G, G, G, G], [G, R, R, G], [G, G, R, G], [G, G, G, G]], 1, 2))).toBe(false);
   });
 
   it('takes the one-tile rim of the map for a rampart, open only toward the field', () => {
     const rim = [[R, R, R], [R, G, G], [R, G, G]];
-    expect(isRampart(at(rim, 0, 1))).toBe(true);
+    expect(inThickWall(at(rim, 0, 1))).toBe(true);
     expect(rampartSides(at(rim, 0, 1))).toEqual({ top: false, right: false, bottom: true, left: false });
     expect(rampartSides(at(rim, 1, 0))).toEqual({ top: false, right: true, bottom: false, left: false });
   });

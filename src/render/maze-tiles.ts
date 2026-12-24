@@ -15,14 +15,14 @@
 
 import { TILE } from '../sim/tilemap';
 import {
-  armsOf, capField, capRim, contact, coursed, eachCap, fadeRim, flagstones, lineReach, patchDepth, runOf, standsOut, thrifty,
-  wallReach, type Coursed, type Courses, type Flags, type Rim,
+  armsOf, capField, contact, coursed, eachCap, fadeRim, flagstones, lineReach, patchDepth, runOf, standsOut, thrifty,
+  wallReach, type Coursed, type Courses, type Flags,
 } from './maze-parts';
 import { FOREST_THEME } from './forest-tiles';
 import { stamp, type Palette } from './paint-kit';
 import { pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  CAP_ROWS, FRONT_ROWS, hash01, latticeSeed, pick, remembered, shade, showsFront, smoothNoise, TILE_GRID, type Field, type TilePainter,
+  CAP_ROWS, eachCell, FRONT_ROWS, hash01, latticeSeed, pick, remembered, shade, showsFront, smoothNoise, TILE_GRID, type Field, type TilePainter,
   type TilePainters, type TileSite, type TileTheme, type Tones,
 } from './tile-kit';
 
@@ -34,7 +34,8 @@ const BRICK = { joint: '#2c1912', dark: '#4c2c20', mid: '#613928', light: '#7547
 /** The same brick on top of a wall, in the light. */
 const TOP = { joint: '#573a29', dark: '#7a5439', mid: '#8b6243', light: '#9b7150', hi: '#c49a6e' } as const;
 
-const TOP_RIM: Rim = { lit: TOP.hi, dark: '#5f3f2b', lip: '#b28758' };
+/** The rim of a wall's top: lit up and left, dark on the right, and the lip over the front. */
+const RIM = { lit: TOP.hi, dark: '#5f3f2b', lip: '#b28758' } as const;
 
 /** Broken flagstones over earth. */
 const FLOOR = { joint: '#1c1410', soft: '#261d16', stones: ['#32261f', '#372b23', '#2e231d', '#342923'], worn: ['#3b2e24', '#423429', '#342820', '#3d3125'], lit: '#4f3e32', crack: '#201813' } as const;
@@ -57,7 +58,7 @@ const IRON: Tones = { dark: '#1d1a19', mid: '#35302d', light: '#544c46', hi: '#7
 const FLAGS: Flags = { w: 12, h: 9, gap: 1.5, salt: 71 };
 
 /** Brick paving, where the old flags were taken up: courses across the map, a mend here and there. */
-const MEND: Courses = { rows: [4], length: 8, play: 0, salt: 72 };
+const MEND: Courses = { height: 4, length: 8, salt: 72 };
 const MEND_TONES = ['#3d281f', '#462e23', '#37241d', '#4a3126'] as const;
 
 /** The brick of a mend at a cell, or null where the flags still lie; the edge is ragged by whole bricks. */
@@ -84,17 +85,16 @@ function mendTone(b: Coursed): string {
 /** Flagstones: joints of packed earth, worn shallow where feet go, a lit edge on some stones. */
 function paintStones(grid: PixelGrid, site: TileSite): void {
   const laid = flagstones(FLAGS, site), mend = mendField(site), dark = contact(site.at), reach = wallReach(site.at);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const brick = mend(x, y);
-      if (brick) { setPixel(grid, x, y, shade(mendTone(brick), dark(x, y))); continue; }
-      const { stone, joint } = laid(x, y);
-      const edge = !joint && hash01(stone, 5) < 0.6 && laid(x, y - 1).joint;
-      const trod = reach(x, y) > 5;
-      const body = (trod ? FLOOR.worn : FLOOR.stones)[pick(stone, 4, 4)]!;
-      const c = joint ? (trod && hash01(stone, 6) < 0.4 ? FLOOR.soft : FLOOR.joint) : edge ? FLOOR.lit : body;
-      setPixel(grid, x, y, shade(c, dark(x, y)));
-    }
+  eachCell(site, (x, y) => {
+    const brick = mend(x, y);
+    if (brick) { setPixel(grid, x, y, shade(mendTone(brick), dark(x, y))); return; }
+    const { stone, joint } = laid(x, y);
+    const edge = !joint && hash01(stone, 5) < 0.6 && laid(x, y - 1).joint;
+    const trod = reach(x, y) > 5;
+    const body = (trod ? FLOOR.worn : FLOOR.stones)[pick(stone, 4, 4)]!;
+    const c = joint ? (trod && hash01(stone, 6) < 0.4 ? FLOOR.soft : FLOOR.joint) : edge ? FLOOR.lit : body;
+    setPixel(grid, x, y, shade(c, dark(x, y)));
+  });
 }
 
 /** A mark laid on the floor only where no wall shades it, so it never floats over a shadow. */
@@ -156,13 +156,11 @@ function paintMoss(grid: PixelGrid, site: TileSite, floor: number): void {
     const gx = site.col * N + x, gy = site.row * N + y;
     return depth(x, y) > 1 + 6 * smoothNoise(gx, gy, 5, 81) && smoothNoise(gx, gy, 6, 82) > floor;
   });
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      if (!lush(x, y)) continue;
-      const gx = site.col * N + x, gy = site.row * N + y;
-      const c = !lush(x, y + 1) ? MOSS.deep : smoothNoise(gx, gy, 4, 83) > 0.62 ? MOSS.lit : MOSS.body;
-      setPixel(grid, x, y, shade(c, dark(x, y)));
-    }
+  eachCell(site, (x, y, gx, gy) => {
+    if (!lush(x, y)) return;
+    const c = !lush(x, y + 1) ? MOSS.deep : smoothNoise(gx, gy, 4, 83) > 0.62 ? MOSS.lit : MOSS.body;
+    setPixel(grid, x, y, shade(c, dark(x, y)));
+  });
   for (let i = 0; i < 3; i++) {
     const x = 1 + pick(site.seed, 60 + i, 13), y = 2 + pick(site.seed, 64 + i, 12);
     if (!lush(x, y) || !lush(x + 1, y)) continue;
@@ -179,16 +177,15 @@ const paintMeadow: TilePainter = (grid, site) => {
 const paintGutter: TilePainter = (grid, site) => {
   paintStones(grid, site);
   const arms = armsOf(site.at), dark = contact(site.at);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const d = lineReach(arms, x, y);
-      if (d > 4) continue;
-      const lit = lineReach(arms, x, y - 1) > 4 || lineReach(arms, x - 1, y) > 4;
-      const across = lineReach(arms, x, 7) > 4;
-      const seam = ((across ? site.row * N + y : site.col * N + x) % 6) === 0;
-      const c = d > 2 ? (seam ? GUTTER.dark : lit ? GUTTER.lit : GUTTER.curb) : GUTTER.water;
-      setPixel(grid, x, y, shade(c, dark(x, y)));
-    }
+  eachCell(site, (x, y, gx, gy) => {
+    const d = lineReach(arms, x, y);
+    if (d > 4) return;
+    const lit = lineReach(arms, x, y - 1) > 4 || lineReach(arms, x - 1, y) > 4;
+    const across = lineReach(arms, x, 7) > 4;
+    const seam = ((across ? gy : gx) % 6) === 0;
+    const c = d > 2 ? (seam ? GUTTER.dark : lit ? GUTTER.lit : GUTTER.curb) : GUTTER.water;
+    setPixel(grid, x, y, shade(c, dark(x, y)));
+  });
   gutterWater(grid, site);
 };
 
@@ -276,7 +273,7 @@ const paintWeedsFront: TilePainter = (grid, { seed }) => {
 // ---------------------------------------------------------------------------
 
 /** Bricks in a front: two rows and a joint, laid in a running bond over the whole map. */
-const FRONT_BOND: Courses = { rows: [3], length: 7, play: 0, salt: 11 };
+const FRONT_BOND: Courses = { height: 3, length: 7, salt: 11 };
 
 /** One brick of a front, by its own seed: most mid, some fired darker or lighter. */
 function brickTone(stone: number, topRow: boolean): string {
@@ -368,7 +365,7 @@ function furnishFront(grid: PixelGrid, site: TileSite, what: BrickFront): void {
 }
 
 /** Bricks across the inside of a wall's top. */
-const TOP_BOND: Courses = { rows: [4], length: 6, play: 0, salt: 31 };
+const TOP_BOND: Courses = { height: 4, length: 6, salt: 31 };
 
 /** Depth of the outer course that edges a wall's top. */
 const EDGE = 3;
@@ -418,11 +415,21 @@ function topMoss(grid: PixelGrid, site: TileSite): void {
   });
 }
 
+/** Draws the rim of a wall's top wherever it ends against floor or a front. */
+function capRim(grid: PixelGrid, site: TileSite): void {
+  const cap = capField(site.at);
+  eachCap(site, (x, y) => {
+    if (!cap(x, y + 1)) setPixel(grid, x, y, RIM.lip);
+    else if (!cap(x + 1, y)) setPixel(grid, x, y, RIM.dark);
+    else if (!cap(x, y - 1) || !cap(x - 1, y)) setPixel(grid, x, y, RIM.lit);
+  });
+}
+
 /** The top of a wall: brick, its rim, and moss that spreads over tiles. */
 function paintBrickTop(grid: PixelGrid, site: TileSite): void {
   const edgewise = runOf(site.at) === 'across' && showsFront(site.at), cap = capField(site.at);
   eachCap(site, (x, y) => setPixel(grid, x, y, edgewise ? edgeBrick(site, x) : topBrick(site, cap, x, y)));
-  capRim(grid, site, TOP_RIM);
+  capRim(grid, site);
   topMoss(grid, site);
   fadeRim(grid, site);
 }

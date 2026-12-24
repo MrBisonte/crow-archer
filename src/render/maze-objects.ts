@@ -38,21 +38,26 @@ function outlined(f: Frame, rows: readonly string[], pal: Palette): PixelGrid {
 }
 
 // ---------------------------------------------------------------------------
-// Shadow
+// Ovals
 // ---------------------------------------------------------------------------
 
-/** A flat contact shadow, `rx` cells either side of its middle and `ry` above and below it. */
-export const shadowGrid = memoBy((rx: number, ry: number) => `${rx}|${ry}`, (rx: number, ry: number): PixelGrid => {
+/** A flat oval of one colour, `rx` cells either side of its middle and `ry` above and below it. */
+export const ovalGrid = memoBy((rx: number, ry: number, colour: string) => `${rx}|${ry}|${colour}`, (rx: number, ry: number, colour: string): PixelGrid => {
   const g = makePixelGrid(rx * 2, ry * 2);
   for (let y = 0; y < ry * 2; y++)
     for (let x = 0; x < rx * 2; x++)
-      if (((x + 0.5 - rx) / rx) ** 2 + ((y + 0.5 - ry) / ry) ** 2 <= 1) setPixel(g, x, y, 'rgba(0,0,0,0.4)');
+      if (((x + 0.5 - rx) / rx) ** 2 + ((y + 0.5 - ry) / ry) ** 2 <= 1) setPixel(g, x, y, colour);
   return g;
 });
 
-/** The canvas of a contact shadow. */
-export const shadowCanvas = (rx: number, ry: number): Placed =>
-  placed(`shadow|${rx}|${ry}`, shadowGrid(rx, ry), { w: rx * 2, h: ry * 2, col: rx, row: ry });
+const ovalCanvas = (rx: number, ry: number, colour: string): Placed =>
+  placed(`oval|${rx}|${ry}|${colour}`, ovalGrid(rx, ry, colour), { w: rx * 2, h: ry * 2, col: rx, row: ry });
+
+/** The contact shadow under an object. */
+export const shadowCanvas = (rx: number, ry: number): Placed => ovalCanvas(rx, ry, 'rgba(0,0,0,0.4)');
+
+/** A pickup's halo, or the light round a flame. */
+export const discCanvas = (r: number, colour: string): Placed => ovalCanvas(r, r, colour);
 
 // ---------------------------------------------------------------------------
 // Chest
@@ -142,14 +147,6 @@ const openingHalf = (row: number): number => [3, 5, 6, 7][row] ?? 8;
 /** Rows of the opening, and where it sits in the frame. */
 const OPENING = { top: 5, rows: 28, mid: 14 } as const;
 
-/** Calls `paint` for each cell of the opening, by its column in the frame and its row from the top. */
-function eachOpening(paint: (x: number, row: number) => void): void {
-  for (let row = 0; row < OPENING.rows; row++) {
-    const half = openingHalf(row);
-    for (let x = OPENING.mid - half; x < OPENING.mid + half; x++) paint(x, row);
-  }
-}
-
 /** The stone round the opening: jambs in blocks of two lengths, an arch with a keystone. */
 function paintArch(g: PixelGrid): void {
   pixelRect(g, 1, 3, 26, 30, ARCH.mid);
@@ -175,11 +172,12 @@ function paintArch(g: PixelGrid): void {
 
 /** The door itself: four planks, three iron straps with studs. */
 function paintTimber(g: PixelGrid): void {
-  eachOpening((x, row) => {
-    const plank = (x - 6) % 4;
-    const c = row < 2 || x === OPENING.mid - 8 ? '#1c1009' : plank === 0 ? '#2a170b' : plank === 1 ? '#7a4e2a' : plank === 2 ? '#623c1f' : '#502f17';
-    setPixel(g, x, OPENING.top + row, c);
-  });
+  for (let row = 0; row < OPENING.rows; row++)
+    for (let half = openingHalf(row), x = OPENING.mid - half; x < OPENING.mid + half; x++) {
+      const plank = (x - 6) % 4;
+      const c = row < 2 || x === OPENING.mid - 8 ? '#1c1009' : plank === 0 ? '#2a170b' : plank === 1 ? '#7a4e2a' : plank === 2 ? '#623c1f' : '#502f17';
+      setPixel(g, x, OPENING.top + row, c);
+    }
   for (const row of [6, 14, 22]) {
     pixelRect(g, 7, OPENING.top + row, 15, 1, '#6d675f');
     pixelRect(g, 7, OPENING.top + row + 1, 15, 2, '#45403a');
@@ -253,18 +251,6 @@ export const keyGrid = memoBy((kind: MazeKeyKind, colour: string) => `${kind}|${
 
 /** The canvas of a key. */
 export const keyCanvas = (kind: MazeKeyKind, colour: string): Placed => placed(`key|${kind}|${colour}`, keyGrid(kind, colour), KEY_FRAME);
-
-/** A disc of one colour: a pickup's halo, or the light round a flame. */
-export const discGrid = memoBy((r: number, colour: string) => `${r}|${colour}`, (r: number, colour: string): PixelGrid => {
-  const g = makePixelGrid(r * 2, r * 2);
-  for (let y = 0; y < r * 2; y++)
-    for (let x = 0; x < r * 2; x++) if (Math.hypot(x + 0.5 - r, y + 0.5 - r) <= r) setPixel(g, x, y, colour);
-  return g;
-});
-
-/** The canvas of a disc. */
-export const discCanvas = (r: number, colour: string): Placed =>
-  placed(`disc|${r}|${colour}`, discGrid(r, colour), { w: r * 2, h: r * 2, col: r, row: r });
 
 // ---------------------------------------------------------------------------
 // Torch

@@ -10,12 +10,12 @@ import { isGrass, TILE } from '../sim/tilemap';
 import { FOREST_THEME } from './forest-tiles';
 import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  blockSeed, distanceTo, hash01, pick, remembered, roundBanks, smoothNoise, standsAlone, wholeBig, type TilePainter, type TilePainters,
-  type TileSite, type TileTheme,
+  bigQuarter, blockSeed, distanceTo, eachCell, hash01, originOf, pick, remembered, roundBanks, smoothNoise, standsAlone, wholeBig,
+  type TilePainter, type TilePainters, type TileSite, type TileTheme,
 } from './tile-kit';
 import {
-  CAST_SHADE, CLUMP_LAYOUTS, curve, eachCell, groundTones, keptPerTile, layMass, layQuarter, layRockShadow, massOf, N, openingsOf,
-  originOf, outlineOf, pathExits, plateAt, stamp, thrifty, type Inks, type MassPaint, type Outline, type Sprite,
+  CAST_SHADE, CLUMP_LAYOUTS, curve, groundTones, keptPerTile, layQuarter, layRockShadow, massOf, N, openingsOf, outlineOf, pathExits,
+  plateAt, stamp, thrifty, type Inks, type Outline, type Sprite,
 } from './cavern-parts';
 
 // ---------------------------------------------------------------------------
@@ -179,20 +179,31 @@ function frontTone(mx: number, down: number, up: number): number {
 /** Moss over the top's tones, from the drop under a ledge to its brink. */
 const MOSSED = [TOP[0], MOSS.deep, MOSS.lit, MOSS.tip, MOSS.glow] as const;
 
-const MASS: MassPaint = {
-  rim: TOP[5],
-  lee: TOP[0],
-  top: keptPerTile((site) => {
-    const ledge = remembered(ledgeAt, ...originOf(site));
-    return (mx, my) => (mossOnTop(mx, my) ? MOSSED : TOP)[topTone(mx, my, ledge)]!;
-  }),
-  front: (mx, _my, down, up) => FRONT[frontTone(mx, down, up)]!,
-};
+/** The top of the mass, moss and all. */
+const topOf = keptPerTile((site) => {
+  const ledge = remembered(ledgeAt, ...originOf(site));
+  return (mx, my) => (mossOnTop(mx, my) ? MOSSED : TOP)[topTone(mx, my, ledge)]!;
+});
+
+/** Paints the cells of a tile that belong to the mass: its rim lit up and left, its right edge in the lee, its front below the lip. */
+function layMass(grid: PixelGrid, site: TileSite): void {
+  const mass = massOf(site, ROCK_OUTLINE), top = topOf(site);
+  eachCell(site, (x, y, mx) => {
+    const zone = mass.zone(x, y);
+    if (zone === 'out') return;
+    if (zone === 'front') {
+      let up = 0;
+      while (y + up + 1 < N && mass.zone(x, y + up + 1) === 'front') up++;
+      setPixel(grid, x, y, FRONT[frontTone(mx, y - mass.lip[x]!, up)]!);
+    } else if (mass.zone(x, y - 1) === 'out' || mass.zone(x - 1, y) === 'out') setPixel(grid, x, y, TOP[5]);
+    else setPixel(grid, x, y, mass.zone(x + 1, y) === 'out' ? TOP[0] : top[y * N + x]!);
+  });
+}
 
 const paintRock: TilePainter = (grid, site) => {
   layFloor(grid, site);
   if (standsAlone(site.at)) stamp(grid, STALAGMITES[pick(site.seed, 41, STALAGMITES.length)]!, STONE_INKS);
-  else layMass(grid, site, massOf(site, ROCK_OUTLINE), MASS);
+  else layMass(grid, site);
 };
 
 const STONE_INKS: Inks = { k: FRONT[0], d: FRONT[1], m: FRONT[3], l: FRONT[4], h: '#67879a', w: '#94b2be', g: MOSS.tip, G: MOSS.lit };
@@ -692,7 +703,7 @@ const GIANTS = [
 /** Copies the quarter of a 32x32 picture that stands on this tile over its floor. */
 const paintGiant: TilePainter = (grid, site) => {
   layFloor(grid, site);
-  layQuarter(grid, GIANTS[pick(blockSeed(site, TILE.OAK), 230, GIANTS.length)]!(), site.at, TILE.OAK);
+  layQuarter(grid, bigQuarter(GIANTS[pick(blockSeed(site, TILE.OAK), 230, GIANTS.length)]!(), site.at, TILE.OAK));
 };
 
 // ---------------------------------------------------------------------------

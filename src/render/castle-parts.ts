@@ -9,7 +9,7 @@
 import { TILE, type TileId } from '../sim/tilemap';
 import type { Palette } from './paint-kit';
 import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
-import { dim, distanceTo, hash01, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+import { dim, distanceTo, eachCell, hash01, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 /** Art pixels per tile side. */
 export const N = TILE_GRID;
@@ -79,8 +79,7 @@ export const cellHash = (wx: number, wy: number, salt: number): number => hash01
 
 /** Paints every cell of a tile from a function of its place on the whole map. */
 export function paintPlane(grid: PixelGrid, site: TileSite, colour: (wx: number, wy: number) => string): void {
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) setPixel(grid, x, y, colour(site.col * N + x, site.row * N + y));
+  eachCell(site, (x, y, wx, wy) => setPixel(grid, x, y, colour(wx, wy)));
 }
 
 // ---------------------------------------------------------------------------

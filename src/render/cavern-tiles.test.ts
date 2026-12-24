@@ -11,11 +11,11 @@ import { MAP_GEN } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
-import { originOf, groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
+import { groundTones, massOf, pathExits, settle, thrifty, type Outline } from './cavern-parts';
 import { CAVERN_THEME } from './cavern-tiles';
 import { luma, makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  fillsOf, FRONT_ROWS, MOST_FILLS, paintTile, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite,
+  fillsOf, FRONT_ROWS, MOST_FILLS, originOf, paintTile, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite,
 } from './tile-kit';
 
 const N = TILE_GRID;

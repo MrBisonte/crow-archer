@@ -15,7 +15,7 @@ import {
 import { stamp, type Palette } from './paint-kit';
 import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  blockSeed, breakBorder, CAP_ROWS, FRONT_ROWS, hash01, openSides, paintBigQuarter, pick, roundBanks, showsFront, sideRect, SIDES,
+  blockSeed, breakBorder, CAP_ROWS, eachCell, FRONT_ROWS, hash01, openSides, paintBigQuarter, pick, roundBanks, showsFront, sideRect, SIDES,
   standsAlone, wholeBig, type AnimatedPalette, type Border, type Side, type TilePainter, type TilePainters, type TileSite,
   type TileTheme,
 } from './tile-kit';
@@ -146,12 +146,11 @@ function overlay(grid: PixelGrid, site: TileSite, same: (t: TileId) => boolean, 
   pixelRect(mask, 0, 0, N, N, '#ffffff');
   const border: Border = { differs: (t) => t !== undefined && !same(t), outer: () => OUTSIDE, rim, depth: [0, 4] };
   breakBorder(mask, site.seed, site.at, border);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const m = mask[y]![x]!;
-      if (m === OUTSIDE) continue;
-      setPixel(grid, x, y, m === rim ? rim : cell(site.col * N + x, site.row * N + y, grid[y]![x]!));
-    }
+  eachCell(site, (x, y, wx, wy) => {
+    const m = mask[y]![x]!;
+    if (m === OUTSIDE) return;
+    setPixel(grid, x, y, m === rim ? rim : cell(wx, wy, grid[y]![x]!));
+  });
 }
 
 const overgrown = (t: TileId): boolean => t === TILE.MEADOW || t === TILE.TALL_GRASS;
@@ -279,11 +278,10 @@ function carpetCell(depth: number, wx: number, wy: number): string | null {
 const paintRunner: TilePainter = (grid, site) => {
   bareFloor(grid, site);
   const depth = depthInside(runnerMember(site.at), 6);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const c = carpetCell(depth[y]![x]!, site.col * N + x, site.row * N + y);
-      if (c) setPixel(grid, x, y, c);
-    }
+  eachCell(site, (x, y, wx, wy) => {
+    const c = carpetCell(depth[y]![x]!, wx, wy);
+    if (c) setPixel(grid, x, y, c);
+  });
   wallShadow(grid, site);
 };
 

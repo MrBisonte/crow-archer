@@ -10,7 +10,7 @@
 import { TILE, type TileId } from '../sim/tilemap';
 import { setPixel, type PixelGrid } from './pixel-grid';
 import {
-  CAP_ROWS, dim, hash01, inThickWall, isWall, latticeSeed, MOST_FILLS, pick, remembered, showsFront, smoothNoise, TILE_GRID, tileRects,
+  CAP_ROWS, dim, hash01, inThickWall, isWall, latticeSeed, MOST_FILLS, remembered, showsFront, smoothNoise, TILE_GRID, tileRects,
   type Field, type RunRect, type TileAt, type TilePainter, type TileSite,
 } from './tile-kit';
 
@@ -61,26 +61,6 @@ export function runOf(at: TileAt): Run {
 export function eachCap(site: TileSite, paint: (x: number, y: number) => void): void {
   const rows = showsFront(site.at) ? CAP_ROWS : N;
   for (let y = 0; y < rows; y++) for (let x = 0; x < N; x++) paint(x, y);
-}
-
-/** The colours along the rim of a wall's top. */
-export interface Rim {
-  /** Toward the light: the upper and the left edge. */
-  readonly lit: string;
-  /** Away from it: the right edge. */
-  readonly dark: string;
-  /** The lip over the front. */
-  readonly lip: string;
-}
-
-/** Draws the rim of a wall's top wherever it ends against floor or a front. */
-export function capRim(grid: PixelGrid, site: TileSite, rim: Rim): void {
-  const cap = capField(site.at);
-  eachCap(site, (x, y) => {
-    if (!cap(x, y + 1)) setPixel(grid, x, y, rim.lip);
-    else if (!cap(x + 1, y)) setPixel(grid, x, y, rim.dark);
-    else if (!cap(x, y - 1) || !cap(x - 1, y)) setPixel(grid, x, y, rim.lit);
-  });
 }
 
 /**
@@ -151,14 +131,11 @@ export function flagstones(f: Flags, site: TileSite): Field<Laid> {
   });
 }
 
-/** Dressed stone in courses: joints level across the map, uprights set by seed in each course. */
+/** Dressed stone in a running bond: every other course starts half a stone on. */
 export interface Courses {
-  /** Course heights, repeated down the map; each includes the joint above it. */
-  readonly rows: readonly number[];
-  /** Mean length of a stone, joint included. */
+  /** Height of a course and length of a stone, the joint included in both. */
+  readonly height: number;
   readonly length: number;
-  /** How far an upright may move, in art pixels; 0 is a regular bond. */
-  readonly play: number;
   readonly salt: number;
 }
 
@@ -166,29 +143,15 @@ export interface Courses {
 export interface Coursed extends Laid {
   readonly u: number;
   readonly v: number;
-  readonly w: number;
-  readonly h: number;
 }
 
 /** The stone at a cell of a coursed wall or floor, both counted over the whole map. */
 export function coursed(c: Courses, along: number, up: number): Coursed {
-  let period = 0;
-  for (const h of c.rows) period += h;
-  const turn = Math.floor(up / period);
-  let v = up - turn * period, row = 0;
-  while (v >= c.rows[row]!) { v -= c.rows[row]!; row++; }
-  const course = turn * c.rows.length + row, h = c.rows[row]!;
-  const shift = c.play === 0 ? (course & 1) * (c.length >> 1) : pick(course, c.salt, c.length);
-  let i = Math.floor((along - shift) / c.length);
-  let from = upright(c, course, shift, i);
-  if (along < from) { i--; from = upright(c, course, shift, i); }
-  const u = along - from, w = upright(c, course, shift, i + 1) - from;
-  return { stone: latticeSeed(i, course) + c.salt, joint: u === 0 || v === 0, u, v, w, h };
+  const course = Math.floor(up / c.height), v = up - course * c.height;
+  const from = along - (course & 1) * (c.length >> 1);
+  const i = Math.floor(from / c.length), u = from - i * c.length;
+  return { stone: latticeSeed(i, course) + c.salt, joint: u === 0 || v === 0, u, v };
 }
-
-/** Where stone `i` of a course begins, its joint included. */
-const upright = (c: Courses, course: number, shift: number, i: number): number =>
-  i * c.length + shift + (c.play === 0 ? 0 : pick(latticeSeed(i, course), c.salt + 1, c.play + 1));
 
 // ---------------------------------------------------------------------------
 // Patches and lines on the floor
