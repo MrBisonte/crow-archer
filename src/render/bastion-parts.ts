@@ -1,0 +1,189 @@
+/**
+ * What the bastion's tiles are built with: ground that flows across tile
+ * borders, the sides a rampart shows and the shadow it throws, and the stamping
+ * of an object larger than its marks onto that ground.
+ *
+ * Nothing here holds a colour: bastion-tiles.ts owns the palette.
+ */
+
+import { TILE, type TileId } from '../sim/tilemap';
+import { makePixelGrid, setPixel, type PixelGrid } from './pixel-grid';
+import { dim, hash01, isWall, latticeSeed, pick, quarterOf, smoothNoise, TILE_GRID, type Field, type TileAt, type TileSite } from './tile-kit';
+
+/** Art pixels per tile side. */
+const N = TILE_GRID;
+
+// ---------------------------------------------------------------------------
+// Patterns larger than one tile
+// ---------------------------------------------------------------------------
+
+/** A value in [0, 1) for each cell. */
+export type CellField = Field<number>;
+
+/**
+ * Soft noise over the whole map, read at this tile's cells. `stretch` widens a
+ * lump along the row, for marks that run the way the assault walks. Its lattice
+ * is fixed to the map and not to the tile, so a stain crosses a border unbroken.
+ */
+export const mapNoise = (site: TileSite, size: number, salt: number, stretch = 1): CellField =>
+  (x, y) => smoothNoise((site.col * N + x) / stretch, site.row * N + y, size, salt);
+
+/** A slow curve along a row or a column, in [0, 1), the same for every tile it crosses. */
+export const wander = (along: number, size: number, salt: number): number => smoothNoise(along, salt * size, size, 9);
+
+/** Whether a tile is walked on, so ground runs under it and marks may spill onto it. */
+const isOpen = (t: TileId | undefined): boolean =>
+  t !== undefined && t !== TILE.ROCK && t !== TILE.HUT && t !== TILE.TREE && t !== TILE.OAK && t !== TILE.WATER;
+
+/**
+ * How far inside a patch each cell lies: above 0.5 is in it. The value blends
+ * between tile centres, so the outline of a patch is a curve that ignores the
+ * tiles, and both sides of a border work out the same curve.
+ *
+ * Something solid beside the patch counts as whatever ground is nearest to it,
+ * so a patch runs up to a wall instead of shrinking from it.
+ */
+export function patchField(at: TileAt, inPatch: (t: TileId | undefined) => boolean): CellField {
+  const kind = (dr: number, dc: number): TileId | undefined => {
+    for (const [r, c] of [[dr, dc], [0, dc], [dr, 0]] as const) if (isOpen(at(r, c))) return at(r, c);
+    return at(0, 0);
+  };
+  const inside = [-1, 0, 1].map((dr) => [-1, 0, 1].map((dc) => (inPatch(kind(dr, dc)) ? 1 : 0)));
+  return (x, y) => {
+    const u = (x + 0.5 - N / 2) / N, v = (y + 0.5 - N / 2) / N;
+    const near = inside[1]!, far = inside[v < 0 ? 0 : 2]!, c = u < 0 ? 0 : 2, fu = Math.abs(u), fv = Math.abs(v);
+    return (near[1]! * (1 - fu) + near[c]! * fu) * (1 - fv) + (far[1]! * (1 - fu) + far[c]! * fu) * fv;
+  };
+}
+
+/** `patchField` with its outline made ragged: the noise is the map's, so the outline still joins across a border. */
+export function raggedPatch(site: TileSite, inPatch: (t: TileId | undefined) => boolean, salt: number, rough: number): CellField {
+  const inside = patchField(site.at, inPatch), ragged = mapNoise(site, 4, salt);
+  return (x, y) => inside(x, y) + (ragged(x, y) - 0.5) * rough;
+}
+
+/** Whether any of the nine tiles in reach is of a kind, so a painter may skip a layer it cannot show. */
+export function inReach(at: TileAt, test: (t: TileId | undefined) => boolean): boolean {
+  return [-1, 0, 1].some((dr) => [-1, 0, 1].some((dc) => test(at(dr, dc))));
+}
+
+/** Paints one small mark with its corner at (x, y); `seed` is the mark's own. */
+export type MarkPainter = (grid: PixelGrid, x: number, y: number, seed: number) => void;
+
+/**
+ * Scatters marks from this tile and the eight around it, each clipped at the
+ * border, so a stone or a print may lie across two tiles. Marks start only on
+ * open ground.
+ */
+export function scatterMarks(grid: PixelGrid, site: TileSite, salt: number, perTile: number, mark: MarkPainter): void {
+  for (let dr = -1; dr <= 1; dr++)
+    for (let dc = -1; dc <= 1; dc++) {
+      if ((dr !== 0 || dc !== 0) && !isOpen(site.at(dr, dc))) continue;
+      const seed = latticeSeed(site.col + dc, site.row + dr);
+      const count = Math.floor(perTile + hash01(seed, salt));
+      for (let i = 0; i < count; i++) {
+        const s = seed + i * 7919;
+        mark(grid, dc * N + pick(s, salt + 1, N), dr * N + pick(s, salt + 2, N), Math.imul(s, 31) + salt);
+      }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ramparts
+// ---------------------------------------------------------------------------
+
+/**
+ * Which piece of gear stands on a rampart tile, or null for most of them. The
+ * barriers stand on the same tiles of every map, so these salts were searched
+ * for a spread that puts gear on all three sections and no two alike in a row.
+ */
+export function rampartGear(seed: number, pieces: number): number | null {
+  return pick(seed, 457, 5) < 2 ? pick(seed, 458, pieces) : null;
+}
+
+/** The sides of a rampart tile where the wall ends and ground begins. */
+export interface RampartSides {
+  readonly top: boolean;
+  readonly right: boolean;
+  /** Ground below: this side shows the wall's front face. */
+  readonly bottom: boolean;
+  readonly left: boolean;
+}
+
+/** Which sides of a rampart tile are open. Loose rubble against a wall leaves that side open. */
+export function rampartSides(at: TileAt): RampartSides {
+  const goesOn = (dr: number, dc: number): boolean => {
+    if (!isWall(at(dr, dc))) return false;
+    const flanks: readonly (readonly [number, number])[] = dr === 0 ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]];
+    return flanks.some(([r, c]) => isWall(at(r, c)) && isWall(at(dr + r, dc + c)));
+  };
+  return { top: !goesOn(-1, 0), right: !goesOn(0, 1), bottom: !goesOn(1, 0), left: !goesOn(0, -1) };
+}
+
+// ---------------------------------------------------------------------------
+// Shadow and stamps
+// ---------------------------------------------------------------------------
+
+function shadeRect(grid: PixelGrid, x0: number, y0: number, w: number, h: number, k: number): void {
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) dim(grid, x, y, k);
+}
+
+/** How dark a wall's shadow is, how dark its thin end is, and how dark the line where a wall meets lit ground. */
+const CAST = 0.6, CAST_END = 0.8, CONTACT = 0.78;
+
+/**
+ * The shadow a rampart throws on the ground beside it. Light comes from the
+ * upper left, so it falls below a wall and to its right; the lit side keeps
+ * only a thin contact line. The ground sees one tile of rock and not how thick
+ * the wall is, so rock that runs past this tile both ways casts the full
+ * shadow, and rock that ends here, or a pair of loose stones, a short soft one.
+ */
+export function castWallShadow(grid: PixelGrid, at: TileAt): void {
+  const run = (cells: readonly (readonly [number, number])[]): number => cells.filter(([r, c]) => at(r, c) === TILE.ROCK).length;
+  const beside = (dr: number, dc: number): number =>
+    at(dr, dc) !== TILE.ROCK ? 0 : dr === 0 ? run([[-1, dc], [1, dc]]) : run([[dr, -1], [dr, 1]]);
+  const over = beside(-1, 0), left = beside(0, -1), above = over === 0 ? 0 : over + 2;
+  if (above) shadeRect(grid, 0, 0, N, above, over === 2 ? CAST : (CAST + CAST_END) / 2);
+  if (left === 2) shadeRect(grid, 0, above, 4, N - above, CAST);
+  if (left === 1) shadeRect(grid, 0, above, 2, N - above, CAST_END);
+  if (beside(0, 1) === 2) shadeRect(grid, N - 1, 0, 1, N, CONTACT);
+  if (beside(1, 0) === 2) shadeRect(grid, 0, N - 1, N, 1, CONTACT);
+}
+
+/** Marks the cells of a drawing where its shadow falls; `stamp` paints them in the ground's shadow tone. */
+export const SHADOW = '%';
+
+/**
+ * Copies a drawing onto the ground already painted, its corner at (ox, oy).
+ * Empty cells keep the ground. Shadow cells take the one tone `shadow`: a
+ * shadow that followed every stain under it would cost a fill for each.
+ */
+export function stamp(grid: PixelGrid, art: PixelGrid, ox: number, oy: number, shadow: string): void {
+  art.forEach((row, y) => row.forEach((c, x) => {
+    if (c) setPixel(grid, x + ox, y + oy, c === SHADOW ? shadow : c);
+  }));
+}
+
+/** A drawing written as rows of letters, one colour a letter; a dot is empty and `%` is shadow. */
+export function sketch(rows: readonly string[], ink: Readonly<Record<string, string>>): PixelGrid {
+  const g = makePixelGrid(Math.max(...rows.map((r) => r.length)), rows.length);
+  rows.forEach((row, y) => [...row].forEach((k, x) => {
+    const c = k === SHADOW ? SHADOW : ink[k];
+    if (c) setPixel(g, x, y, c);
+  }));
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// The tower
+// ---------------------------------------------------------------------------
+
+/**
+ * Which of the towers stands here, the same for all four of its tiles.
+ * Counted from the row and not hashed: the towers stand in one file down the
+ * west side, so neighbours in it always differ, where a hash may repeat.
+ */
+export function towerLook(site: TileSite, looks: number): number {
+  const q = quarterOf(site.at, TILE.HUT);
+  return (site.row - (q === 'bottomLeft' || q === 'bottomRight' ? 1 : 0) + looks) % looks;
+}

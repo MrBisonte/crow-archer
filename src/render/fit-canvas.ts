@@ -21,7 +21,7 @@
  */
 
 import { TILE_SIZE } from '../sim/arena-map';
-import { TILE_GRID } from './tiles';
+import { TILE_GRID } from './tile-kit';
 
 /** Canvas pixels per art pixel: a 32 px tile is painted as a 16-cell grid. */
 export const ART_PIXEL = TILE_SIZE / TILE_GRID;

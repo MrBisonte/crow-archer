@@ -1,0 +1,163 @@
+/**
+ * The cavern's tiles read as data: a 16x16 array of colour strings per tile.
+ * Beside the rules tiles.test.ts holds every map to, a cave needs one rock
+ * mass under any neighbours, a front only where floor lies below, edges that
+ * run on from tile to tile, and no trace of the tile grid.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { TILE, type TileId } from '../sim/tilemap';
+import { massOf, pathExits, type Outline } from './cavern-parts';
+import { CAVERN_THEME } from './cavern-tiles';
+import { around, painted, siteAt, variants } from './grid-testkit';
+import { luma, type PixelGrid } from './pixel-grid';
+import { fillsOf, MOST_FILLS, originOf, remembered, smoothNoise, standsAlone, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+
+const N = TILE_GRID;
+
+const paint = (tile: TileId, site: TileSite): PixelGrid => painted(CAVERN_THEME.tiles[tile]!, site);
+
+const RING = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as const;
+
+/** Every way rock and floor can lie around one tile. */
+const EVERY_RING: readonly TileAt[] = Array.from({ length: 256 }, (_, bits) =>
+  around(undefined, Object.fromEntries(RING.map(([dr, dc], i) => [`${dr},${dc}`, bits & (1 << i) ? TILE.ROCK : TILE.EMPTY]))));
+
+describe('the cavern theme', () => {
+  it('draws a rock under any of the 256 rings of neighbours, whole and in budget', () => {
+    EVERY_RING.forEach((at, i) => {
+      const site = siteAt(3 + (i % 16), 5 + (i >> 4), at);
+      expect(paint(TILE.ROCK, site).flat().includes(null), `ring ${i}`).toBe(false);
+      expect(fillsOf(paint(TILE.ROCK, site)), `ring ${i}`).toBeLessThanOrEqual(MOST_FILLS);
+    });
+  });
+
+  it('reaches six kinds of fungus and four lone rocks by seed', () => {
+    expect(variants(CAVERN_THEME.tiles[TILE.TREE]!, around(TILE.EMPTY))).toBe(6);
+    expect(variants(CAVERN_THEME.tiles[TILE.ROCK]!, around(TILE.EMPTY))).toBe(4);
+  });
+
+  it('reaches at least four variants of whatever else repeats', () => {
+    for (const tile of [TILE.EMPTY, TILE.FLOWERS, TILE.TALL_GRASS, TILE.MEADOW, TILE.SAPLING, TILE.ASH])
+      expect(variants(CAVERN_THEME.tiles[tile]!, around(tile)), `tile ${tile}`).toBeGreaterThanOrEqual(4);
+  });
+
+  it('draws no seam along the top row or the left column of the floor', () => {
+    const mean = (cells: readonly (string | null)[]): number => cells.reduce((sum, c) => sum + luma(c!), 0) / cells.length;
+    const top: (string | null)[] = [], left: (string | null)[] = [], all: (string | null)[] = [];
+    for (let i = 0; i < 400; i++) {
+      const g = paint(TILE.EMPTY, siteAt(i % 20, Math.floor(i / 20), around(TILE.EMPTY)));
+      top.push(...g[0]!); left.push(...g.map((row) => row[0]!)); all.push(...g.flat());
+    }
+    expect(Math.abs(mean(top) - mean(all))).toBeLessThan(1);
+    expect(Math.abs(mean(left) - mean(all))).toBeLessThan(1);
+  });
+
+  it('keeps the floor darker than anything solid that stands on it', () => {
+    const brightest = (tile: TileId, i: number): number =>
+      Math.max(...paint(tile, siteAt(6, i, around(TILE.EMPTY))).flat().map((c) => luma(c!)));
+    const meanFloor = paint(TILE.EMPTY, siteAt(6, 6, around(TILE.EMPTY))).flat().reduce((s, c) => s + luma(c!), 0) / (N * N);
+    expect(meanFloor).toBeLessThan(48);
+    for (let i = 0; i < 40; i++) for (const tile of [TILE.TREE, TILE.ROCK]) expect(brightest(tile, i)).toBeGreaterThan(meanFloor + 80);
+  });
+
+  const BLOCK: readonly (readonly [number, number, Record<string, TileId>])[] = [
+    [0, 0, { '0,1': TILE.OAK, '1,0': TILE.OAK, '1,1': TILE.OAK }], [0, 1, { '0,-1': TILE.OAK, '1,0': TILE.OAK, '1,-1': TILE.OAK }],
+    [1, 0, { '-1,0': TILE.OAK, '0,1': TILE.OAK, '-1,1': TILE.OAK }], [1, 1, { '-1,0': TILE.OAK, '0,-1': TILE.OAK, '-1,-1': TILE.OAK }],
+  ];
+  /** What stands on a block, without its floor: where the bright cells of its four quarters lie. */
+  const objectAt = (row: number, col: number): string =>
+    BLOCK.map(([dr, dc, named]) => JSON.stringify(paint(TILE.OAK, siteAt(row + dr, col + dc, around(TILE.EMPTY, named)))
+      .map((line) => line.map((c) => (luma(c!) > 84 ? 'x' : ''))))).join('/');
+
+  it('has three great objects, and draws one of them whole on each block', () => {
+    // Quarters that each chose for themselves would give up to 81 mixtures.
+    const seen = new Set<string>();
+    for (let i = 0; i < 100; i++) seen.add(objectAt(2 + (i % 10), 2 + i));
+    expect(seen.size).toBe(3);
+  });
+});
+
+describe('a rock mass', () => {
+  const OUTLINE: Outline = { wander: 2, corner: 6, foot: 3, sole: 1, salt: 40 };
+  const FLOOR_BELOW = around(TILE.ROCK, { '1,0': TILE.EMPTY, '1,-1': TILE.EMPTY, '1,1': TILE.EMPTY });
+  const zones = (site: TileSite): string[] => {
+    const mass = massOf(site, OUTLINE);
+    return Array.from({ length: N * N }, (_, i) => mass.zone(i % N, Math.floor(i / N)));
+  };
+
+  it('shows a front exactly where open floor lies below, over a lit top', () => {
+    EVERY_RING.forEach((at, i) => {
+      const seen = zones(siteAt(4, 6, at));
+      expect(seen.includes('front'), `ring ${i}`).toBe(at(1, 0) !== TILE.ROCK);
+      expect(seen.includes('top'), `ring ${i}`).toBe(true);
+    });
+  });
+
+  it('stands its front seven rows or more in the middle of the tile', () => {
+    for (let col = 0; col < 60; col++) {
+      const { lip } = massOf(siteAt(4, col, FLOOR_BELOW), OUTLINE);
+      for (const row of lip) expect(N - row).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('fills a tile wholly surrounded by rock, and draws no edge against the rim of the map', () => {
+    expect(new Set(zones(siteAt(4, 6, around(TILE.ROCK))))).toEqual(new Set(['top']));
+    expect(new Set(zones(siteAt(0, 0, around(undefined))))).toEqual(new Set(['top']));
+  });
+
+  it('wanders along its edge, and carries it on into the next tile without a step', () => {
+    const top = around(TILE.ROCK, { '-1,0': TILE.EMPTY, '-1,-1': TILE.EMPTY, '-1,1': TILE.EMPTY });
+    const edge = (col: number): number[] => {
+      const mass = massOf(siteAt(4, col, top), OUTLINE);
+      return Array.from({ length: N }, (_, x) => Array.from({ length: N }, (_2, y) => mass.zone(x, y)).indexOf('top'));
+    };
+    const run = Array.from({ length: 400 }, (_, col) => edge(col)).flat();
+    expect(new Set(run).size).toBeGreaterThanOrEqual(3);
+    // Compared as rates, because an edge that starts afresh in each tile still
+    // steps by two pixels at most: it only does so more often at the seams.
+    const steps = (atSeam: boolean): number => {
+      const sizes = run.slice(1).map((depth, i) => Math.abs(depth - run[i]!)).filter((_, i) => ((i + 1) % N === 0) === atSeam);
+      return sizes.reduce((sum, s) => sum + s, 0) / sizes.length;
+    };
+    expect(steps(true)).toBeLessThan(steps(false) * 1.6);
+  });
+
+  it('counts a rock as alone only with floor on all four sides', () => {
+    expect(standsAlone(around(TILE.EMPTY))).toBe(true);
+    expect(standsAlone(around(TILE.EMPTY, { '0,1': TILE.ROCK }))).toBe(false);
+    expect(standsAlone(around(TILE.EMPTY, { '-1,0': undefined }))).toBe(false);
+  });
+});
+
+describe('the line of a path', () => {
+  it('meets itself across the edge between two tiles', () => {
+    for (let col = 0; col < 40; col++) {
+      const here = pathExits(siteAt(5, col, around(TILE.EMPTY, { '0,1': TILE.PATH })))[0]!;
+      const next = pathExits(siteAt(5, col + 1, around(TILE.EMPTY, { '0,-1': TILE.PATH })))[0]!;
+      expect(here[1]).toBe(next[1]);
+      expect(here[1]).toBeGreaterThanOrEqual(3);
+      expect(here[1]).toBeLessThanOrEqual(12);
+    }
+  });
+
+  it('runs on into the rock it ends against, and stops short of open floor', () => {
+    const down = { '1,0': TILE.PATH };
+    const rows = (named: Record<string, TileId>): number[] => pathExits(siteAt(5, 5, around(TILE.EMPTY, named))).map(([, y]) => y);
+    expect(rows({ ...down, '-1,0': TILE.ROCK })).toEqual([15.5, -0.5]);
+    expect(rows(down)).toEqual([15.5]);
+  });
+});
+
+describe('a remembered pattern', () => {
+  it('is worked out once per cell, with the same answer', () => {
+    let calls = 0;
+    const f = (mx: number, my: number): number => { calls++; return smoothNoise(mx, my, 9, 1); };
+    const kept = remembered(f, ...originOf(siteAt(2, 3, around(TILE.EMPTY))));
+    const first = kept(50, 34);
+    expect(kept(50, 34)).toBe(first);
+    expect(first).toBe(smoothNoise(50, 34, 9, 1));
+    expect(calls).toBe(1);
+  });
+});

@@ -14,7 +14,7 @@
  */
 
 import {
-  generateGrid, isArenaBorder, isCrowCorridor, isSpawnZone, type ForestDecor, type Noise2D,
+  decorate, generateGrid, isArenaBorder, isCrowCorridor, isSpawnZone, type GroundDecor, type Noise2D,
 } from './mapgen';
 import type { Rng } from './rng';
 import { TILE, tilePassable, type TileGrid, type TileId } from './tilemap';
@@ -22,9 +22,9 @@ import { TILE, tilePassable, type TileGrid, type TileId } from './tilemap';
 /**
  * Builds one map's grid.
  *
- * `noise` is offered to every generator and ignored by the ones that do not
- * want it, rather than being threaded conditionally by the caller: the caller
- * does not know which generators are noise-based and should not have to.
+ * Every generator uses `noise`, for the walls or for the ground detail alone, so
+ * both sides of a match have to pass the same one. Null scatters the detail at
+ * random.
  */
 export interface MapGenerator {
   generate(rows: number, cols: number, rng: Rng, noise: Noise2D | null): TileGrid;
@@ -40,10 +40,10 @@ export interface MapGenerator {
  */
 export class NoiseTerrain implements MapGenerator {
   readonly #density: number;
-  readonly #decor: ForestDecor | undefined;
+  readonly #decor: GroundDecor | undefined;
 
-  /** `decor` adds the forest's oaks, paths and ground detail; see FOREST_DECOR. */
-  constructor(opts: { density: number; decor?: ForestDecor }) {
+  /** `decor` adds the map's oaks, paths and ground detail; see MAP_DECOR. */
+  constructor(opts: { density: number; decor?: GroundDecor }) {
     this.#density = opts.density;
     this.#decor = opts.decor;
   }
@@ -117,6 +117,7 @@ export class MazeTerrain implements MapGenerator {
   readonly #braid: number;
   readonly #layout: MazeLayout;
   readonly #cells: number | undefined;
+  readonly #decor: GroundDecor | undefined;
 
   /**
    * `braid` is the fraction of dead ends to open back up, 0 for a perfect
@@ -128,17 +129,18 @@ export class MazeTerrain implements MapGenerator {
    * both are given: the layout is then derived per grid, since the grid size is
    * not known until `generate`.
    */
-  constructor(opts: { braid: number; cells?: number; corridor?: number; wall?: number }) {
+  constructor(opts: { braid: number; cells?: number; corridor?: number; wall?: number; decor?: GroundDecor }) {
     this.#braid = Math.max(0, Math.min(1, opts.braid));
     this.#cells = opts.cells;
+    this.#decor = opts.decor;
     this.#layout = {
       corridor: Math.max(1, Math.floor(opts.corridor ?? 2)),
       wall: Math.max(1, Math.floor(opts.wall ?? 1)),
     };
   }
 
-  /** Noise is unused: a maze is carved, not thresholded. */
-  generate(rows: number, cols: number, rng: Rng, _noise: Noise2D | null): TileGrid {
+  /** The walls are carved without the noise; only the ground detail follows it. */
+  generate(rows: number, cols: number, rng: Rng, noise: Noise2D | null): TileGrid {
     const grid: TileGrid = [];
     for (let r = 0; r < rows; r++) grid[r] = new Array<TileId>(cols).fill(TILE.ROCK);
 
@@ -161,6 +163,7 @@ export class MazeTerrain implements MapGenerator {
     };
     carve(grid, plan, rng);
     braid(grid, plan, rng, this.#braid);
+    if (this.#decor) decorate(grid, rng, noise, this.#decor);
     return grid;
   }
 }
@@ -343,6 +346,8 @@ interface CavernShape {
   readonly pools: number;
   /** Fraction that grows a fungus cluster: cover that burns, the way a tree does. */
   readonly fungus: number;
+  /** The map's ground detail, laid last; see MAP_DECOR. */
+  readonly decor?: GroundDecor;
 }
 
 /**
@@ -373,6 +378,7 @@ export class CavernTerrain implements MapGenerator {
     frameArena(grid, rows, cols);
     dressFloor(grid, rows, cols, rng, noise, this.#shape);
     joinRegions(grid);
+    if (this.#shape.decor) decorate(grid, rng, noise, this.#shape.decor);
     return grid;
   }
 }

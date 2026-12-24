@@ -10,7 +10,9 @@
  * rather than once per sprite family.
  */
 
-import type { PixelGrid } from './pixel-grid';
+import type { TileId } from '../sim/tilemap';
+import { makePixelGrid, type PixelGrid } from './pixel-grid';
+import { TILE_GRID, type TileAt, type TilePainter, type TileSite } from './tile-kit';
 
 /** The colour format every filled cell has to be in to survive the blit. */
 export const HEX_COLOUR = /^#[0-9A-Fa-f]{6}$/;
@@ -66,6 +68,24 @@ export function filledRuns(grid: PixelGrid, y: number): number {
   }
   return runs;
 }
+
+/** A neighbourhood of one kind of tile, except at the offsets named, as in `{ '-1,0': TILE.ROCK }`. */
+export const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}): TileAt =>
+  (dr, dc) => (`${dr},${dc}` in named ? named[`${dr},${dc}`] : fill);
+
+/** A place on the map, with the seed the game gives it. */
+export const siteAt = (row: number, col: number, at: TileAt): TileSite => ({ seed: row * 97 + col * 31, row, col, at });
+
+/** One tile on a grid of its own. */
+export function painted(paint: TilePainter, site: TileSite): PixelGrid {
+  const grid = makePixelGrid(TILE_GRID, TILE_GRID);
+  paint(grid, site);
+  return grid;
+}
+
+/** How many drawings a painter has: its different results over 300 seeds on one spot, so only the choice by seed differs. */
+export const variants = (paint: TilePainter, at: TileAt): number =>
+  new Set(Array.from({ length: 300 }, (_, i) => JSON.stringify(painted(paint, { seed: i * 31, row: 4, col: 4, at })))).size;
 
 interface StubCanvas {
   width: number;

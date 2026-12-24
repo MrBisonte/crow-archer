@@ -8,8 +8,8 @@
  * origin, so the feet keep the same world point. The hitbox is unchanged.
  *
  * Sleek grey fur, a pale belly, pink ears, paws and tail, black bead eyes
- * with a glint. The maze floor is a dark warm flagstone (`#2a2622`,
- * `MAZE_TILE_PAINTERS`), so the lit fur sits well above it in value and the
+ * with a glint. The maze floor is dark warm flagstone
+ * (`FLOOR` in maze-tiles.ts), so the lit fur sits well above it in value and the
  * outline ink below it.
  */
 
