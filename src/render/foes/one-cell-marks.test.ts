@@ -15,6 +15,7 @@ import { Mask, strands, type BossArt } from './boss-kit';
 import { CROW_WINGS, WING_POSITIONS } from './crow-wings';
 import { DARK_ARCHER_ART, DARK_ARCHER_MARKS } from './dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_MARKS } from './dark-knight';
+import { MINOTAUR_ART, MINOTAUR_MARKS } from './minotaur';
 
 /**
  * Every filled cell of a stamp that is one cell across, as `x,y`: no filled
@@ -64,6 +65,8 @@ function measure(g: PixelGrid, on: (c: string | null) => boolean): { cells: numb
 }
 
 const IDLE: Pose = { kind: 'idle', frame: 0 };
+/** The idle's out-breath, the one standing pose that shows it. */
+const SNORT: Pose = { kind: 'idle', frame: 3 };
 const standing = ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle');
 const onFeet = ALL_POSES.filter((p) => p.kind !== 'death');
 
@@ -71,6 +74,8 @@ const onFeet = ALL_POSES.filter((p) => p.kind !== 'death');
 const CLEAR_MARKS: readonly { art: BossArt; mark: string; tone: string; pose: Pose }[] = [
   { art: DARK_ARCHER_ART, mark: 'band', tone: DARK_ARCHER_MARKS.band, pose: IDLE },
   { art: DARK_ARCHER_ART, mark: 'tooth', tone: DARK_ARCHER_MARKS.tooth, pose: IDLE },
+  ...Object.entries(MINOTAUR_MARKS).map(([mark, tone]) => (
+    { art: MINOTAUR_ART, mark, tone, pose: mark === 'breath' ? SNORT : IDLE })),
 ];
 
 /** The pelts, whose strands run under an arm or a chest that cuts some of them short. */
@@ -102,7 +107,7 @@ describe("the bosses' small marks are two cells across at least, both ways", () 
     }
   });
 
-  it.each([DARK_ARCHER_ART, DARK_KNIGHT_ART])('$name: the eye', (art) => {
+  it.each([DARK_ARCHER_ART, DARK_KNIGHT_ART, MINOTAUR_ART])('$name: the eye', (art) => {
     for (const p of onFeet) {
       const { eyes } = art.rig(p);
       const x = Math.min(...eyes.map((e) => e.x)), y = Math.min(...eyes.map((e) => e.y));

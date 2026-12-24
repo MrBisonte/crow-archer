@@ -13,17 +13,17 @@ import type { PixelGrid } from '../pixel-grid';
 import { lowestRow, type BossArt } from './boss-kit';
 import { DARK_ARCHER_ART } from './dark-archer';
 import { DARK_KNIGHT_ART } from './dark-knight';
-import { MINOTAUR_ART } from './minotaur';
+import { MINOTAUR_ART, MINOTAUR_SHIN_ROW } from './minotaur';
 
 /**
- * Each boss with the box it was drawn in before the rework, the rows its soles
- * stood below its origin then, and a row across both shins in every walk and
- * idle frame.
+ * Each boss with the rows it stands tall, least and most, the rows its soles
+ * stand below its origin, and a row across both shins in every walk and idle
+ * frame.
  */
-const BOSSES: readonly { art: BossArt; before: { w: number; h: number }; feet: number; shins: number }[] = [
-  { art: DARK_ARCHER_ART, before: { w: 40, h: 42 }, feet: 17, shins: 58 },
-  { art: DARK_KNIGHT_ART, before: { w: 40, h: 70 }, feet: 24, shins: 90 },
-  { art: MINOTAUR_ART, before: { w: 26, h: 34 }, feet: 15, shins: 46 },
+const BOSSES: readonly { art: BossArt; tall: { min: number; max: number }; feet: number; shins: number }[] = [
+  { art: DARK_ARCHER_ART, tall: { min: 55, max: 62 }, feet: 17, shins: 58 },
+  { art: DARK_KNIGHT_ART, tall: { min: 92, max: 104 }, feet: 24, shins: 90 },
+  { art: MINOTAUR_ART, tall: { min: 68, max: 72 }, feet: 15, shins: MINOTAUR_SHIN_ROW },
 ];
 
 const KEYS = [
@@ -59,7 +59,7 @@ function luma(hex: string): number {
 /** The filled cells of a grid as a string, colour ignored. */
 const shape = (g: PixelGrid): string => g.map((r) => r.map((c) => (c ? '#' : '.')).join('')).join('\n');
 
-describe.each(BOSSES)('$art.name', ({ art, before, feet, shins }) => {
+describe.each(BOSSES)('$art.name', ({ art, tall, feet, shins }) => {
   it('draws exactly the pose set', () => {
     expect(ALL_POSES.map(poseKey)).toEqual(KEYS);
     for (const p of ALL_POSES) {
@@ -68,13 +68,13 @@ describe.each(BOSSES)('$art.name', ({ art, before, feet, shins }) => {
     }
   });
 
-  it('stands 1.4 times as tall as before, on the same point', () => {
+  it('stands as tall as it is meant to, on the same point as ever', () => {
     // The figure, not the box: the box keeps a margin for a hood peak, a horn
     // or a body lying flat.
     const g = art.grid({ kind: 'idle', frame: 0 });
-    const tall = art.ground - g.findIndex((r) => r.some((c) => c !== null)) + 1;
-    expect(tall / before.h).toBeGreaterThan(1.3);
-    expect(tall / before.h).toBeLessThan(1.5);
+    const rows = lowestRow(g) - g.findIndex((r) => r.some((c) => c !== null)) + 1;
+    expect(rows).toBeGreaterThanOrEqual(tall.min);
+    expect(rows).toBeLessThanOrEqual(tall.max);
     expect(art.ground - art.originRow).toBe(feet);
   });
 

@@ -13967,7 +13967,7 @@ const POSED_BOSS_ART = {
 };
 
 /** Pixels a posed boss covers in one stride cycle, by kind: about two of its own steps. */
-const BOSS_STRIDE_PX = { dark_archer: 56, dark_knight: 84, minotaur: 48 };
+const BOSS_STRIDE_PX = { dark_archer: 56, dark_knight: 84, minotaur: 68 };
 
 /** The drawn boss's stride and the last state it was seen in, render-side. */
 let bossGait = null, bossGaitOf = null, bossLastState = null;
@@ -14242,7 +14242,7 @@ function drawMinotaur() {
 
   // Ground shadow, wider than a hero's because he is
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(0, 15, 16, 4, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 15, 24, 5, 0, 0, Math.PI*2); ctx.fill();
 
   // Windup tell: dust kicking back and a red glow building at the horns
   if (boss.bstate === 'wind') {
@@ -14250,7 +14250,7 @@ function drawMinotaur() {
     ctx.globalAlpha = 0.30 + 0.35 * t;
     ctx.shadowColor = '#FF3010'; ctx.shadowBlur = 8 + 14 * t;
     ctx.strokeStyle = '#FF3010'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 18 + 6 * t, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -22, 26 + 8 * t, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0; ctx.globalAlpha = 1;
     // The line he is about to run down, so the tell is directional, not just loud
     ctx.globalAlpha = 0.25 + 0.3 * t;
@@ -14266,8 +14266,8 @@ function drawMinotaur() {
     ctx.strokeStyle = '#C8A040'; ctx.lineWidth = 2;
     for (let k = 1; k <= 3; k++) {
       ctx.beginPath();
-      ctx.moveTo(-boss.chargeDX * 10 * k, -boss.chargeDY * 10 * k - 6 + k * 4);
-      ctx.lineTo(-boss.chargeDX * 26 * k, -boss.chargeDY * 26 * k - 6 + k * 4);
+      ctx.moveTo(-boss.chargeDX * 14 * k, -boss.chargeDY * 14 * k - 14 + k * 6);
+      ctx.lineTo(-boss.chargeDX * 36 * k, -boss.chargeDY * 36 * k - 14 + k * 6);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -14280,14 +14280,15 @@ function drawMinotaur() {
   // Stunned: the one thing a hit actually does, so it reads loudly
   if (stunned) {
     const p = 0.5 + 0.5 * Math.sin(loopT * 12);
+    const ringY = -MINOTAUR_ART.originRow - 8;   // over the top of his box, so clear of the horns
     ctx.shadowColor = '#FFD040'; ctx.shadowBlur = 10 + 6 * p;
     ctx.strokeStyle = `rgba(255,208,64,${(0.65 + 0.3*p).toFixed(2)})`; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -44, 12, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, ringY, 12, 0, Math.PI*2); ctx.stroke();
     ctx.shadowBlur = 0;
     for (let k = 0; k < 3; k++) {
       const a = loopT * 5 + (k / 3) * Math.PI * 2;
       ctx.fillStyle = '#FFD040';
-      ctx.fillRect(Math.cos(a) * 12 - 1, -44 + Math.sin(a) * 5 - 1, 2, 2);
+      ctx.fillRect(Math.cos(a) * 12 - 1, ringY + Math.sin(a) * 5 - 1, 2, 2);
     }
   }
 
