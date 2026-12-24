@@ -98,27 +98,35 @@ function paintBow(g: PixelGrid, pal: Palette, grip: Cell, half: number, bend: nu
   pixelRect(g, grip.x, grip.y - 1, 2, 3, tone(pal, 'l'));
 }
 
-/** An arrow from `nock` forward to its head, two rows thick, fletched at the nock. */
-function paintArrow(g: PixelGrid, pal: Palette, nock: Cell, length: number): void {
+/**
+ * An arrow from `nock` forward to its head, two rows thick, fletched at the
+ * nock: a vane above in the trim and one below in its shade, each two cells
+ * square.
+ */
+export function paintArrow(g: PixelGrid, pal: Palette, nock: Cell, length: number): void {
   pixelRect(g, nock.x, nock.y, length, 1, tone(pal, 'R'));
   pixelRect(g, nock.x, nock.y + 1, length, 1, tone(pal, 'q'));
-  pixelRect(g, nock.x - 1, nock.y - 1, 3, 1, tone(pal, '*'));
-  pixelRect(g, nock.x - 1, nock.y + 2, 3, 1, tone(pal, '#'));
+  pixelRect(g, nock.x - 1, nock.y - 2, 2, 2, tone(pal, '*'));
+  pixelRect(g, nock.x - 1, nock.y + 2, 2, 2, tone(pal, '#'));
   pixelRect(g, nock.x + length, nock.y - 1, 2, 4, tone(pal, 'v'));
   pixelRect(g, nock.x + length, nock.y, 3, 2, tone(pal, 'Z'));
 }
 
-/** A quiver from its mouth to its base, three cells across, with fletchings standing out of the mouth. */
-function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell): void {
+/**
+ * A quiver from its mouth to its base, three cells across, with two
+ * fletchings standing out of the mouth: one in the trim and a longer one in
+ * the cream cloth, each two columns wide.
+ */
+export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell): void {
   const n = Math.max(Math.abs(base.x - mouth.x), Math.abs(base.y - mouth.y), 1);
   const at = (k: number): Cell => ({
     x: Math.round(mouth.x + ((base.x - mouth.x) * k) / n),
     y: Math.round(mouth.y + ((base.y - mouth.y) * k) / n),
   });
-  for (const [dx, len, fl] of [[-1, 3, '*'], [1, 4, 'C'], [0, 2, '#']] as const) {
+  for (const [dx, len, fl] of [[0, 5, 'C'], [-1, 4, '*']] as const) {
     for (let k = 1; k <= len; k++) {
       const c = at(-k);
-      setPixel(g, c.x + dx, c.y, tone(pal, k > 1 ? fl : 'R'));
+      pixelRect(g, c.x + dx, c.y, 2, 1, tone(pal, k > 1 ? fl : 'R'));
     }
   }
   for (let k = 0; k <= n; k++) {
@@ -197,14 +205,17 @@ const ARCHER: Kit = {
 
 // ── The foot soldier ────────────────────────────────────────────────────────
 
-/** The militia's round shield: planks, the trim as a band, an iron rim and boss. */
-function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
+/**
+ * The militia's round shield: planks, the trim as a band three rows deep, the
+ * same rows the boss covers, shaded at its far end, an iron rim and boss.
+ */
+export function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
   ball(g, c.x, c.y, 4.6, 5.6, tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'v'), tone(pal, 'V'));
   ball(g, c.x, c.y, 3.6, 4.6, tone(pal, 'R'), tone(pal, 'r'), tone(pal, 'r'), tone(pal, 'q'));
   // Plank seams, two cells long each, so they survive the scale.
   for (const dy of [-2, 2]) pixelRect(g, c.x - 3, c.y + dy, 2, 1, tone(pal, 'q'));
-  pixelRect(g, c.x - 3, c.y - 1, 7, 2, tone(pal, '*'));
-  pixelRect(g, c.x - 3, c.y + 1, 7, 1, tone(pal, '#'));
+  pixelRect(g, c.x - 3, c.y - 1, 5, 3, tone(pal, '*'));
+  pixelRect(g, c.x + 2, c.y - 1, 2, 3, tone(pal, '#'));
   ball(g, c.x + 0.5, c.y + 0.5, 1.6, 1.6, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));
 }
 
@@ -307,14 +318,16 @@ function paintLantern(g: PixelGrid, pal: Palette, top: Cell, lit: 'dim' | 'brigh
 
 /**
  * The cross on the chest, the one red in the retinue: a cloth patch stitched
- * on the habit. Big on purpose: it is who to protect.
+ * on the habit. Big on purpose: it is who to protect. The shade lies on the
+ * foot, two cells square, away from the light; the near arm crosses the right
+ * arm in most poses, so a shade there would show as a sliver.
  */
 export function paintChestCross(g: PixelGrid, u: Cell): void {
   const at = { x: 14 + u.x, y: 13 + u.y };
   const r = (x: number, y: number, w: number, h: number, c: string): void => pixelRect(g, at.x + x, at.y + y, w, h, c);
   r(2, 1, 2, 6, CROSS_RED);
   r(0, 3, 6, 2, CROSS_RED);
-  r(3, 1, 1, 6, CROSS_SHADE);
+  r(2, 5, 2, 2, CROSS_SHADE);
 }
 
 /** The priest's free hand on each attack frame, the staff hand's lift, and the light. */

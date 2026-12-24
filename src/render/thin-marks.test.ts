@@ -1,16 +1,22 @@
 /**
  * The thin marks that stand alone, bowstrings and reins, are two cells thick
- * across their run in every pose. The canvas only scales down, and a factor
- * under one deletes whole rows and columns, so a mark one cell thick reaches
- * the screen as dashes or not at all (`CLAUDE.md`, Sprites).
+ * across their run in every pose, and the guards' small marks in the trim and
+ * the cross colours are two cells across both ways. The canvas only scales
+ * down, and a factor under one deletes whole rows and columns, so a mark one
+ * cell thick reaches the screen as dashes or not at all (`CLAUDE.md`, Sprites).
  */
 
 import { describe, expect, it } from 'vitest';
 
-import type { PixelGrid } from './pixel-grid';
+import { makePixelGrid, type PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey } from './pose';
 import { LOOKS } from './heroes/looks';
-import { guardGrid } from './guard-grids';
+import { CROSS_RED, guardGrid } from './guard-grids';
+import { paintArrow, paintChestCross, paintQuiver, paintRoundShield } from './guards/kits';
+import { paintLance, paintSaddleCloth } from './guards/mounted';
+import { stamp } from './guards/paint';
+import { CROSS_SHADE, paletteFor } from './guards/palettes';
+import { HABIT, HOOD, IRON_CAP, JACK } from './guards/parts';
 import { SOLDIER_ART, soldierPalette } from './soldier-grids';
 import { COMMANDER_ART, COMMANDER_PALETTES } from './commander-grids';
 
@@ -67,6 +73,47 @@ function expectTwoThick(g: PixelGrid, isMark: (x: number, y: number) => boolean,
 
 const colourAt = (g: PixelGrid, colour: string) => (x: number, y: number): boolean => g[y]?.[x] === colour;
 
+/**
+ * Every cell of `colour` that is one cell across: no cell of that colour
+ * beside it, or none above or below it, as `x,y`. Empty is the pass.
+ */
+function oneAcross(g: PixelGrid, colour: string): string[] {
+  const is = colourAt(g, colour);
+  const out: string[] = [];
+  g.forEach((row, y) => row.forEach((_, x) => {
+    if (!is(x, y)) return;
+    if (!(is(x - 1, y) || is(x + 1, y)) || !(is(x, y - 1) || is(x, y + 1))) out.push(`${x},${y}`);
+  }));
+  return out;
+}
+
+const GUARD_PAL = paletteFor('foot_soldier', TRIM);
+/** The colours the guards' small marks are painted in: the team trim, its shade, the cross and its shade. */
+const MARK_COLOURS = [TRIM, GUARD_PAL['#']!, CROSS_RED, CROSS_SHADE] as const;
+
+/** One guard part painted alone on an empty grid, so nothing drawn later hides a cell of it. */
+const alone = (paint: (g: PixelGrid) => void): PixelGrid => {
+  const g = makePixelGrid(48, 41);
+  paint(g);
+  return g;
+};
+
+/** Every guard part that paints a mark in the trim or the cross colours. */
+const GUARD_MARKS: Readonly<Record<string, PixelGrid>> = {
+  'jack': alone((g) => stamp(g, JACK, 2, 2, GUARD_PAL)),
+  'habit': alone((g) => stamp(g, HABIT, 2, 2, paletteFor('priest', TRIM))),
+  'iron cap': alone((g) => stamp(g, IRON_CAP.rows, 2, 2, GUARD_PAL)),
+  'hood': alone((g) => stamp(g, HOOD.rows, 2, 2, GUARD_PAL)),
+  'chest cross': alone((g) => paintChestCross(g, { x: 0, y: 0 })),
+  'round shield': alone((g) => paintRoundShield(g, GUARD_PAL, { x: 10, y: 10 })),
+  'arrow': alone((g) => paintArrow(g, GUARD_PAL, { x: 4, y: 10 }, 12)),
+  'quiver': alone((g) => paintQuiver(g, GUARD_PAL, { x: 8, y: 8 }, { x: 11, y: 19 })),
+  'saddle cloth': alone((g) => paintSaddleCloth(g, GUARD_PAL, { x: 15, y: 20 })),
+  'lance carried': alone((g) => paintLance(g, GUARD_PAL, { x: 30, y: 19 }, { x: 39, y: 2 })),
+  'lance lowered': alone((g) => paintLance(g, GUARD_PAL, { x: 29, y: 18 }, { x: 45, y: 8 })),
+  'lance level': alone((g) => paintLance(g, GUARD_PAL, { x: 33, y: 18 }, { x: 47, y: 16 })),
+};
+
 describe('thin marks', () => {
   it('draws the guard archer\'s bowstring two cells thick in every standing pose', () => {
     // The bow dropped across the shins in death frames 2 and 3 lays its
@@ -76,6 +123,16 @@ describe('thin marks', () => {
       expect(g.flat().includes(GUARD_STRING), `${poseKey(pose)} has a string`).toBe(true);
       expectTwoThick(g, colourAt(g, GUARD_STRING), poseKey(pose));
     }
+  });
+
+  it('finds a mark one cell across when there is one', () => {
+    const g = alone((h) => { h[0]![0] = TRIM; h[0]![1] = TRIM; h[1]![0] = TRIM; h[1]![1] = TRIM; h[5]![5] = TRIM; h[5]![6] = TRIM; });
+    expect(oneAcross(g, TRIM)).toEqual(['5,5', '6,5']);
+  });
+
+  it.each(Object.keys(GUARD_MARKS))('paints the guards\' %s marks two cells across both ways', (part) => {
+    const g = GUARD_MARKS[part]!;
+    for (const colour of MARK_COLOURS) expect(oneAcross(g, colour), `${part} in ${colour}`).toEqual([]);
   });
 
   it('draws the bowman\'s bowstring and the crossbow\'s string two cells thick in every pose', () => {

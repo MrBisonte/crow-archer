@@ -180,11 +180,14 @@ function paintBarrel(g: PixelGrid, pal: Palette, m: Mount): void {
   ball(g, ch.x, ch.y, 5, 5.8, c1, c2, c3, c4);
 }
 
-/** The saddle cloth: a square of the trim under a plain saddle, its top on row `top`. */
-function paintSaddleCloth(g: PixelGrid, pal: Palette, top: number): void {
-  pixelRect(g, 15, top, 11, 6, tone(pal, '*'));
-  pixelRect(g, 15, top + 5, 11, 1, tone(pal, '#'));
-  pixelRect(g, 25, top, 1, 6, tone(pal, '#'));
+/**
+ * The saddle cloth: a square of the trim under a plain saddle, its top-left
+ * at `at`, shaded two cells deep along its lower and its front edge.
+ */
+export function paintSaddleCloth(g: PixelGrid, pal: Palette, at: Cell): void {
+  pixelRect(g, at.x, at.y, 11, 6, tone(pal, '*'));
+  pixelRect(g, at.x, at.y + 4, 11, 2, tone(pal, '#'));
+  pixelRect(g, at.x + 9, at.y, 2, 6, tone(pal, '#'));
 }
 
 // ── The rider ───────────────────────────────────────────────────────────────
@@ -211,7 +214,11 @@ const RIDER_HEAD: Cell = { x: 15, y: 2 };
 const RIDER_TORSO: Cell = { x: 17, y: 12 };
 const RIDER_RANK: Cell = { x: 18, y: 13 };
 
-function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): void {
+/**
+ * A lance from behind `hand` to `tip`: the shaft, a steel point, the vamplate
+ * and the pennon.
+ */
+export function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): void {
   const dx = tip.x - hand.x, dy = tip.y - hand.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
@@ -220,11 +227,12 @@ function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): void {
   // A steel point, and the vamplate guarding the hand.
   for (let k = 0; k < 3; k++) pixelRect(g, Math.round(tip.x - ux * k), Math.round(tip.y - uy * k), 2, 2, tone(pal, k === 0 ? 'Z' : 'z'));
   ball(g, hand.x + ux * 2, hand.y + uy * 2, 1.8, 1.8, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));
-  // The pennon, in the trim, streaming back from below the point.
+  // The pennon, streaming back from below the point: three bands two
+  // columns wide, the trim, its shade and the trim, each shorter than the last.
   const base = { x: tip.x - ux * 4, y: tip.y - uy * 4 };
-  for (let i = 0; i < 6; i++) {
-    const x = Math.round(base.x - i - ux * i * 0.3), y = Math.round(base.y - uy * i * 0.6 + 1);
-    pixelRect(g, x, y, 1, Math.max(2, 4 - Math.floor(i / 2)), tone(pal, i % 2 ? '#' : '*'));
+  for (let i = 0; i < 3; i++) {
+    const x = Math.round(base.x) - 2 * i, y = Math.round(base.y - uy * i * 1.2 + 1);
+    pixelRect(g, x, y, 2, 4 - i, tone(pal, i === 1 ? '#' : '*'));
   }
 }
 
@@ -242,11 +250,13 @@ function paintRider(g: PixelGrid, pal: Palette, r: Rider, m: Mount, rank: number
   limb(g, hip, { x: 26, y: 24 + y }, { x: 25, y: 29 + y }, 3, ramp(pal, 'P', 'p', 'o'));
   pixelRect(g, 24, 29 + y, 4, 2, tone(pal, 'b'));
   pixelRect(g, 24, 31 + y, 4, 1, tone(pal, 'V'));
-  stamp(g, JACK, RIDER_TORSO.x + u.x, RIDER_TORSO.y + u.y, pal);
+  // The head's last row sits on the torso's first: the jack goes on after
+  // it, so the scarf closes over the chin rather than under it.
   const head = IRON_CAP;
   const hx = RIDER_HEAD.x + u.x, hy = RIDER_HEAD.y + u.y;
   stamp(g, head.rows, hx, hy, pal);
   if (r.eye !== 'open') stamp(g, r.eye === 'shut' ? EYE_SHUT : EYE_WINCE, hx + head.eye.x - 1, hy + head.eye.y, pal);
+  stamp(g, JACK, RIDER_TORSO.x + u.x, RIDER_TORSO.y + u.y, pal);
   paintRank(g, pal, rank, add(RIDER_RANK, u.x, u.y));
   // The lance arm and the lance.
   const hand = add(r.hand, 0, y);
@@ -283,13 +293,12 @@ function paintFallen(g: PixelGrid, pal: Palette, settled: 'falling' | 'still', r
   ball(g, 44, floor - 3, 3, 2.4, c1, c2, c3, c4);
   pixelRect(g, 45, floor - 2, 2, 2, tone(pal, '3'));
   setPixel(g, 42, floor - 4, tone(pal, '4'));
-  pixelRect(g, 16, floor - 11, 11, 5, tone(pal, '*'));
-  pixelRect(g, 16, floor - 6, 11, 1, tone(pal, '#'));
+  paintSaddleCloth(g, pal, { x: 16, y: floor - 11 });
   // The rider, on his back across the horse's flank, head toward the tail.
   const up = makePixelGrid(MOUNTED_SPRITE.w, MOUNTED_SPRITE.h);
-  stamp(up, JACK, RIDER_TORSO.x, RIDER_TORSO.y, pal);
   stamp(up, IRON_CAP.rows, RIDER_HEAD.x, RIDER_HEAD.y, pal);
   stamp(up, EYE_SHUT, RIDER_HEAD.x + IRON_CAP.eye.x - 1, RIDER_HEAD.y + IRON_CAP.eye.y, pal);
+  stamp(up, JACK, RIDER_TORSO.x, RIDER_TORSO.y, pal);
   paintRank(up, pal, rank, RIDER_RANK);
   layDown(up, g, { x: 21, y: 21 }, { x: 22, y: floor - 16 });
   limb(g, { x: 22, y: floor - 12 }, { x: 27, y: floor - 15 }, { x: 31, y: floor - 12 }, 3, ramp(pal, 'P', 'p', 'o'));
@@ -335,7 +344,7 @@ export function buildMountedGuard(pose: Pose, pal: Palette, rank: number): Pixel
   paintForehand(g, pal, m);
   paintHorseLeg(g, pal, HORSE.hips[0], m.legs[0], 'near', 'hind', m);
   paintHorseLeg(g, pal, HORSE.hips[1], m.legs[1], 'near', 'fore', m);
-  paintSaddleCloth(g, pal, 20 + tilt(m, 20));
+  paintSaddleCloth(g, pal, { x: 15, y: 20 + tilt(m, 20) });
   paintRider(g, pal, r, m, rank, 'front');
   return selectiveOutline(g, GUARD_INK);
 }

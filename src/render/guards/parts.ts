@@ -67,10 +67,14 @@ export const EYE_WINCE = ['KK'];
 
 // ── Torsos ─────────────────────────────────────────────────────────────────
 
-/** A quilted padded jack with the trim knotted at the throat as a scarf. */
+/**
+ * A quilted padded jack with the trim knotted at the throat as a scarf, in
+ * blocks two cells square: trim, shade, trim. The scarf starts three columns
+ * in, clear of the rank strap down the back.
+ */
 export const JACK: readonly string[] = [
-  '...**##*..',
-  '..#**#**#.',
+  '...**##**.',
+  '...**##**.',
   '.CCcdCcdcd',
   '.CCcdCcdcd',
   '.CcCdccddd',
@@ -81,7 +85,12 @@ export const JACK: readonly string[] = [
   '.CCcdCcddD',
 ];
 
-/** A brown habit with a rope girdle. */
+/**
+ * A brown habit girdled with a cord in the trim, two rows deep, twisted in
+ * blocks two cells square of the trim and its shade, knotted at the front.
+ * The trim blocks fall either side of the chest cross's foot, clear of the
+ * rank strap down the back.
+ */
 export const HABIT: readonly string[] = [
   '..hHHHhh..',
   '.hCCCCccd.',
@@ -89,8 +98,8 @@ export const HABIT: readonly string[] = [
   '.CCCccccdd',
   '.CCCccccdd',
   '.CCCccccdd',
-  '.*#*#*#*#q',
-  '.CCCccccdd',
+  '.##**##**q',
+  '.##**##**q',
   '.CCCccccdd',
   '.CCCccccdd',
 ];
