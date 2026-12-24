@@ -13,7 +13,7 @@ import { glowDotStamp } from './stamps';
 import { spriteCanvas } from './pixel-sprite';
 import { lookFor } from './heroes/looks';
 import { Motion, UNHURT, poseKey, type Life } from './pose';
-import { CROW_ART, CROW_LOOK_NAME, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallAlpha, crowFallPose, crowPose } from './foes/crows';
+import { CROW_ART, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallAlpha, crowFallPose, crowPose } from './foes/crows';
 import { TICK_HZ } from '../sim/tick';
 import { DYNAMITE_BLAST_RADIUS, DYNAMITE_FUSE_TICKS, SATCHEL_ARM_FUSE_TICKS, type ShotFlavour } from '../sim/weapons';
 import { paintShockRound } from './shock-round';
@@ -464,12 +464,11 @@ export function drawCrow(
   const pose = v.life.kind === 'down'
     ? crowFallPose(v.life.secsDown)
     : crowPose({ hurt: UNHURT, dive: CRUISE, motion: Motion.MOVING, wingPhase: v.wingPhase, clock: loopT });
-  const look = lookFor(CROW_LOOK_NAME);
-  const grid = CROW_ART.grid('normal', pose, look);
+  const grid = CROW_ART.grid('normal', pose);
   ctx.scale(-1, 1);
   const dy = -CROW_ORIGIN_ROW + bobY;
-  ctx.drawImage(spriteCanvas(`crow|normal|${look}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h), -CROW_SPRITE.w / 2, dy);
-  const at = CROW_ART.eye('normal', pose, look);
+  ctx.drawImage(spriteCanvas(`crow|normal|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h), -CROW_SPRITE.w / 2, dy);
+  const at = CROW_ART.eye('normal', pose);
   if (at) {
     const eye = glowDotStamp(CROW_EYE, 1.2, 3);
     ctx.drawImage(eye, at.x - eye.width / 2, at.y + bobY - eye.height / 2);

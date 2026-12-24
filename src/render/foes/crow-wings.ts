@@ -13,8 +13,6 @@
  *     l  the lit coverts          c  the coverts          C  the shaded coverts
  *     f  a flight feather's lit edge
  *     F  a flight feather         D  the dark between feathers
- *     x  a feather a torn wing has lost (drawn as F on a whole wing)
- *     y  a ragged spike only a torn wing has (drawn as D)
  */
 
 /** One hand-drawn wing and the cell that sits on the shoulder. */
@@ -38,10 +36,10 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       'ff.ff.ff.L..',
       'fD.fD.fD.LL.',
       'fD.fD.fDlLL.',
-      '.fDxfDDllcL.',
+      '.fDFfDDllcL.',
       '.fDFfDlccCL.',
       '..fDFlccCL..',
-      '..yFllcCCL..',
+      '...FllcCCL..',
       '...FlccCL...',
       '...DlcCCL...',
       '....lcCL....',
@@ -57,9 +55,9 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       'ff............',
       'fD.ff.........',
       '.fD.fD.ff.....',
-      '..fDxfD.fDLL..',
+      '..fDFfD.fDLL..',
       '...fDFfDlllL..',
-      '....yDFllccL..',
+      '.....DFllccL..',
       '.....DFlcccL..',
       '......DFccCL..',
       '........DcCL..',
@@ -72,9 +70,9 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
     rows: [
       '.......LLLL..',
       'ff.ffLLlllcc.',
-      'fDxfDFFcccCC.',
-      'DDx.DDDDCC...',
-      '....yy.......',
+      'fDFfDFFcccCC.',
+      'DDF.DDDDCC...',
+      '.............',
     ],
   },
   // The bottom of the stroke: swept down and back under the body, the
@@ -86,8 +84,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.....lcccCL.',
       '....lccCCF..',
       '...cCCCFFD..',
-      '..CCFxFFD...',
-      '..fDfFDy....',
+      '..CCFFFFD...',
+      '..fDfFD.....',
       '.fD.fDfD....',
       '.fD.fD.fD...',
       'fD.fD.fD....',
@@ -101,8 +99,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.....LLLLL..',
       '...LLlllccL.',
       '.ffllcCCCC..',
-      'fDfDFxDD....',
-      'fD.fDy......',
+      'fDfDFFDD....',
+      'fD.fD.......',
       'ff.ff.......',
     ],
   },
@@ -115,9 +113,9 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '....LlccL..',
       '...LlcCcL..',
       '..fFcCCcL..',
-      '.fDFxCCcL..',
+      '.fDFFCCcL..',
       'fD.fDFCCL..',
-      'fD.fDyFC...',
+      'fD.fD.FC...',
       'ff.ff.DF...',
       '.......F...',
     ],
@@ -128,8 +126,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
     rows: [
       '.....LLLLLL..',
       '.ffLlllcccL..',
-      'fDFxFCCCCC...',
-      '.DD.yD.......',
+      'fDFFFCCCCC...',
+      '.DD..D.......',
     ],
   },
   // Thrown forward and up to brake, fingers reaching ahead of the head.
@@ -139,10 +137,10 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.......ff.ff.',
       '......fD.fD.f',
       '.....fD.fD.fD',
-      '....FFDFFxDD.',
+      '....FFDFFFDD.',
       '...cFFFFFDD..',
       '..LccFFFDD...',
-      '.LlccCFDy....',
+      '.LlccCFD.....',
       'LllcCDD......',
       'LlcCD........',
       '.LC..........',
@@ -154,8 +152,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
     rows: [
       '.......LLLLLL....',
       'ff.ff.LllllcccL..',
-      'fD.fDxFFCCCCCCC..',
-      'DD.DDxDDDDDDDD...',
+      'fD.fDFFFCCCCCCC..',
+      'DD.DDFDDDDDDDD...',
     ],
   },
 };

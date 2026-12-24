@@ -98,7 +98,7 @@ import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { LOOKS, lookFor } from '../render/heroes/looks';
 import {
-  CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, CROW_LOOK_NAME, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
+  CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
   closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
 } from '../render/foes/crows';
@@ -13077,9 +13077,8 @@ function drawCrow(c) {
   const flashOn = c.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
 
   const kind  = isWhite ? 'white' : 'normal';
-  const look  = lookFor(CROW_LOOK_NAME);
   const pose  = crowPoseOf(c);
-  const grid  = CROW_ART.grid(kind, pose, look);
+  const grid  = CROW_ART.grid(kind, pose);
   const eyeCol   = isWhite ? '#FF1F1F' : '#FFB400';
   const glintCol = isWhite ? '#FFFFFF' : '#FF1F1F';
   const shadowFill = isWhite ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.35)';
@@ -13100,7 +13099,7 @@ function drawCrow(c) {
   ctx.scale(c.facing || -1, 1);
   const cSpriteDx = -CROW_SPRITE.w / 2;
   const cSpriteDy = -CROW_ORIGIN_ROW + Math.round(bobY);
-  const cKey = `crow|${kind}|${look}|${poseKey(pose)}`;
+  const cKey = `crow|${kind}|${poseKey(pose)}`;
   const cCanvas = flashOn
     ? spriteFlashCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h, '#ffffff')
     : spriteCanvas(cKey, grid, CROW_SPRITE.w, CROW_SPRITE.h);
@@ -13110,7 +13109,7 @@ function drawCrow(c) {
 
   // 3. Eye: stamped glow, one per (color, blur step) across the whole flock,
   // on the eye cell the pose puts it at. A shut eye has no glow.
-  const eye = CROW_ART.eye(kind, pose, look);
+  const eye = CROW_ART.eye(kind, pose);
   if (eye) {
     const ex = eye.x, ey = eye.y + Math.round(bobY);
     const eyeStamp = glowDotStamp(eyeCol, 1.2, eyeBlur);
@@ -13167,17 +13166,16 @@ function updateCrowFalls(dt) {
 }
 
 function drawCrowFalls() {
-  const look = lookFor(CROW_LOOK_NAME);
   for (const f of crowFalls) {
     // Like every other body, a fall is drawn only where the hero can see.
     if (!litAt(f.x, f.y)) continue;
     const pose = crowFallPose(f.secs);
-    const grid = CROW_ART.grid(f.kind, pose, look);
+    const grid = CROW_ART.grid(f.kind, pose);
     ctx.save();
     ctx.globalAlpha = crowFallAlpha(f.secs);
     ctx.translate(f.x, f.y + CONFIG.hudHeight);
     ctx.scale(f.facing, 1);
-    ctx.drawImage(spriteCanvas(`crow|${f.kind}|${look}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h),
+    ctx.drawImage(spriteCanvas(`crow|${f.kind}|${poseKey(pose)}`, grid, CROW_SPRITE.w, CROW_SPRITE.h),
       -CROW_SPRITE.w / 2, -CROW_ORIGIN_ROW);
     ctx.restore();
   }
@@ -13870,9 +13868,8 @@ function crowKingPoseOf(b) {
 
 /** The king's grid as a cached canvas, flat white for a flash, with its draw offset. */
 function crowKingCanvas(pose, flash) {
-  const look = lookFor(CROW_LOOK_NAME);
-  const grid = KING_ART.grid('crowking', pose, look);
-  const key = `crowking|${look}|${poseKey(pose)}`;
+  const grid = KING_ART.grid('crowking', pose);
+  const key = `crowking|${poseKey(pose)}`;
   return flash
     ? spriteFlashCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h, '#ffffff')
     : spriteCanvas(key, grid, KING_SPRITE.w, KING_SPRITE.h);
@@ -13968,7 +13965,7 @@ function drawBoss() {
 
   // 4. Eye: the same glow-stamp technique as the skeleton's, on the eye cell
   // the pose puts it at, with an amber core.
-  const bkEye = KING_ART.eye('crowking', bkPose, lookFor(CROW_LOOK_NAME));
+  const bkEye = KING_ART.eye('crowking', bkPose);
   if (bkEye && !bkFlash) {
     const eyeBlur = 10 + 5 * Math.sin(loopT * 8);
     const eyeStamp = glowDotStamp('#FF1F1F', 2.5, eyeBlur * 0.4);
@@ -14164,10 +14161,10 @@ function poseOfKey(key) {
 }
 
 const SPRITE_GRIDS = {
-  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
+  crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key)) },
   skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind, 'a') },
   rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind, 'a') },
-  crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
+  crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key)) },
   // The posed bosses: a look for a kind and a pose key for a frame.
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },
   darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => DARK_ARCHER_ART.grid(poseOfKey(key), look) },
