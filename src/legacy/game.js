@@ -8,6 +8,7 @@ import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots } from '
 import { mulberry32 } from '../sim/rng';
 import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves } from '../sim/arena-map';
 import { modeRule, picksItsMap } from '../sim/game-mode';
+import { NO_BESTS, bestScoresFrom } from '../sim/best-scores';
 import { BESTIARY } from '../sim/bestiary';
 import { SIEGE_WAVE_COUNT } from '../sim/siege-waves';
 import {
@@ -51,7 +52,7 @@ import { DEFAULT_POP, panelAt, panelSlots } from '../render/panel-row';
 import { listRows, rowAt } from '../render/list-rows';
 import {
   UPGRADES, UPGRADE_ORDER, NO_UPGRADES,
-  axisReaches, featherYield, feathersFrom, isMaxed, levelOf, levelsFrom, maxLevel,
+  axisReaches, countFrom, featherYield, isMaxed, levelOf, levelsFrom, maxLevel,
   nextCost, perkHeld, purchase, statValue,
 } from '../sim/upgrades';
 import {
@@ -492,7 +493,7 @@ const CONFIG = {
   bossOrbitRadiusEaseTau: 0.35,
   bossChargeSpeed: 350, bossScreechInterval: 8, bossScreechHalt: 0.4, bossScreechRange: 200,
   bossBatCD: 2.5, bossBatsPerSummon: 5,
-  bossShieldInitialDuration: 10,  // seconds of mandatory opening shield
+  bossShieldInitialDuration: 3,   // seconds of mandatory opening shield; the pace preset owns it
   bossShieldOpenDuration: 5,      // seconds of vulnerability after shield drops
   bossShieldRandomDuration: 5,    // seconds of each random re-shield
   bossShieldChance: 0.65,         // probability of re-shielding after each open window
@@ -1128,7 +1129,7 @@ const CONFIG = {
  * the same cadence, up to the same cap. A first cut tuned those down and the
  * easier rungs came out boring rather than kinder, which is the whole lesson:
  * what was making the game unwinnable was never how many crows there were, it
- * was what happened when one noticed you. So the rows below differ on four
+ * was what happened when one noticed you. So the rows below differ on five
  * things and the crowd is not one of them:
  *
  *   - how fast a crow that has seen you closes, normal and white
@@ -1137,6 +1138,7 @@ const CONFIG = {
  *     (`crowAggroMultCap`, read by waveCrowAggroMult)
  *   - `handicap` and `playerHitFlashSecs`, which are about surviving the hit
  *     rather than about avoiding it
+ *   - how long the crow king opens untouchable (`bossShieldInitialDuration`)
  *
  * The white crow is the figure that mattered. At 300 it is faster than every
  * hero on the roster -- the ranger is quickest at 250 and the knight slowest at
@@ -1166,19 +1168,19 @@ const PACE_PRESETS = {
   // and so making one rung thinner stays a one-line edit if it is ever wanted.
   //                crows  every  cap  | the chase: normal, white, how long, how much worse it gets
   //                                   | the answer: in flight, arrows, charges, refill
-  //                                   | the mistake: rubber band, i-frames
+  //                                   | the mistake: rubber band, i-frames | the wait: his opening shield
   calm:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 150, whiteCrowPassiveSpeed:  90, whiteCrowAggroSpeed: 190, crowAggroTimeout: 3.5, crowAggroMultCap: 1,
                maxArrowsInFlight: 5, baseArrows: 18, baseDynamites: 5, arrowRestore: 6,
-               handicap: 60, playerHitFlashSecs: 0.5 },
+               handicap: 60, playerHitFlashSecs: 0.5, bossShieldInitialDuration: 3 },
   fast:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 175, whiteCrowPassiveSpeed: 105, whiteCrowAggroSpeed: 240, crowAggroTimeout: 5,   crowAggroMultCap: 1.5,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
-               handicap: 30, playerHitFlashSecs: 0.4 },
+               handicap: 30, playerHitFlashSecs: 0.4, bossShieldInitialDuration: 3 },
   nightmare: { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 200, whiteCrowPassiveSpeed: 120, whiteCrowAggroSpeed: 300, crowAggroTimeout: 7,   crowAggroMultCap: 2,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
-               handicap:  0, playerHitFlashSecs: 0.3 },
+               handicap:  0, playerHitFlashSecs: 0.3, bossShieldInitialDuration: 10 },
 };
 
 /**
@@ -1223,6 +1225,9 @@ function applyPace(name) {
   // 0, and the i-frame window had never been a dial at all.
   CONFIG.handicap              = preset.handicap;
   CONFIG.playerHitFlashSecs    = preset.playerHitFlashSecs;
+  // Time in which no shot can land. The easier rungs cut it; nightmare keeps
+  // the wait it shipped with, like every other figure it holds.
+  CONFIG.bossShieldInitialDuration = preset.bossShieldInitialDuration;
   // The ranger's ceiling has to sit above the archer's cap, or it becomes the
   // tighter of the two and paces him again -- which is the bug the magazine
   // replaced, arriving from the other side. Checked here because a preset is
@@ -1247,13 +1252,31 @@ const PACE_ORDER = Object.keys(PACE_PRESETS);
 
 const PACE_LS_KEY = 'crow_archer_pace_v1';
 
+/** Where FEATHERS keeps its wallet. Up here because loadPace reads it too: the
+ *  first crow anyone kills writes it, so its absence is what a new player is. */
+const FEATHERS_LS_KEY = 'crow_archer_v1';
+
+/**
+ * The rung a page opens on: the one chosen last, else calm for a new player.
+ *
+ * A player who has feathers and no saved rung has been playing the default all
+ * along, so the default is what he keeps.
+ *
+ * @param {string | null} savedPace @param {string | null} savedFeathers
+ */
+function openingPace(savedPace, savedFeathers) {
+  if (savedPace && PACE_PRESETS[savedPace]) return savedPace;
+  return savedFeathers === null ? 'calm' : CONFIG.pace;
+}
+
 /** Restores the rung the player last chose, the way TALENTS restores its bank.
  *  Called from boot, before the ?pace= override, so the query string still
- *  wins over the save. */
+ *  wins over the save. Written back at once: after the first kill a new player
+ *  has feathers, and would open on the default the next time. */
 function loadPace() {
   try {
-    const saved = localStorage.getItem(PACE_LS_KEY);
-    if (saved && PACE_PRESETS[saved]) applyPace(saved);
+    applyPace(openingPace(localStorage.getItem(PACE_LS_KEY), localStorage.getItem(FEATHERS_LS_KEY)));
+    localStorage.setItem(PACE_LS_KEY, CONFIG.pace);
   } catch (_) { /* a hostile save reads as no save */ }
 }
 
@@ -1372,7 +1395,7 @@ function beginNewLevel() {
   // transitionTo is the only thing that stages one.
   if (next === 'playing') appState = 'playing'; else transitionTo(next);
   if (siegeRun) return;
-  queueRite(next);
+  queueRite();
   // Opened here rather than left to openChooserWhenClear, which cannot see
   // that a stage intro IS the lull: the stage behind it is built and nothing
   // has had a frame to move yet. Left to that check the rite could be lost
@@ -1392,9 +1415,9 @@ function showStageIntro(kind) {
 // ── The mid-run choosers: the rite and the ultimate ──────────────────────────
 //
 // One screen shape for both: a row of panels, one of which is sealed for the
-// rest of the run. `resume` is the appState a pick returns to, so a chooser
-// can sit over a staged stage_intro or a boss entrance without either
-// noticing — the same direct-assignment reasoning showStageIntro gives above.
+// rest of the run. `resume` is the appState a pick returns to, read when the
+// chooser opens, so it can sit over a staged stage_intro or a boss entrance
+// without either noticing — the same direct-assignment reasoning showStageIntro gives above.
 let chooser = null;
 let chooserQueue = [];
 let riteOffered = false;   // once per run, taken or not
@@ -1419,9 +1442,9 @@ let ultimatePicked = false;
  * a draft does. Skipped when nothing is affordable: a screen offering only
  * prices the purse cannot meet is a stop with no decision in it.
  */
-function queueTree(resume) {
+function queueTree() {
   if (!anyAffordable(CHAR_TREES[selectedChar], TALENTS.state())) return;
-  chooserQueue.push({ kind: 'tree', resume });
+  chooserQueue.push({ kind: 'tree' });
 }
 
 /**
@@ -1437,7 +1460,7 @@ function queueTree(resume) {
  * safe instant to stop the field -- see queueBossChoosers on ceremonies over a
  * running wave. `openChooserWhenClear` picks the moment.
  */
-function queueUltimatePick(resume) {
+function queueUltimatePick() {
   // No "already offered?" guard, and one is not missing: tickUltimate returns
   // at its own `ultimateCD <= 0` line on every later frame, so this runs on
   // the single frame the timer CROSSES zero and never again. A guard here
@@ -1450,7 +1473,6 @@ function queueUltimatePick(resume) {
     kind: 'ultimate',
     offers: [pair.first.id, pair.second.id],
     cursor: 0,
-    resume,
   });
 }
 
@@ -1515,17 +1537,20 @@ const BLOCKED = {
   WAITING_LULL: 'PICK OPENS WHEN THE FIELD CLEARS',
 };
 
-function queueRite(resume) {
+function queueRite() {
   if (riteOffered) return;
   const capstones = CHAR_TREES[selectedChar].capstones;
   if (capstones.length === 0 || !riteEligible(TALENTS.state().mastery)) return;
   riteOffered = true;   // offered once, whether or not the pick is liked
-  chooserQueue.push({ kind: 'rite', offers: capstones.map((c) => c.id), cursor: 0, resume });
+  chooserQueue.push({ kind: 'rite', offers: capstones.map((c) => c.id), cursor: 0 });
 }
 
 function openNextChooser() {
   if (chooser !== null || chooserQueue.length === 0) return;
-  chooser = chooserQueue.shift();
+  // The screen it opens over, not the one it was queued on: a pick can wait
+  // through a boss's death, and handing back to his fight strands the run in a
+  // fight with nobody in it.
+  chooser = { ...chooserQueue.shift(), resume: appState };
   // The tree is a screen of its own rather than a row of three panels, so it
   // gets its own appState. It still travels through this queue, because what
   // matters is that ceremonies take turns and the last one hands back to the
@@ -1543,15 +1568,15 @@ function openNextChooser() {
  * is somewhere else entirely.
  */
 function finishCeremony() {
-  const resume = chooser === null ? null : chooser.resume;
-  chooser = null;
-  openNextChooser();
-  if (chooser !== null || resume === null) return;
+  if (chooser === null) return;
   // Assigned directly rather than through transitionTo, for the reason the
   // section header gives: a ceremony sat over a hand-off the run had already
   // staged and is giving it back untouched. transitionTo('playing') from here
   // would see a prev of 'chooser', call initGame, and restart the run.
-  appState = resume;
+  appState = chooser.resume;
+  chooser = null;
+  // After the hand-back, so the next one in the queue opens over the same screen.
+  openNextChooser();
 }
 
 /** A boss just died: the tree, and only if there is something to spend on. */
@@ -1568,7 +1593,7 @@ function queueBossChoosers() {
   // consecutive screens. The rite now belongs to the START of the next level
   // -- see beginNewLevel -- which keeps one thing per moment and leaves the
   // death itself free to become a loot pickup later.
-  queueTree(appState);
+  queueTree();
   openNextChooser();
 }
 
@@ -1981,6 +2006,48 @@ let bossStage = 1;
 let boss = null, bossDeathSeq = null, entrance = null;
 let winScore = 0, winKills = 0, winSkeletons = 0, winHP = 0;
 
+/** The boss that ended the run, as he stood, or null for a death on the field. */
+let lastStand = null;
+
+/**
+ * What the hero carried into the crow king's fight, or null before it.
+ *
+ * Taken as the entrance starts and handed back by retryBoss, so a second
+ * attempt is the first one again. Without it a retry would open on a full
+ * ultimate cooldown and none of the drops the ten kills had paid.
+ */
+let bossCheckpoint = null;
+
+const takeCheckpoint = () => ({
+  inv: { ...inv }, shield: playerShield, crows: crows.length, score,
+  ultimateCD, ultimateSlot, ultimatePicked: ultimatePicked === true,
+});
+
+/** Did this run end in the crow king's fight? His is the only one offered: the
+ *  later bosses stand behind a stage that a checkpoint would have to rebuild. */
+const bossRetryReady = () =>
+  appState === 'gameover' && bossCheckpoint !== null && lastStand?.kind === 'crowking';
+
+/** Straight back to the crow king's entrance, on a fresh map at full health.
+ *  The score and the ten kills that called him still stand. */
+function retryBoss() {
+  const kept = bossCheckpoint;
+  initGame();
+  Object.assign(inv, kept.inv);
+  playerShield = kept.shield;
+  // Every crow alive turns white in the entrance, so a full opening flock would
+  // make the second attempt harder than the first.
+  crows.length = Math.min(crows.length, kept.crows);
+  ultimateSlot = kept.ultimateSlot;
+  ultimatePicked = kept.ultimatePicked;
+  // The pick is queued on the step the timer crosses zero, so an unanswered one
+  // needs a step left to cross.
+  ultimateCD = kept.ultimatePicked ? kept.ultimateCD : Math.max(kept.ultimateCD, FIXED_DT);
+  score = kept.score;
+  killCount = CONFIG.killsToTriggerBoss;
+  transitionTo('boss_entrance');
+}
+
 // Map selection for Waves mode — persists for the session. Brawl ignores this
 // and always starts on forest; see MAP_PANELS and MENU_ENTRIES' 'WAVES' entry.
 // One of MAP_PANELS' kinds, which is every MAP_RULES map that runs waves.
@@ -2319,9 +2386,14 @@ function transitionTo(next) {
     flash1: false, flash2: false, screchPlayed: false,
     treesBurned: false
   };
+  if (next === 'boss_entrance' && BOSS_STAGES[bossStage - 1] === 'crowking') bossCheckpoint = takeCheckpoint();
   if (next === 'boss_fight' && prev !== 'paused') { boss.screchCD = CONFIG.bossScreechInterval; bossDeathSeq = null; }
   if (next === 'win')      { winScore = score; winKills = killCount; winSkeletons = skeletonKillCount; winHP = playerHP; }
-  if (next === 'gameover') events.emit({ type: 'GAME_OVER' });
+  if (next === 'gameover') {
+    lastStand = prev === 'boss_fight' && boss ? { kind: boss.kind, hp: boss.hp, hpMax: boss.hpMax } : null;
+    events.emit({ type: 'GAME_OVER' });
+  }
+  if ((next === 'win' || next === 'gameover') && prev !== next) BESTS.bank(gameMode, score);
 }
 
 // ── TILEMAP ───────────────────────────────────────────────────────────────────
@@ -3580,7 +3652,7 @@ function tickUltimate(dt, movedPx) {
   // First time up in a run, the hero has not said which of his two he carries.
   // The pick is queued here and shown at the next lull; ULTIMATE_READY waits
   // for the answer, because until then there is nothing to be ready with.
-  if (ultimatePicked !== true) { queueUltimatePick(appState); return; }
+  if (ultimatePicked !== true) { queueUltimatePick(); return; }
   events.emit({ type: 'ULTIMATE_READY', hero: selectedChar, x: player.x, y: player.y });
 }
 
@@ -5437,9 +5509,11 @@ function initGame() {
   rangerGhosts = []; momentumSting = 0; rangerDust = 0; rangerMark = null;
   rangerNet.on = false; rangerNetCD = 0; nets = []; netMats = [];
   boss = null; bossDeathSeq = null; entrance = null; bossStage = 1; hostileBolts = [];
+  lastStand = null; bossCheckpoint = null;
   castleWave = 0; playerFrozenTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
   resetSight(); // force an FOV recompute, and forget the last run's map
   FEATHERS.applyToGame();
+  FEATHERS.resetRun();
   TALENTS.resetRun();
   resetInv();
   FORESHADOW.reset(); STREAK.reset(); BOUNTIES.reset();
@@ -11247,22 +11321,21 @@ function _shopRows(count, opts = {}) {
 }
 
 const FEATHERS = (() => {
-  const LS_KEY  = 'crow_archer_v1';
-
   let _feathers = 0;
+  let _runEarned = 0;   // this run's share of the wallet, for the end screens
   let _levels   = { ...NO_UPGRADES };
   let _cursor   = 0;
 
   function _save() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ feathers: _feathers, levels: _levels })); } catch (_) {}
+    try { localStorage.setItem(FEATHERS_LS_KEY, JSON.stringify({ feathers: _feathers, levels: _levels })); } catch (_) {}
   }
 
   function init() {
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      const raw = localStorage.getItem(FEATHERS_LS_KEY);
       const d   = raw ? JSON.parse(raw) : null;
       if (d) {
-        _feathers = feathersFrom(d.feathers);
+        _feathers = countFrom(d.feathers);
         _levels   = levelsFrom(d.levels);
       }
     } catch (_) { /* ignore */ }
@@ -11273,9 +11346,13 @@ const FEATHERS = (() => {
     const bonus  = Math.random() < 0.5 ? 1 : 0;
     const earned = featherYield(_levels, base + bonus);
     _feathers += earned;
+    _runEarned += earned;
     _save();
     return earned;
   }
+
+  function runEarned() { return _runEarned; }
+  function resetRun()  { _runEarned = 0; }
 
   // Health and speed start from the selected character's row and take
   // purchased levels on top, so a knight who has bought the health axis is
@@ -11423,7 +11500,7 @@ const FEATHERS = (() => {
       CONFIG.canvasW / 2, CONFIG.canvasH - 22);
   }
 
-  return { init, onCrowKill, maxHP, pfRange, speed, wallet, spend, grant, levels, wardStart, applyToGame, moveCursor, buyCurrent, draw };
+  return { init, onCrowKill, runEarned, resetRun, maxHP, pfRange, speed, wallet, spend, grant, levels, wardStart, applyToGame, moveCursor, buyCurrent, draw };
 })();
 
 // ── HANDICAP: configurable rubber-band difficulty (0 = off, 100 = full) ───────
@@ -11442,6 +11519,30 @@ function assertTalentStatsWired(stats) {
     }
   }
 }
+
+// ── BESTS: the best score on each mode, kept across visits ────────────────────
+const BESTS = (() => {
+  const LS_KEY = 'crow_archer_bests_v1';
+
+  let _bests = NO_BESTS;
+  let _isNew = false;   // whether the run that just ended set the record
+
+  function init() {
+    try { _bests = bestScoresFrom(JSON.parse(localStorage.getItem(LS_KEY) ?? 'null')); } catch (_) { /* a hostile save reads as no score */ }
+  }
+
+  function bank(mode, runScore) {
+    _isNew = runScore > _bests[mode];
+    if (!_isNew) return;
+    _bests = { ..._bests, [mode]: runScore };
+    try { localStorage.setItem(LS_KEY, JSON.stringify(_bests)); } catch (_) {}
+  }
+
+  function best(mode) { return _bests[mode]; }
+  function isNew()    { return _isNew; }
+
+  return { init, bank, best, isNew };
+})();
 
 // ── TALENTS: per-character trees, mastery, and the run draft ──────────────────
 //
@@ -16404,6 +16505,28 @@ function drawPause() {
   ctx.fillText(`[I] UPGRADES  [T] TALENTS  [◆${FEATHERS.wallet()} FTH]`, CONFIG.canvasW/2, CONFIG.canvasH/2+44);
 }
 
+/** What a boss is called on an end screen. */
+const BOSS_NAME = {
+  crowking: 'CROW KING', dark_archer: 'DARK ARCHER', dark_knight: 'DARK KNIGHT',
+  commander: 'COMMANDER',
+};
+
+/** The score both end screens print, with the record it is read against. */
+const scoreLine = (n) => {
+  const record = BESTS.isNew() ? 'NEW BEST' : 'BEST ' + String(BESTS.best(gameMode)).padStart(3, '0');
+  return `FINAL SCORE:   ${String(n).padStart(3, '0')}   ${record}`;
+};
+
+/** How much of the boss was left, drawn as the bar he had over his fight. */
+function drawLastStand(y) {
+  const { kind, hp, hpMax } = lastStand;
+  const w = 320, h = 12, x = (CONFIG.canvasW - w) / 2;
+  ctx.fillStyle = '#FF8888'; ctx.font = '18px "Courier New", monospace';
+  ctx.fillText(`${BOSS_NAME[kind]}   ${hpReadout(hp, hpMax)} HEALTH LEFT`, CONFIG.canvasW/2, y);
+  ctx.fillStyle = '#2A1212'; ctx.fillRect(x, y + 18, w, h);
+  ctx.fillStyle = '#FF1F1F'; ctx.fillRect(x, y + 18, w * Math.max(0, hp / hpMax), h);
+}
+
 function drawGameOver(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0,0,CONFIG.canvasW,CONFIG.canvasH);
   // Drifting crows — darker, more ominous
@@ -16420,16 +16543,26 @@ function drawGameOver(t) {
 
   ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 5;
   ctx.fillStyle = '#39FF14'; ctx.font = '22px "Courier New", monospace';
-  ctx.fillText(`FINAL SCORE:   ${String(score).padStart(3,'0')}`, CONFIG.canvasW/2, 254);
+  ctx.fillText(scoreLine(score), CONFIG.canvasW/2, 254);
   if (modeRule(gameMode).summaryStat === 'kills') ctx.fillText(`KILLS:         ${killCount}`, CONFIG.canvasW/2, 296);
   else                      ctx.fillText(`WAVE REACHED:  ${wave}`,     CONFIG.canvasW/2, 296);
+  ctx.fillStyle = '#FFB400';
+  ctx.fillText(`FEATHERS:      +${FEATHERS.runEarned()}`, CONFIG.canvasW/2, 338);
   ctx.shadowBlur = 0;
 
-  ctx.fillStyle = '#0a3a06'; ctx.font = '13px "Courier New", monospace';
-  ctx.fillText(`[ ${modeRule(gameMode).label} MODE ]`, CONFIG.canvasW/2, 336);
+  ctx.fillStyle = '#6f8a6c'; ctx.font = '13px "Courier New", monospace';
+  ctx.fillText(`[ ${modeRule(gameMode).label} MODE ]`, CONFIG.canvasW/2, 378);
 
+  if (lastStand) drawLastStand(424);
+
+  const cursor = Math.floor(t*2)%2===0 ? '_' : ' ';
+  const retry = bossRetryReady();
+  if (retry) {
+    ctx.fillStyle = '#39FF14'; ctx.font = '22px "Courier New", monospace';
+    ctx.fillText(`[B] FIGHT THE CROW KING AGAIN${cursor}`, CONFIG.canvasW/2, 500);
+  }
   ctx.fillStyle = '#1a7a08'; ctx.font = '18px "Courier New", monospace';
-  ctx.fillText(`[R] RESTART${Math.floor(t*2)%2===0 ? '_' : ' '}     [M] MENU`, CONFIG.canvasW/2, 390);
+  ctx.fillText(`[R] RESTART${retry ? '' : cursor}     [M] MENU`, CONFIG.canvasW/2, retry ? 540 : 500);
 }
 
 function drawWin(t) {
@@ -16458,7 +16591,7 @@ function drawWin(t) {
 
   ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 5;
   ctx.font = '20px "Courier New", monospace';
-  ctx.fillText(`FINAL SCORE:   ${String(winScore).padStart(3,'0')}`, CONFIG.canvasW/2, 260);
+  ctx.fillText(scoreLine(winScore), CONFIG.canvasW/2, 260);
   ctx.fillText(`CROWS KILLED:  ${winKills}`, CONFIG.canvasW/2, 294);
   ctx.fillText(`SKELETONS SLAIN: ${winSkeletons}`, CONFIG.canvasW/2, 322);
   let hp = '';
@@ -17054,6 +17187,7 @@ function stepGame(dt) {
       break;
 
     case 'gameover':
+      if (keys['b']||keys['B']) { keys['b']=keys['B']=false; if (bossRetryReady()) { retryBoss(); break; } }
       if (keys['r']||keys['R']) { transitionTo('playing'); keys['r']=keys['R']=false; }
       if (keys['m']||keys['M']) { transitionTo('menu');    keys['m']=keys['M']=false; }
       break;
@@ -17303,6 +17437,14 @@ export const devHooks = {
   /** The singularity while it holds, or null once it has collapsed. */
   vortex: () => vortex,
   killCount: () => killCount,
+  score: () => score,
+  killCrow(j) { killCrow(j); },
+  // The end of a run: whether the crow king is offered again, the boss it ended
+  // on, and the record it was read against.
+  bossRetryReady: () => bossRetryReady(),
+  lastStand: () => lastStand,
+  bests: () => BESTS,
+  openingPace: (savedPace, savedFeathers) => openingPace(savedPace, savedFeathers),
   hp: () => playerHP,
   // One frame with a raw millisecond gap, to test accumulator multi-stepping.
   frame(ms) {
@@ -17968,7 +18110,7 @@ export function boot() {
     // The rite belongs to the start of a level, which a run in progress is
     // not; opened here rather than queued so the verb shows it at once.
     chooser = null; chooserQueue = []; riteOffered = false;
-    queueRite('playing');
+    queueRite();
     openNextChooser();
     return chooser ? chooser.offers : `${char} has no capstones`;
   };
@@ -17983,5 +18125,6 @@ export function boot() {
 
   FEATHERS.init();
   TALENTS.init();
+  BESTS.init();
   requestAnimationFrame(loop);
 }
