@@ -106,7 +106,7 @@ import {
   selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, ALL_POSES, struck, windup, release, down,
 } from '../render/pose';
 import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
-import { RAT_ART, ratEyeGlow } from '../render/foes/rats';
+import { RAT_ART } from '../render/foes/rats';
 import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
 import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
@@ -13196,9 +13196,6 @@ const SKELETON_BODY = { normal: SKELETON_ART, fire: SKELETON_ART, ice: SKELETON_
 /** The ground shadow under each body: centre row and radii, in pixels from the origin. */
 const SKELETON_SHADOW = { skeleton: { y: 8, rx: 10, ry: 2.5 }, rat: { y: 3, rx: 11, ry: 2 } };
 
-/** Which candidate look a kind is drawn in. The three skeletons share one, the rat has its own. */
-function foeLook(kind) { return lookFor(kind === 'rat' ? 'rat' : 'skeleton'); }
-
 /**
  * The pose a living skeleton or rat is drawn in this frame.
  *
@@ -13232,7 +13229,6 @@ function drawSkeleton(s) {
   const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
   const kind = s.kind || 'normal';
   const art = SKELETON_BODY[kind] || SKELETON_ART;
-  const look = foeLook(kind);
   const pose = skeletonPose(s);
 
   const sKnock = hitKnockOffset(s);
@@ -13253,17 +13249,18 @@ function drawSkeleton(s) {
   }
 
   ctx.scale(s.facing || 1, 1);
-  const body = foeCanvas(art, pose, kind, look, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  const body = foeCanvas(art, pose, kind, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   // #30's glow behind a flashing body, so a hit reads through a crowd.
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
 
   // The eye light, a stamped glow over each lit socket, the crow's technique.
-  const eyeCol = kind === 'rat' ? ratEyeGlow(look) : skeletonEyeColour(kind, look);
+  // The rat's black bead eyes only glint, so they carry no glow.
+  const eyeCol = kind === 'rat' ? null : skeletonEyeColour(kind);
   if (eyeCol && !flashOn) {
     const eyeStamp = glowDotStamp(eyeCol, 1, 3);
-    for (const e of art.eyes(pose, kind, look)) {
+    for (const e of art.eyes(pose, kind)) {
       ctx.drawImage(eyeStamp, e.x - eyeStamp.width/2, e.y - eyeStamp.height/2);
     }
   }
@@ -13299,7 +13296,7 @@ function drawSkeletonRemains(r) {
   ctx.globalAlpha = remainsAlpha(r.secsDown);
   drawSkeletonShadow(r.kind);
   ctx.scale(r.facing, 1);
-  const body = foeCanvas(art, pose, r.kind, foeLook(r.kind), TRUE_COLOURS);
+  const body = foeCanvas(art, pose, r.kind, TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
@@ -14165,8 +14162,8 @@ function poseOfKey(key) {
 
 const SPRITE_GRIDS = {
   crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
-  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind, 'a') },
-  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind, 'a') },
+  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind) },
+  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind) },
   crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   // The posed bosses: a look for a kind and a pose key for a frame.
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },

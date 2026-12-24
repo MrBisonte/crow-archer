@@ -1,6 +1,6 @@
 /**
- * The skeleton, in profile facing +x, in every pose, in every kind and in two
- * looks.
+ * The skeleton, the grave walker, in profile facing +x, in every pose and in
+ * every kind.
  *
  * The body is 1.4x the 14x24 it shipped at: 32 rows from skull to sole where
  * there were 23. The frame around it is 30x38, wider and taller than the body,
@@ -11,21 +11,14 @@
  *
  * The kinds (`normal`, `fire`, `ice`) are one drawing in three materials: the
  * bone ramp, the eye light and an accent (ember cracks, rime) change, the
- * design does not. The looks are two designs:
- *
- * - **A, the dead soldier.** Bleached bone in scraps of rusted armour: a
- *   dented kettle helm, a pauldron on the sword shoulder, a belt with tassets,
- *   and a notched, rust-bitten short sword.
- * - **B, the grave walker.** Dirt-yellowed bone grown over with moss, under a
- *   hooded shroud that hangs off the shoulders in rags, swinging a femur as a
- *   club.
+ * design does not: dirt-yellowed bone grown over with moss, under a hooded
+ * shroud that hangs off the shoulders in rags, swinging a femur as a club.
  */
 
 import { pixelRect, selectiveOutline, setPixel, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import type { Look } from '../heroes/looks';
 import {
-  blank, fromOrigin, line, memoFoe, reach, rod, stamp, turnLeft,
+  blank, fromOrigin, memoFoe, reach, rod, stamp, turnLeft,
   type Cell, type FoeArt, type Palette,
 } from './skeleton-kit';
 
@@ -45,20 +38,13 @@ const GROUND = 36;
 //
 // Lit from the upper left. `H B S D` are the bone ramp, light to dark; `E e`
 // the eye light and its hot centre; `K k` the kind's accent (ember cracks on
-// fire, rime on ice, plain bone on the normal kind); `M m` look B's moss,
-// which a fire skeleton wears as embers and an ice one as frost.
+// fire, rime on ice, plain bone on the normal kind); `M m` the moss, which a
+// fire skeleton wears as embers and an ice one as frost.
 
-const BONE: Record<Look, Record<SkeletonKind, Palette>> = {
-  a: {
-    normal: { H: '#F2EEE2', B: '#D6CDB6', S: '#A39A82', D: '#5C5444', E: '#C050F0', e: '#F4D8FF', K: '#D6CDB6', k: '#A39A82' },
-    fire: { H: '#F6CFA0', B: '#D08A5C', S: '#94502E', D: '#40180A', E: '#FFC830', e: '#FFFBE0', K: '#FFB040', k: '#FF6A10' },
-    ice: { H: '#F0FBFF', B: '#B4DCF0', S: '#7CA8C8', D: '#3A5A7A', E: '#48DCFF', e: '#E0FCFF', K: '#FFFFFF', k: '#8EE0FF' },
-  },
-  b: {
-    normal: { H: '#DCD0A4', B: '#B4A47A', S: '#82734E', D: '#463C26', E: '#9CF050', e: '#E8FFC8', K: '#B4A47A', k: '#82734E' },
-    fire: { H: '#C89A70', B: '#8A5A3A', S: '#5A3420', D: '#2A160C', E: '#FFC030', e: '#FFF6C8', K: '#FFB030', k: '#E05A10' },
-    ice: { H: '#E8F6FF', B: '#98BACE', S: '#64849E', D: '#2E465E', E: '#40D0F0', e: '#D8FAFF', K: '#FFFFFF', k: '#A0E4FF' },
-  },
+const BONE: Record<SkeletonKind, Palette> = {
+  normal: { H: '#DCD0A4', B: '#B4A47A', S: '#82734E', D: '#463C26', E: '#9CF050', e: '#E8FFC8', K: '#B4A47A', k: '#82734E' },
+  fire: { H: '#C89A70', B: '#8A5A3A', S: '#5A3420', D: '#2A160C', E: '#FFC030', e: '#FFF6C8', K: '#FFB030', k: '#E05A10' },
+  ice: { H: '#E8F6FF', B: '#98BACE', S: '#64849E', D: '#2E465E', E: '#40D0F0', e: '#D8FAFF', K: '#FFFFFF', k: '#A0E4FF' },
 };
 
 const MOSS: Record<SkeletonKind, Palette> = {
@@ -67,18 +53,11 @@ const MOSS: Record<SkeletonKind, Palette> = {
   ice: { M: '#EAFAFF', m: '#A8D8EE' },
 };
 
-/** Look A's armour: rusted iron, a steel edge where the rust has not reached, and leather. */
-const ARMOUR: Palette = {
-  R: '#C47444', r: '#924C2A', q: '#64321C', Q: '#3E1E10',
-  I: '#A8AEB6', i: '#6C727A', j: '#43484F',
-  L: '#8A5E38', l: '#5E3E24',
-};
-
-/** Look B's shroud: a grave cloth gone green-black with the damp. */
+/** The shroud: a grave cloth gone green-black with the damp. */
 const SHROUD: Palette = { C: '#6C7A52', c: '#4E5A3C', u: '#36402A', U: '#20261A' };
 
-function paletteOf(look: Look, kind: SkeletonKind): Palette {
-  return { ...BONE[look][kind], ...MOSS[kind], ...ARMOUR, ...SHROUD };
+function paletteOf(kind: SkeletonKind): Palette {
+  return { ...BONE[kind], ...MOSS[kind], ...SHROUD };
 }
 
 /** The outline ink: near-black, warmed a little so it sits on stone and earth alike. */
@@ -90,22 +69,8 @@ export const SKELETON_INK = '#0C0A08';
 // centred at (4, 5) and (9, 5) (`EYES_IN_SKULL`); its jaw is a separate piece
 // so it can hang open.
 
-const SKULL_A = [
-  '...HHHHHH....',
-  '.HHHHHHBBBB..',
-  'HHHHBBBBBBBS.',
-  'HHBBBBBBBBBBS',
-  'HBBBDDBBDDDBS',
-  'BBBDEeBDEeeDS',
-  'BBBDEEBDEEEDS',
-  'SBKBDDBBDDDBS',
-  'SBBkBBDDBBBS.',
-  '.SBBBBBDBBBS.',
-  '..SSHDHDHDH..',
-];
-
-/** Look B's skull: the same bone, moss over the crown and down the back. */
-const SKULL_B = [
+/** The skull, moss over the crown and down the back. */
+const SKULL = [
   '...MMMHHH....',
   '.mMMmHHBBBB..',
   'mMmHBBBBBBBS.',
@@ -133,19 +98,8 @@ const JAW = [
   '..SSSSS.',
 ];
 
-/** The ribcage, 9x9, spine at the back: four ribs curving forward to the sternum. */
-const RIBS_A = [
-  '.HHHHHH..',
-  'HBDDDDBH.',
-  'HBHHHHHBS',
-  'BSDDDDDDS',
-  'BSBBBKBBS',
-  'BSDDDDDS.',
-  'BSBBBBS..',
-  '.SDDSS...',
-];
-
-const RIBS_B = [
+/** The ribcage, 9x8, spine at the back: four ribs curving forward to the sternum, moss on the collar. */
+const RIBS = [
   '.MMHHHH..',
   'MmDDDDBH.',
   'HBHHHHHBS',
@@ -166,32 +120,7 @@ const PELVIS = [
   '.SBDBS.',
 ];
 
-/** Look A: a dented kettle helm with a brim, rust bitten through to the steel. */
-const HELM = [
-  '....qRRRr....',
-  '..qRRRRrrrq..',
-  '.qRIRRrrrrrq.',
-  '.qRRrrrqrrrq.',
-  'QqqqqqqqqqqqQ',
-];
-
-/** Look A: the pauldron over the sword shoulder. */
-const PAULDRON = [
-  '..RRRr.',
-  '.RIRRrq',
-  'RRrrrqQ',
-  'rqRqqQ.',
-];
-
-/** Look A: a belt with three tassets hanging over the pelvis. */
-const BELT = [
-  'lLLLLLLl',
-  'qRr.Rr.R',
-  'qrq.rq.r',
-  '.Q...Q..',
-];
-
-/** Look B: the hood down the back of the skull to the shoulders, painted behind it. */
+/** The hood down the back of the skull to the shoulders, painted behind it. */
 const HOOD_BACK = [
   '...uCc',
   '..uCcc',
@@ -205,7 +134,7 @@ const HOOD_BACK = [
   'ucu...',
 ];
 
-/** Look B: the hood's crown and brim, painted over the skull so the face looks out from under it. */
+/** The hood's crown and brim, painted over the skull so the face looks out from under it. */
 const HOOD_BRIM = [
   '....uCCCCCc....',
   '..uCCCCCcccccu.',
@@ -214,7 +143,7 @@ const HOOD_BRIM = [
   'uccu...........',
 ];
 
-/** Look B: the shroud's fold over the near shoulder, in front of the ribs. */
+/** The shroud's fold over the near shoulder, in front of the ribs. */
 const MANTLE = [
   '.CCCc.',
   'CCcccu',
@@ -253,7 +182,7 @@ interface Figure {
   /** The weapon's angle from the near hand, radians: 0 points +x, positive turns down. */
   readonly weapon: number;
   readonly eye: Eye;
-  /** Columns the shroud's hem trails behind its rest line (look B). */
+  /** Columns the shroud's hem trails behind its rest line. */
   readonly sway: number;
   /** The blur the weapon leaves on the frame it strikes. */
   readonly smear: Smear;
@@ -302,8 +231,8 @@ function walkFigure(f: WalkFrame): Figure {
     skull: { x: 0, y: lag }, ribs: { x: 0, y: 0 },
     back: leg(HIP_BACK, { x: STANCE_BACK - swing, y: ANKLE_Y - liftB }, { x: 1 + liftB, y: -liftB }, drop),
     front: leg(HIP_FRONT, { x: STANCE_FRONT + swing, y: ANKLE_Y - liftF }, { x: 1 + liftF, y: -liftF }, drop),
-    // The free arm swings against the back leg; the sword arm carries the
-    // blade low and forward, bobbing with the step.
+    // The free arm swings against the back leg; the club arm carries the
+    // femur low and forward, bobbing with the step.
     far: { elbow: { x: swing, y: 5 }, hand: { x: 2 * swing + 1, y: 9 } },
     near: { elbow: { x: -1, y: 6 }, hand: { x: 4, y: 6 - drop } },
     weapon: -0.45 + 0.08 * swing,
@@ -340,7 +269,7 @@ function idleFigure(f: IdleFrame): Figure {
  *
  * 0 draws the weapon back over the shoulder and sinks; 1 lifts it high; 2 is
  * the top of the swing, the body already leaning in; 3 is the strike, the
- * front foot stepped through and the blade carried low past the target.
+ * front foot stepped through and the club carried low past the target.
  */
 function attackFigure(f: AttackFrame): Figure {
   const near: readonly Arm[] = [
@@ -410,7 +339,7 @@ const DEATH_FOLD: Figure = {
 
 // ── Painting a standing figure ──────────────────────────────────────────────
 
-function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
+function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
   const u: Cell = { x: f.lean, y: f.drop };
   const at = (c: Cell, extra: Cell = { x: 0, y: 0 }): Cell => ({ x: c.x + u.x + extra.x, y: c.y + u.y + extra.y });
   const farSh = at(FAR_SHOULDER), nearSh = at(NEAR_SHOULDER, f.ribs);
@@ -420,7 +349,7 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
 
   // ---- behind the body: the smear, the shroud's back, the far arm, the far leg
   if (f.smear === 'chop') paintSmear(g, nearSh, pal);
-  if (look === 'b') paintShroudBack(g, f, pal);
+  paintShroudBack(g, f, pal);
   paintArm(g, farSh, f.far, pal.S!, pal.D!, pal);
   paintLeg(g, f.back, pal.B!, pal.S!, pal);
 
@@ -429,35 +358,33 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   stamp(g, PELVIS, PELVIS_AT.x + Math.round(u.x / 2), PELVIS_AT.y + u.y, pal);
   paintLeg(g, f.front, pal.H!, pal.B!, pal);
   const ribs = at(RIBS_AT, f.ribs);
-  stamp(g, look === 'a' ? RIBS_A : RIBS_B, ribs.x, ribs.y, pal);
-  if (look === 'a') stamp(g, BELT, PELVIS_AT.x + Math.round(u.x / 2), PELVIS_AT.y - 1 + u.y, pal);
-  else paintRags(g, f, pal);
+  stamp(g, RIBS, ribs.x, ribs.y, pal);
+  paintRags(g, f, pal);
 
-  if (overhead) paintWeaponArm(g, nearSh, f, look, pal);
+  if (overhead) paintWeaponArm(g, nearSh, f, pal);
   // The neck: vertebrae from the ribcage up into the skull, stretched when
   // the skull is knocked loose of it.
   const skull = at(SKULL_AT, f.skull);
   for (let y = skull.y + 10; y <= ribs.y; y++) {
     pixelRect(g, ribs.x + 2, y, 2, 1, (y - skull.y) % 2 ? pal.B! : pal.S!);
   }
-  paintSkull(g, skull, f.jaw, f.eye, look === 'a' ? 'helm' : 'hood', look, pal);
-  if (!overhead) paintWeaponArm(g, nearSh, f, look, pal);
+  paintSkull(g, skull, f.jaw, f.eye, 'hood', pal);
+  if (!overhead) paintWeaponArm(g, nearSh, f, pal);
 }
 
-/** The near arm, the weapon in its fist, and look A's pauldron over the shoulder. */
-function paintWeaponArm(g: PixelGrid, nearSh: Cell, f: Figure, look: Look, pal: Palette): void {
+/** The near arm, the femur in its fist, and the shroud's fold over the shoulder. */
+function paintWeaponArm(g: PixelGrid, nearSh: Cell, f: Figure, pal: Palette): void {
   const hand = paintArm(g, nearSh, f.near, pal.H!, pal.B!, pal);
-  paintWeapon(g, hand, f.weapon, look, pal);
+  paintWeapon(g, hand, f.weapon, pal);
   // The fist closes over the grip, so it goes on after the weapon.
   pixelRect(g, hand.x, hand.y, 2, 2, pal.B!);
   setPixel(g, hand.x, hand.y, pal.H!);
-  if (look === 'a') stamp(g, PAULDRON, nearSh.x - 3, nearSh.y - 2, pal);
-  else stamp(g, MANTLE, nearSh.x - 3, nearSh.y - 2, pal);
+  stamp(g, MANTLE, nearSh.x - 3, nearSh.y - 2, pal);
 }
 
 /**
  * The chop's smear: a pale arc from over the head down to the strike, where
- * the blade has just been. Three cells thick, solid, the way a smear frame is
+ * the club has just been. Three cells thick, solid, the way a smear frame is
  * drawn by hand, and thinning toward the start of the swing.
  */
 function paintSmear(g: PixelGrid, shoulder: Cell, pal: Palette): void {
@@ -471,18 +398,17 @@ function paintSmear(g: PixelGrid, shoulder: Cell, pal: Palette): void {
   }
 }
 
-/** What a skull wears: look A's helm, look B's hood, or nothing once it has come off. */
-type Headgear = 'helm' | 'hood' | 'bare';
+/** What a skull wears: the hood, or nothing once it has come off. */
+type Headgear = 'hood' | 'bare';
 
 /** A skull with its jaw, its eyes, and its headgear. */
-function paintSkull(g: PixelGrid, at: Cell, jaw: number, eye: Eye, gear: Headgear, look: Look, pal: Palette): void {
+function paintSkull(g: PixelGrid, at: Cell, jaw: number, eye: Eye, gear: Headgear, pal: Palette): void {
   if (gear === 'hood') stamp(g, HOOD_BACK, at.x - 4, at.y - 1, pal);
   stamp(g, JAW, at.x + 3, at.y + 10 + jaw, pal);
-  stamp(g, look === 'a' ? SKULL_A : SKULL_B, at.x, at.y, pal);
+  stamp(g, SKULL, at.x, at.y, pal);
   if (eye !== 'lit') {
     EYE_CELLS.forEach((c, i) => setPixel(g, at.x + c.x, at.y + c.y, eye === 'dim' && (i === 1 || i === 6) ? pal.k! : pal.D!));
   }
-  if (gear === 'helm') stamp(g, HELM, at.x - 1, at.y - 2, pal);
   if (gear === 'hood') stamp(g, HOOD_BRIM, at.x - 2, at.y - 2, pal);
 }
 
@@ -516,32 +442,11 @@ function paintLeg(g: PixelGrid, l: Leg, lit: string, dark: string, pal: Palette)
 }
 
 /**
- * The weapon in the near hand at `angle`.
- *
- * Look A's sword: a two-cell grip and pommel behind the hand, a crossguard
- * across the blade, and a blade of steel bitten with rust, notched near the
- * tip. Look B's femur: a long bone with a knuckled head at the far end.
+ * The weapon in the near hand at `angle`: a femur, a long bone with a
+ * knuckled head at the far end.
  */
-function paintWeapon(g: PixelGrid, hand: Cell, angle: number, look: Look, pal: Palette): void {
+function paintWeapon(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
   const grip = { x: hand.x, y: hand.y };
-  if (look === 'a') {
-    const pommel = reach(grip, angle, -3);
-    rod(g, pommel, grip, pal.L!, pal.l!);
-    const guard = reach(grip, angle, 2);
-    const across = angle + Math.PI / 2;
-    rod(g, reach(guard, across, -2), reach(guard, across, 2), pal.R!, pal.q!);
-    const tip = reach(grip, angle, 11);
-    const blade = line(reach(grip, angle, 3), tip);
-    blade.forEach((c, i) => {
-      pixelRect(g, c.x, c.y, 2, 2, pal.i!);
-      // The edge catches the light; rust spreads up from the guard and in a
-      // bite two thirds of the way along.
-      const rusted = i < 2 || (i > 5 && i < 8);
-      setPixel(g, c.x, c.y, rusted ? pal.r! : pal.I!);
-      if (i === 7) setPixel(g, c.x + 1, c.y + 1, pal.Q!);
-    });
-    return;
-  }
   const butt = reach(grip, angle, -2);
   const head = reach(grip, angle, 10);
   rod(g, butt, head, pal.H!, pal.S!);
@@ -555,7 +460,7 @@ function paintWeapon(g: PixelGrid, hand: Cell, angle: number, look: Look, pal: P
 }
 
 /**
- * Look B's shroud, behind the body: off the shoulders, down the back to a
+ * The shroud, behind the body: off the shoulders, down the back to a
  * ragged hem that trails the step. The rags are fixed to the cloth, so they
  * travel with the sway.
  */
@@ -579,7 +484,7 @@ function paintShroudBack(g: PixelGrid, f: Figure, pal: Palette): void {
   });
 }
 
-/** Look B's rags at the hips: a knotted strip of the shroud, ends hanging. */
+/** The rags at the hips: a knotted strip of the shroud, ends hanging. */
 function paintRags(g: PixelGrid, f: Figure, pal: Palette): void {
   const x = PELVIS_AT.x + Math.round(f.lean / 2), y = PELVIS_AT.y + f.drop;
   pixelRect(g, x, y, 8, 2, pal.c!);
@@ -596,24 +501,22 @@ function paintRags(g: PixelGrid, f: Figure, pal: Palette): void {
  * lie where they folded, the ribcage has hit the floor on its back, and the
  * skull is still in the air above the heap, a moment from landing.
  */
-function paintScatter(g: PixelGrid, look: Look, pal: Palette): void {
-  paintHeap(g, look, pal, 'falling');
+function paintScatter(g: PixelGrid, pal: Palette): void {
+  paintHeap(g, pal, 'falling');
   // The skull, mid-fall and turned a little, its light all but gone.
-  paintSkull(g, { x: 13, y: 16 }, 2, 'dim', 'bare', look, pal);
+  paintSkull(g, { x: 13, y: 16 }, 2, 'dim', 'bare', pal);
 }
 
 /** The last death frame: a heap of bones with the skull come to rest on top. */
-function paintPile(g: PixelGrid, look: Look, pal: Palette): void {
-  paintHeap(g, look, pal, 'settled');
-  if (look === 'b') {
-    // The shroud has come down over the heap.
-    pixelRect(g, 4, GROUND - 3, 12, 3, pal.c!);
-    pixelRect(g, 5, GROUND - 4, 8, 1, pal.C!);
-    for (const [x, len] of [[3, 2], [8, 1], [12, 2]] as const) pixelRect(g, x, GROUND - 1, 2, len, pal.u!);
-  }
+function paintPile(g: PixelGrid, pal: Palette): void {
+  paintHeap(g, pal, 'settled');
+  // The shroud has come down over the heap.
+  pixelRect(g, 4, GROUND - 3, 12, 3, pal.c!);
+  pixelRect(g, 5, GROUND - 4, 8, 1, pal.C!);
+  for (const [x, len] of [[3, 2], [8, 1], [12, 2]] as const) pixelRect(g, x, GROUND - 1, 2, len, pal.u!);
   // Seated so the jaw's chin row is the ground row: the jaw starts on the
   // skull's row 10, hangs one row open, and is three rows deep, 13 in all.
-  paintSkull(g, { x: 14, y: GROUND - 13 }, 1, 'out', 'bare', look, pal);
+  paintSkull(g, { x: 14, y: GROUND - 13 }, 1, 'out', 'bare', pal);
 }
 
 /** Whether the heap has finished falling. */
@@ -621,26 +524,22 @@ type Settling = 'falling' | 'settled';
 
 /**
  * The heap: long bones crossed on the floor, the ribcage on its back with its
- * ribs up, the pelvis, and the weapon dropped in front. Look A's helm has
- * rolled off behind.
+ * ribs up, the pelvis, and the femur dropped in front.
  */
-function paintHeap(g: PixelGrid, look: Look, pal: Palette, s: Settling): void {
+function paintHeap(g: PixelGrid, pal: Palette, s: Settling): void {
   const lift = s === 'falling' ? 1 : 0;
   const floor = GROUND - lift;
-  if (look === 'a') stamp(g, HELM.slice(0, 4).map((r) => r.slice(1, 12)), 1, GROUND - 4, pal);
   // The ribcage on its back: the spine along the floor, the ribs standing up
   // out of it, the collarbone end toward the back.
-  stamp(g, turnLeft(look === 'a' ? RIBS_A : RIBS_B), 6, floor - 8, pal);
+  stamp(g, turnLeft(RIBS), 6, floor - 8, pal);
   // The pelvis beside it, and the long bones crossed in front of both.
   stamp(g, PELVIS, 14, floor - 3, pal);
   longBone(g, { x: 3, y: floor - 1 }, { x: 12, y: floor - 4 }, pal.B!, pal.S!, pal);
   longBone(g, { x: 8, y: floor - 4 }, { x: 17, y: floor - 1 }, pal.H!, pal.B!, pal);
   longBone(g, { x: 18, y: floor - 2 }, { x: 24, y: floor - 3 }, pal.B!, pal.S!, pal);
-  // The dropped weapon, flat along the floor in front. The femur lies on the
-  // floor; the sword rests on its crossguard, the guard's lower end on the
-  // ground row, two rows under the grip's.
-  const grip = { x: 15, y: look === 'a' ? GROUND - 3 : GROUND - 1 };
-  paintWeapon(g, grip, s === 'falling' ? -0.12 : 0, look, pal);
+  // The dropped femur, flat along the floor in front.
+  const grip = { x: 15, y: GROUND - 1 };
+  paintWeapon(g, grip, s === 'falling' ? -0.12 : 0, pal);
 }
 
 /** A loose long bone: a two-cell shaft with a knuckle at each end. */
@@ -677,13 +576,13 @@ function deathDrawing(f: DeathFrame): Drawing {
   }
 }
 
-function buildSkeleton(pose: Pose, kind: SkeletonKind, look: Look): PixelGrid {
-  const pal = paletteOf(look, kind);
+function buildSkeleton(pose: Pose, kind: SkeletonKind): PixelGrid {
+  const pal = paletteOf(kind);
   const g = blank(SKELETON_SPRITE);
   const d = drawingOf(pose);
-  if (d === 'scatter') paintScatter(g, look, pal);
-  else if (d === 'pile') paintPile(g, look, pal);
-  else paintFigure(g, d, look, pal);
+  if (d === 'scatter') paintScatter(g, pal);
+  else if (d === 'pile') paintPile(g, pal);
+  else paintFigure(g, d, pal);
   return selectiveOutline(g, SKELETON_INK);
 }
 
@@ -710,5 +609,5 @@ export const SKELETON_ART: FoeArt<SkeletonKind> = {
 /** The elemental glow a kind gives off behind its ribs, or none. */
 export const SKELETON_AURA: Record<SkeletonKind, string | null> = { normal: null, fire: '#FF6020', ice: '#40D0F0' };
 
-/** The colour of a kind's eye light in a look, for the glow drawn over the socket. */
-export const skeletonEyeColour = (kind: SkeletonKind, look: Look): string => BONE[look][kind].E!;
+/** The colour of a kind's eye light, for the glow drawn over the socket. */
+export const skeletonEyeColour = (kind: SkeletonKind): string => BONE[kind].E!;

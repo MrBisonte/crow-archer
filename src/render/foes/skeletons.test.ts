@@ -1,7 +1,7 @@
 /**
  * The skeleton on the pose contract, checked as data (see ../grid-testkit.ts
- * for why a picture is not the assertion). Every pose of every kind in both
- * looks is built here, so a pose a runtime can ask for and the art cannot
+ * for why a picture is not the assertion). Every pose of every kind is built
+ * here, so a pose a runtime can ask for and the art cannot
  * draw fails by name.
  */
 
@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 import { SKELETON_ART, SKELETON_INK, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE } from './skeletons';
 import { MISSING } from './skeleton-kit';
-import { LOOKS, type Look } from '../heroes/looks';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 import { selectiveOutline, type PixelGrid } from '../pixel-grid';
@@ -58,121 +57,110 @@ describe('the skeleton, posed', () => {
   it('stands on the same ground point as the 14x24 frame did', () => {
     // The old frame drew its lowest row, the sole's outline, eight rows under
     // its origin (row 23 of 24, drawn at dy -15). This one does too.
-    const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal', 'a');
+    const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal');
     expect(bottomRow(g) - SKELETON_ORIGIN_ROW).toBe(23 - 15);
     expect(SKELETON_SPRITE).toEqual({ w: 30, h: 38 });
   });
 
   it('is 1.4x the old body: thirty-odd rows from crown to sole where there were twenty-three', () => {
-    // 23 rows at 1.4x is 32.2. The headgear sits two rows over the crown and
-    // the outline adds one above and one below, so the drawn extent may run
-    // four past that, and no more.
-    for (const look of LOOKS) {
-      const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal', look);
-      const body = bottomRow(g) - topRow(g) + 1;
-      expect(body).toBeGreaterThanOrEqual(Math.floor(23 * 1.4));
-      expect(body).toBeLessThanOrEqual(Math.ceil(23 * 1.4) + 4);
-    }
+    // 23 rows at 1.4x is 32.2. The hood sits two rows over the crown and the
+    // outline adds one above and one below, so the drawn extent may run four
+    // past that, and no more.
+    const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal');
+    const body = bottomRow(g) - topRow(g) + 1;
+    expect(body).toBeGreaterThanOrEqual(Math.floor(23 * 1.4));
+    expect(body).toBeLessThanOrEqual(Math.ceil(23 * 1.4) + 4);
   });
 
-  for (const look of LOOKS) {
-    for (const kind of SKELETON_KINDS) {
-      describe(`look ${look}, ${kind}`, () => {
-        for (const pose of ALL_POSES) {
-          it(`${poseKey(pose)} fills the frame and nothing outside it`, () => {
-            const g = SKELETON_ART.grid(pose, kind, look);
-            expect(gridSize(g)).toEqual(SKELETON_SPRITE);
-            expect(raggedRows(g)).toEqual([]);
-            expect(invalidColours(g)).toEqual([]);
-            expect(gridColours(g).has(MISSING)).toBe(false);
-            expect(countFilled(g)).toBeGreaterThan(150);
-          });
+  for (const kind of SKELETON_KINDS) {
+    describe(kind, () => {
+      for (const pose of ALL_POSES) {
+        it(`${poseKey(pose)} fills the frame and nothing outside it`, () => {
+          const g = SKELETON_ART.grid(pose, kind);
+          expect(gridSize(g)).toEqual(SKELETON_SPRITE);
+          expect(raggedRows(g)).toEqual([]);
+          expect(invalidColours(g)).toEqual([]);
+          expect(gridColours(g).has(MISSING)).toBe(false);
+          expect(countFilled(g)).toBeGreaterThan(150);
+        });
+      }
+
+      it('stands on the ground row in every standing pose', () => {
+        for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
+          expect(SKELETON_ART.grid(pose, kind)[36]!.some((c) => c !== null), poseKey(pose)).toBe(true);
         }
-
-        it('stands on the ground row in every standing pose', () => {
-          for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
-            expect(SKELETON_ART.grid(pose, kind, look)[36]!.some((c) => c !== null), poseKey(pose)).toBe(true);
-          }
-        });
-
-        it('keeps the shins apart on every walk and idle frame', () => {
-          // Daylight between the legs on the narrowest frame too: the outline
-          // pass turns a one- or two-column gap into one thick leg.
-          for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
-            const g = SKELETON_ART.grid(pose, kind, look);
-            for (const y of SHIN_ROWS) {
-              expect(runs(g[y]!), `${poseKey(pose)} row ${y}`).toBe(2);
-              expect(innerGap(g[y]!), `${poseKey(pose)} row ${y}`).toBeGreaterThanOrEqual(1);
-            }
-          }
-        });
-
-        it('moves on every walk frame: six drawings, not three repeated', () => {
-          const walks = ALL_POSES.filter((p) => p.kind === 'walk')
-            .map((p) => JSON.stringify(SKELETON_ART.grid(p, kind, look)));
-          expect(new Set(walks).size).toBe(6);
-        });
-
-        it('sways when standing: the idle frames are four drawings', () => {
-          const idles = ALL_POSES.filter((p) => p.kind === 'idle')
-            .map((p) => JSON.stringify(SKELETON_ART.grid(p, kind, look)));
-          expect(new Set(idles).size).toBe(4);
-        });
-
-        it('collapses into a heap: the last death frame lies low', () => {
-          const standing = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, kind, look);
-          const heap = SKELETON_ART.grid({ kind: 'death', frame: 3 }, kind, look);
-          // Nothing of the heap rises above the standing skeleton's waist.
-          expect(topRow(heap)).toBeGreaterThan(topRow(standing) + 15);
-          expect(bottomRow(heap)).toBe(bottomRow(standing));
-        });
-
-        it('lies whole on the ground in the last death frame: nothing cut, the heap on the ground row', () => {
-          const heap = SKELETON_ART.grid({ kind: 'death', frame: 3 }, kind, look);
-          const h = heap.length, w = heap[0]!.length;
-          // A body cell on the frame's edge was cut there: its outline, and
-          // anything below it, fell off the grid.
-          const cut: string[] = [];
-          heap.forEach((row, y) => row.forEach((c, x) => {
-            const onEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-            if (c && onEdge && !isOutline(heap, x, y)) cut.push(`${x},${y}`);
-          }));
-          expect(cut).toEqual([]);
-          const bodyRows = heap.map((row, y) => (row.some((c, x) => c && !isOutline(heap, x, y)) ? y : -1));
-          expect(Math.max(...bodyRows)).toBe(GROUND_ROW);
-        });
-
-        it('has its eyes lit while it stands, and out once it is a heap', () => {
-          for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'attack')) {
-            const eyes = SKELETON_ART.eyes(pose, kind, look);
-            expect(eyes, poseKey(pose)).toHaveLength(2);
-            for (const e of eyes) {
-              expect(Math.abs(e.x)).toBeLessThan(SKELETON_SPRITE.w / 2);
-              expect(e.y).toBeLessThan(0);
-            }
-          }
-          expect(SKELETON_ART.eyes({ kind: 'death', frame: 3 }, kind, look)).toEqual([]);
-        });
-
-        it('is built once per pose, then reused', () => {
-          const pose = ALL_POSES[0]!;
-          expect(SKELETON_ART.grid(pose, kind, look)).toBe(SKELETON_ART.grid(pose, kind, look));
-        });
       });
-    }
+
+      it('keeps the shins apart on every walk and idle frame', () => {
+        // Daylight between the legs on the narrowest frame too: the outline
+        // pass turns a one- or two-column gap into one thick leg.
+        for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+          const g = SKELETON_ART.grid(pose, kind);
+          for (const y of SHIN_ROWS) {
+            expect(runs(g[y]!), `${poseKey(pose)} row ${y}`).toBe(2);
+            expect(innerGap(g[y]!), `${poseKey(pose)} row ${y}`).toBeGreaterThanOrEqual(1);
+          }
+        }
+      });
+
+      it('moves on every walk frame: six drawings, not three repeated', () => {
+        const walks = ALL_POSES.filter((p) => p.kind === 'walk')
+          .map((p) => JSON.stringify(SKELETON_ART.grid(p, kind)));
+        expect(new Set(walks).size).toBe(6);
+      });
+
+      it('sways when standing: the idle frames are four drawings', () => {
+        const idles = ALL_POSES.filter((p) => p.kind === 'idle')
+          .map((p) => JSON.stringify(SKELETON_ART.grid(p, kind)));
+        expect(new Set(idles).size).toBe(4);
+      });
+
+      it('collapses into a heap: the last death frame lies low', () => {
+        const standing = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, kind);
+        const heap = SKELETON_ART.grid({ kind: 'death', frame: 3 }, kind);
+        // Nothing of the heap rises above the standing skeleton's waist.
+        expect(topRow(heap)).toBeGreaterThan(topRow(standing) + 15);
+        expect(bottomRow(heap)).toBe(bottomRow(standing));
+      });
+
+      it('lies whole on the ground in the last death frame: nothing cut, the heap on the ground row', () => {
+        const heap = SKELETON_ART.grid({ kind: 'death', frame: 3 }, kind);
+        const h = heap.length, w = heap[0]!.length;
+        // A body cell on the frame's edge was cut there: its outline, and
+        // anything below it, fell off the grid.
+        const cut: string[] = [];
+        heap.forEach((row, y) => row.forEach((c, x) => {
+          const onEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+          if (c && onEdge && !isOutline(heap, x, y)) cut.push(`${x},${y}`);
+        }));
+        expect(cut).toEqual([]);
+        const bodyRows = heap.map((row, y) => (row.some((c, x) => c && !isOutline(heap, x, y)) ? y : -1));
+        expect(Math.max(...bodyRows)).toBe(GROUND_ROW);
+      });
+
+      it('has its eyes lit while it stands, and out once it is a heap', () => {
+        for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'attack')) {
+          const eyes = SKELETON_ART.eyes(pose, kind);
+          expect(eyes, poseKey(pose)).toHaveLength(2);
+          for (const e of eyes) {
+            expect(Math.abs(e.x)).toBeLessThan(SKELETON_SPRITE.w / 2);
+            expect(e.y).toBeLessThan(0);
+          }
+        }
+        expect(SKELETON_ART.eyes({ kind: 'death', frame: 3 }, kind)).toEqual([]);
+      });
+
+      it('is built once per pose, then reused', () => {
+        const pose = ALL_POSES[0]!;
+        expect(SKELETON_ART.grid(pose, kind)).toBe(SKELETON_ART.grid(pose, kind));
+      });
+    });
   }
 
-  it('draws two designs, not one in two colours', () => {
-    const idle = (look: Look) => mask(SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal', look));
-    expect(idle('a')).not.toBe(idle('b'));
-  });
-
   it('draws the three kinds as one body in three materials', () => {
-    for (const look of LOOKS) {
-      const of = (kind: (typeof SKELETON_KINDS)[number]) => SKELETON_ART.grid({ kind: 'walk', frame: 2 }, kind, look);
-      expect(mask(of('fire'))).toBe(mask(of('normal')));
-      expect(mask(of('ice'))).toBe(mask(of('normal')));
-      expect(JSON.stringify(of('fire'))).not.toBe(JSON.stringify(of('normal')));
-    }
+    const of = (kind: (typeof SKELETON_KINDS)[number]) => SKELETON_ART.grid({ kind: 'walk', frame: 2 }, kind);
+    expect(mask(of('fire'))).toBe(mask(of('normal')));
+    expect(mask(of('ice'))).toBe(mask(of('normal')));
+    expect(JSON.stringify(of('fire'))).not.toBe(JSON.stringify(of('normal')));
   });
 });
