@@ -13,7 +13,6 @@ import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-gri
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
 import type { Tint } from '../heroes/hero-art';
-import type { Look } from '../heroes/looks';
 
 /** One letter per tone. `.` in a stamp is transparent. */
 export type Palette = Readonly<Record<string, string>>;
@@ -83,31 +82,36 @@ export const blank = (s: { readonly w: number; readonly h: number }): PixelGrid 
 
 /**
  * A grid builder wrapped in a module-level cache keyed by everything that
- * varies: the look, the kind, and the pose.
+ * varies: the kind and the pose.
  *
  * `stamps.get` returns a cached canvas without calling its painter, so a grid
  * built per frame is built and thrown away every frame. See `CLAUDE.md`.
  */
 export function memoFoe<K extends string>(
-  build: (pose: Pose, kind: K, look: Look) => PixelGrid,
-): (pose: Pose, kind: K, look: Look) => PixelGrid {
+  build: (pose: Pose, kind: K) => PixelGrid,
+): (pose: Pose, kind: K) => PixelGrid {
   const cache = new Map<string, PixelGrid>();
-  return (pose, kind, look) => {
-    const key = `${look}|${kind}|${poseKey(pose)}`;
+  return (pose, kind) => {
+    const key = `${kind}|${poseKey(pose)}`;
     let grid = cache.get(key);
     if (!grid) {
-      grid = build(pose, kind, look);
+      grid = build(pose, kind);
       cache.set(key, grid);
     }
     return grid;
   };
 }
 
-/** A posed foe's drawing: its frame, the row on its origin, and its grids. */
+/** A posed foe's drawing: its frame, the cell on its origin, and its grids. */
 export interface FoeArt<K extends string> {
   /** The first part of every cache key it makes. */
   readonly name: string;
   readonly sprite: { readonly w: number; readonly h: number };
+  /**
+   * The grid column drawn on the body's origin. Not always the frame's
+   * centre: a frame can carry more room on the side a weapon swings to.
+   */
+  readonly originCol: number;
   /** The grid row drawn on the body's origin. */
   readonly originRow: number;
   /**
@@ -116,26 +120,26 @@ export interface FoeArt<K extends string> {
    */
   readonly strideCyclePx: number;
   /** The body in `pose`. Memoized. */
-  grid(pose: Pose, kind: K, look: Look): PixelGrid;
+  grid(pose: Pose, kind: K): PixelGrid;
   /** Where the glowing eyes sit in `pose`, in pixels from the origin, facing +x. */
-  eyes(pose: Pose, kind: K, look: Look): readonly Cell[];
+  eyes(pose: Pose, kind: K): readonly Cell[];
 }
 
 /** The cached canvas for a posed foe, and where to draw it relative to the origin. */
 export function foeCanvas<K extends string>(
-  art: FoeArt<K>, pose: Pose, kind: K, look: Look, tint: Tint,
+  art: FoeArt<K>, pose: Pose, kind: K, tint: Tint,
 ): { canvas: HTMLCanvasElement; dx: number; dy: number } {
   const { w, h } = art.sprite;
-  const grid = art.grid(pose, kind, look);
-  const key = `${art.name}|${look}|${kind}|${poseKey(pose)}`;
+  const grid = art.grid(pose, kind);
+  const key = `${art.name}|${kind}|${poseKey(pose)}`;
   const canvas = tint.kind === 'flat'
     ? spriteFlashCanvas(key, grid, w, h, tint.colour)
     : spriteCanvas(key, grid, w, h);
-  return { canvas, dx: -w / 2, dy: -art.originRow };
+  return { canvas, dx: -art.originCol, dy: -art.originRow };
 }
 
-/** Converts a grid cell to pixels from the origin, for a sprite of `w` columns on `originRow`. */
-export const fromOrigin = (c: Cell, w: number, originRow: number): Cell => ({ x: c.x - w / 2, y: c.y - originRow });
+/** Converts a grid cell to pixels from the origin, for a sprite with its origin on `originCol`, `originRow`. */
+export const fromOrigin = (c: Cell, originCol: number, originRow: number): Cell => ({ x: c.x - originCol, y: c.y - originRow });
 
 // ── The contact attack ─────────────────────────────────────────────────────
 

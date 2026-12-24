@@ -1,5 +1,5 @@
 /**
- * The maze rat, in profile facing +x, in every pose and in two looks.
+ * The maze rat, the grey sewer rat, in profile facing +x, in every pose.
  *
  * The body is 1.4x the 14x10 it shipped at. The frame is 34x18, wider and
  * taller than the body, so the tail trails, a lunge reaches forward and a rat
@@ -7,20 +7,15 @@
  * rows under the origin row 13, as row 9 stood two under the old frame's
  * origin, so the feet keep the same world point. The hitbox is unchanged.
  *
- * The maze floor is a dark warm flagstone (`#2a2622`, `MAZE_TILE_PAINTERS`),
- * so both looks keep their lit fur well above it in value and the outline
- * ink below it:
- *
- * - **A, the sewer rat.** Sleek grey fur, a pale belly, pink ears, paws and
- *   tail, black bead eyes with a glint.
- * - **B, the plague rat.** Mangy brown fur in ragged tufts along the spine,
- *   bald scabbed patches, a torn ear, a kinked tail and red eyes.
+ * Sleek grey fur, a pale belly, pink ears, paws and tail, black bead eyes
+ * with a glint. The maze floor is a dark warm flagstone (`#2a2622`,
+ * `MAZE_TILE_PAINTERS`), so the lit fur sits well above it in value and the
+ * outline ink below it.
  */
 
 import { makePixelGrid, pixelEllipse, pixelRect, selectiveOutline, setPixel, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import type { Look } from '../heroes/looks';
-import { blank, fromOrigin, memoFoe, rod, stamp, type Cell, type FoeArt, type Palette } from './skeleton-kit';
+import { blank, fromOrigin, memoFoe, rod, type Cell, type FoeArt, type Palette } from './skeleton-kit';
 
 /** A rat has one kind. The type exists so it shares the skeleton's art contract. */
 export type RatKind = 'rat';
@@ -34,6 +29,9 @@ export const RAT_SPRITE = { w: 34, h: 18 } as const;
  */
 const OX = 4;
 
+/** The grid column on the body's origin: the frame's centre. */
+export const RAT_ORIGIN_COL = RAT_SPRITE.w / 2;
+
 /** The grid row on the body's origin. The paws stand on row 15, two below it. */
 export const RAT_ORIGIN_ROW = 13;
 
@@ -44,20 +42,12 @@ const GROUND = 15;
 //
 // `1 2 3 4` are the fur ramp, lit to dark, from the upper left. `P p o` the
 // bare pink skin of ears, paws and nose, `L l` the tail's scaled skin, `E e`
-// the eye and its glint, `T` the teeth, `X x` look B's mange (bald skin and
-// scab).
+// the eye and its glint, `T` the teeth.
 
-const PALETTES: Record<Look, Palette> = {
-  a: {
-    1: '#C0C0BA', 2: '#94948E', 3: '#6A6A66', 4: '#42423F',
-    P: '#F2AEAC', p: '#CC8286', o: '#8E5258', L: '#C49A98', l: '#8A6466',
-    E: '#0C0C0E', e: '#FFFFFF', T: '#F6F0D0', X: '#94948E', x: '#6A6A66',
-  },
-  b: {
-    1: '#BC9464', 2: '#926A40', 3: '#684828', 4: '#3E2A16',
-    P: '#D8988E', p: '#AE6E66', o: '#764440', L: '#B4867C', l: '#7A504A',
-    E: '#FF3A1C', e: '#FFD8A0', T: '#E8D8A0', X: '#C09484', x: '#8A3428',
-  },
+const PALETTE: Palette = {
+  1: '#C0C0BA', 2: '#94948E', 3: '#6A6A66', 4: '#42423F',
+  P: '#F2AEAC', p: '#CC8286', o: '#8E5258', L: '#C49A98', l: '#8A6466',
+  E: '#0C0C0E', e: '#FFFFFF', T: '#F6F0D0',
 };
 
 const INK = '#0A0806';
@@ -218,25 +208,24 @@ function bodyMask(f: Figure): { mask: PixelGrid; head: Cell } {
   return { mask: m, head };
 }
 
-function paintRat(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
+function paintRat(g: PixelGrid, f: Figure, pal: Palette): void {
   const { mask, head } = bodyMask(f);
   const hip: Cell = { x: 9 + f.x + OX, y: 10 - f.rise };
   const shoulder: Cell = { x: 16 + f.x + OX + f.stretch, y: 10 - f.rise };
 
   // ---- behind the body: the tail, the far legs ------------------------------
-  paintTail(g, { x: 5 + f.x + OX, y: 10 - f.rise }, f.tail, look, pal);
+  paintTail(g, { x: 5 + f.x + OX, y: 10 - f.rise }, f.tail, pal);
   paintLeg(g, hip, f.paws[0], pal[3]!, pal[4]!, pal.p!, 'hind');
   paintLeg(g, shoulder, f.paws[2], pal[3]!, pal[4]!, pal.p!, 'fore');
 
   // ---- the body -------------------------------------------------------------
   shadeMask(g, mask, pal);
-  if (look === 'b') paintMange(g, f, mask, pal);
 
   // ---- the near legs, in front ---------------------------------------------
   paintLeg(g, hip, f.paws[1], pal[2]!, pal[3]!, pal.P!, 'hind');
   paintLeg(g, shoulder, f.paws[3], pal[2]!, pal[3]!, pal.P!, 'fore');
 
-  paintHead(g, head, f, look, pal);
+  paintHead(g, head, f, pal);
 }
 
 /** Which pair a leg belongs to: a hind leg has a long foot, a fore leg a small paw. */
@@ -251,14 +240,12 @@ function paintLeg(g: PixelGrid, from: Cell, p: Paw, lit: string, dark: string, s
 }
 
 /** The head's details: ear, eye, nose, teeth, whiskers' roots. */
-function paintHead(g: PixelGrid, head: Cell, f: Figure, look: Look, pal: Palette): void {
+function paintHead(g: PixelGrid, head: Cell, f: Figure, pal: Palette): void {
   // The ear: a round pink cup on top of the head, laid back when it flinches.
   const ear = f.ears === 'up' ? { x: head.x - 2, y: head.y - 2 } : { x: head.x - 4, y: head.y };
   pixelRect(g, ear.x, ear.y, 3, 3, pal[3]!);
   pixelRect(g, ear.x, ear.y, 2, 2, pal.P!);
   setPixel(g, ear.x, ear.y, pal[1]!);
-  // Look B's ear is torn: a notch out of its rim.
-  if (look === 'b') setPixel(g, ear.x + 2, ear.y, pal.x!);
   // The eye: two cells, the glint up and forward.
   const eye = { x: head.x + 1, y: head.y + 1 };
   if (f.eye === 'open') {
@@ -289,15 +276,14 @@ function paintHead(g: PixelGrid, head: Cell, f: Figure, look: Look, pal: Palette
  * The tail, from the rump back along the floor and up at the tip.
  *
  * Two cells thick its whole length: a one-cell tail arrives on screen as
- * dashes. Look B's carries a kink a third of the way along.
+ * dashes.
  */
-function paintTail(g: PixelGrid, root: Cell, tipRise: number, look: Look, pal: Palette): void {
+function paintTail(g: PixelGrid, root: Cell, tipRise: number, pal: Palette): void {
   const pts: Cell[] = [];
   for (let i = 0; i <= 8; i++) {
     const t = i / 8;
     const x = Math.round(root.x - t * 6);
-    let y = Math.round(root.y + 2.5 * Math.sin(t * Math.PI * 0.8) - t * tipRise);
-    if (look === 'b' && i === 3) y -= 1;
+    const y = Math.round(root.y + 2.5 * Math.sin(t * Math.PI * 0.8) - t * tipRise);
     // It lies along the floor rather than through it: the paws own the floor row.
     pts.push({ x, y: Math.min(y, GROUND - 3) });
   }
@@ -306,36 +292,12 @@ function paintTail(g: PixelGrid, root: Cell, tipRise: number, look: Look, pal: P
   pixelRect(g, root.x, root.y, 2, 2, pal[3]!);
 }
 
-/**
- * One mange tuft, in fur ramp letters, standing on the back's top row: two
- * cells square, lit at its tip. A one-cell spike does not reach the screen.
- */
-export const MANGE_TUFT: readonly string[] = ['23', '33'];
-
-/** Look B's mange: spiky tufts along the spine and bald patches on the flank, scabbed along the lower edge. */
-function paintMange(g: PixelGrid, f: Figure, mask: PixelGrid, pal: Palette): void {
-  // Tufts: every fourth column of the back raises one, two columns of
-  // daylight between each so the outline does not weld them into a ridge.
-  for (let x = 6 + f.x + OX; x <= 15 + f.x + OX; x += 4) {
-    const top = mask.findIndex((row) => Boolean(row[x]));
-    if (top < 0) continue;
-    stamp(g, MANGE_TUFT, x, top - 2, pal);
-  }
-  // Bald patches with a scab in each.
-  for (const [dx, dy] of [[8, 9], [13, 11]] as const) {
-    const x = dx + f.x + OX, y = dy - f.rise;
-    if (!mask[y]?.[x]) continue;
-    pixelRect(g, x, y, 3, 2, pal.X!);
-    pixelRect(g, x, y + 1, 2, 1, pal.x!);
-  }
-}
-
 // ── Upside down ─────────────────────────────────────────────────────────────
 
 /** The rat flipped onto its back, lifted `rise` rows off the floor. */
-function paintFlipped(g: PixelGrid, f: Figure, look: Look, pal: Palette, rise: number): void {
+function paintFlipped(g: PixelGrid, f: Figure, pal: Palette, rise: number): void {
   const up = makePixelGrid(RAT_SPRITE.w, RAT_SPRITE.h);
-  paintRat(up, f, look, pal);
+  paintRat(up, f, pal);
   // The back's lowest row once turned over is its highest row standing.
   const top = up.findIndex((row) => row.some((c) => c !== null));
   const h = RAT_SPRITE.h;
@@ -379,12 +341,11 @@ function deathDrawing(f: DeathFrame): Drawing {
   }
 }
 
-function buildRat(pose: Pose, _kind: RatKind, look: Look): PixelGrid {
-  const pal = PALETTES[look];
+function buildRat(pose: Pose, _kind: RatKind): PixelGrid {
   const g = blank(RAT_SPRITE);
   const d = drawingOf(pose);
-  if (d.kind === 'flipped') paintFlipped(g, d.figure, look, pal, d.rise);
-  else paintRat(g, d.figure, look, pal);
+  if (d.kind === 'flipped') paintFlipped(g, d.figure, PALETTE, d.rise);
+  else paintRat(g, d.figure, PALETTE);
   return selectiveOutline(g, INK);
 }
 
@@ -400,12 +361,10 @@ function eyeCells(pose: Pose): Cell[] {
 export const RAT_ART: FoeArt<RatKind> = {
   name: 'rat',
   sprite: RAT_SPRITE,
+  originCol: RAT_ORIGIN_COL,
   originRow: RAT_ORIGIN_ROW,
   // A short, quick scurry: at 215 px/s, four and a half strides a second.
   strideCyclePx: 48,
   grid: memoFoe(buildRat),
-  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, RAT_SPRITE.w, RAT_ORIGIN_ROW)),
+  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, RAT_ORIGIN_COL, RAT_ORIGIN_ROW)),
 };
-
-/** The colour of the eye light in a look: look B's red eyes glow, look A's black ones only glint. */
-export const ratEyeGlow = (look: Look): string | null => (look === 'b' ? PALETTES.b.E! : null);

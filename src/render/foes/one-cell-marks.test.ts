@@ -8,7 +8,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { CROW_WINGS, WING_POSITIONS } from './crow-wings';
-import { MANGE_TUFT } from './rats';
 
 /**
  * Every filled cell of a stamp that is one cell across, as `x,y`: no filled
@@ -31,10 +30,6 @@ describe('hand-drawn foe marks are two cells across at least', () => {
     expect(thinCells(['22', '22'])).toEqual([]);
     expect(thinCells(['2.', '32'])).toEqual(['0,0', '1,1']);
     expect(thinCells(['22', '..', '.3'])).toEqual(['0,0', '1,0', '1,2']);
-  });
-
-  it('the plague rat mange tuft', () => {
-    expect(thinCells(MANGE_TUFT)).toEqual([]);
   });
 
   for (const position of WING_POSITIONS) {

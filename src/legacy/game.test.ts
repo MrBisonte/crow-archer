@@ -2822,7 +2822,7 @@ describe('walk cycles keep their limbs apart', () => {
       expect(row.frames).toEqual(poses);
       const art = name === 'skeleton' ? SKELETON_ART : RAT_ART;
       for (const kind of row.kinds) {
-        expect(gridOf(name, kind, 'walk2')).toBe(art.grid({ kind: 'walk', frame: 2 }, kind as never, 'a'));
+        expect(gridOf(name, kind, 'walk2')).toBe(art.grid({ kind: 'walk', frame: 2 }, kind as never));
       }
     }
     expect(SPRITES.find((s) => s.name === 'skeleton')!.kinds).toEqual(['normal', 'fire', 'ice']);
