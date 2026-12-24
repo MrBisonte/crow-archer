@@ -9823,7 +9823,8 @@ function updateCommander(dt) {
 
   const dx = player.x - b.x, dy = player.y - b.y;
   const dist = Math.hypot(dx, dy) || 1;
-  b.facing = dx >= 0 ? 1 : -1;
+  // He faces the hero, except on a charge, where he faces the way he rides.
+  b.facing = (b.charge > 0 ? Math.cos(b.chargeAngle) : dx) >= 0 ? 1 : -1;
 
   if (dist < CONFIG.commanderContactReach) damagePlayer(CONFIG.commanderContactDamage);
 
