@@ -22,6 +22,7 @@
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
 import { memoFoe, stamp } from '../paint-kit';
 import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
+import { fadeOut } from '../fade';
 import {
   ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
   WALK_FRAMES,
@@ -789,7 +790,7 @@ export function crowFallPose(secsDown: number): Pose {
 
 /** How opaque a fallen crow is `secsDown` after it was killed: whole, then fading out. */
 export function crowFallAlpha(secsDown: number): number {
-  return Math.max(0, Math.min(1, (CROW_FALL_SECS - secsDown) / CROW_FADE_SECS));
+  return fadeOut(secsDown, CROW_FALL_SECS, CROW_FADE_SECS);
 }
 
 /**

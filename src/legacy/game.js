@@ -96,6 +96,7 @@ import { paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas } from '../render/heroes/hero-art';
 import { TRUE_COLOURS, WHITE_FLASH, posedCanvas } from '../render/posed-canvas';
+import { ageOut, fadeOut } from '../render/fade';
 import {
   CROW_ART, CROW_SPRITE, KING_ART, KING_SPRITE, birdCanvas,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
@@ -3560,10 +3561,7 @@ function tickUltimate(dt, movedPx) {
     headshotTrail.timer -= dt;
     if (headshotTrail.timer <= 0) headshotTrail = null;
   }
-  for (let i = rainHits.length - 1; i >= 0; i--) {
-    rainHits[i].t += dt;
-    if (rainHits[i].t >= RAIN_HIT_SECS) rainHits.splice(i, 1);
-  }
+  ageOut(rainHits, 't', RAIN_HIT_SECS, dt);
   equippedUltimate()?.tick?.(dt, movedPx);
   if (ultimateCD <= 0) return;
   const charge = ULTIMATE_CHARGE[selectedChar]?.() || 0;
@@ -3964,15 +3962,6 @@ function drawAbilityFx() {
       progress: 1 - knightDash.timer / CONFIG.knightChargeDashDuration,
       tick: 1 - knightChargeTick / CONFIG.knightChargeTickRate,
     });
-  }
-}
-
-/** Ages every timed effect in `list` by `dt`, dropping the ones `secs` old:
- *  a blast, a hit flare. */
-function ageOut(list, secs, dt) {
-  for (let i = list.length - 1; i >= 0; i--) {
-    list[i].t += dt;
-    if (list[i].t >= secs) list.splice(i, 1);
   }
 }
 
@@ -7683,8 +7672,7 @@ function killSoldier(j) {
  * which is what makes stepping off that line the answer.
  */
 function updateSoldiers(dt) {
-  for (const f of fallenSoldiers) f.secs += dt;
-  fallenSoldiers = fallenSoldiers.filter((f) => f.secs < FALLEN_SOLDIER_SECS);
+  ageOut(fallenSoldiers, 'secs', FALLEN_SOLDIER_SECS, dt);
   if (bossDeathSeq) return;
   for (let i = soldiers.length - 1; i >= 0; i--) {
     const s = soldiers[i];
@@ -13148,10 +13136,7 @@ function drawCrow(c) {
 let crowFalls = [];
 
 function updateCrowFalls(dt) {
-  for (let i = crowFalls.length - 1; i >= 0; i--) {
-    crowFalls[i].secs += dt;
-    if (crowFalls[i].secs >= CROW_FALL_SECS) crowFalls.splice(i, 1);
-  }
+  ageOut(crowFalls, 'secs', CROW_FALL_SECS, dt);
 }
 
 function drawCrowFalls() {
@@ -13268,8 +13253,8 @@ function leaveSkeletonRemains(s) {
 }
 
 function ageSkeletonRemains(dt) {
-  for (const r of skeletonRemains) r.secsDown += dt;
-  skeletonRemains = skeletonRemains.filter((r) => r.of === skeletons && r.secsDown < REMAINS_SECS);
+  ageOut(skeletonRemains, 'secsDown', REMAINS_SECS, dt);
+  skeletonRemains = skeletonRemains.filter((r) => r.of === skeletons);
 }
 
 function drawSkeletonRemains(r) {
@@ -13423,9 +13408,8 @@ function drawSoldierShadow() {
 
 /** A soldier killed a moment ago, falling, then fading from the floor. */
 function drawFallenSoldier(f) {
-  const fade = Math.min(1, (FALLEN_SOLDIER_SECS - f.secs) / FALLEN_SOLDIER_FADE_SECS);
   ctx.save();
-  ctx.globalAlpha = Math.max(0, fade);
+  ctx.globalAlpha = fadeOut(f.secs, FALLEN_SOLDIER_SECS, FALLEN_SOLDIER_FADE_SECS);
   ctx.translate(f.x, f.y + CONFIG.hudHeight);
   drawSoldierShadow();
   if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
@@ -13455,8 +13439,7 @@ function drawFallenGuard(f) {
   const pose = selectPose({
     life: down(secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
   });
-  const fade = Math.min(1, (GUARD_FALLEN_SECS - secsDown) / GUARD_FALLEN_FADE);
-  ctx.globalAlpha = Math.max(0, fade);
+  ctx.globalAlpha = fadeOut(secsDown, GUARD_FALLEN_SECS, GUARD_FALLEN_FADE);
   paintGuardBody(f.x, f.y + CONFIG.hudHeight, f.kind, f.rank, f.team, f.facing, pose, false);
   ctx.globalAlpha = 1;
 }
@@ -13852,7 +13835,7 @@ function crowKingPoseOf(b) {
 function drawCrowKingFall(seq) {
   const pose = kingPose({ life: { kind: 'down', secsDown: seq.timer }, hurt: UNHURT, act: FLY, wingPhase: 0, clock: loopT });
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, (1.2 - seq.timer) / 0.3));
+  ctx.globalAlpha = fadeOut(seq.timer, 1.2, 0.3);
   ctx.translate(seq.bx, seq.by + CONFIG.hudHeight);
   ctx.scale(-(boss.facing || 1), 1);
   const body = birdCanvas(KING_ART, 'crowking', pose, TRUE_COLOURS);
@@ -16947,7 +16930,7 @@ function stepGame(dt) {
       // cannot be finished. Found by playing it.
       if (bossDeathSeq) updateBossDeath(dt);
       updateHostileBolts(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection(); updateEscalation(dt);
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
@@ -16955,14 +16938,14 @@ function stepGame(dt) {
       break;
 
     case 'boss_entrance':
-      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt);
+      updateBossEntrance(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt);
       break;
 
     case 'boss_fight':
       if (keys['Escape']) { pausedFrom='boss_fight'; transitionTo('paused'); keys['Escape']=false; break; }
       gameTime += dt;
       updateFOV(); updatePlayer(dt); updateArrows(dt); updateDynamites(dt); updateSatchels(dt); updateCrows(dt); updateSkeletons(dt);
-      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, BLAST_SECS, dt); ageOut(hitFx, HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection();
+      updatePickups(dt); updateParticles(dt); updateShockRings(dt); ageOut(blasts, 't', BLAST_SECS, dt); ageOut(hitFx, 't', HIT_FX_SECS, dt); updateNets(dt); updateNetMats(dt); updateFloaters(dt); updateCrowFalls(dt); updateFires(dt); checkPickupCollection();
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }

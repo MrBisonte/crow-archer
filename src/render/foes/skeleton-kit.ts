@@ -12,6 +12,7 @@
 import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-grid';
 import { lineCells, type Cell } from '../paint-kit';
 import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
+import { fadeOut } from '../fade';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
 
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
@@ -112,7 +113,5 @@ export const REMAINS_FADE_SECS = 0.5;
 
 /** How opaque remains are `secsDown` seconds after the kill: solid, then a fade, then gone. */
 export function remainsAlpha(secsDown: number): number {
-  const left = REMAINS_SECS - secsDown;
-  if (left <= 0) return 0;
-  return Math.min(1, left / REMAINS_FADE_SECS);
+  return fadeOut(secsDown, REMAINS_SECS, REMAINS_FADE_SECS);
 }
