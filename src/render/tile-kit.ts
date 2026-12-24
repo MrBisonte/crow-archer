@@ -8,7 +8,7 @@
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
+import { makePixelGrid, pixelEllipse, pixelRect, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
 
 /** Logical resolution every tile paints at, blown up to fill the real tile
  * size — chunkier than a character sprite on purpose: tiles repeat across
@@ -17,13 +17,6 @@ import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from
 export const TILE_GRID = 16;
 
 const N = TILE_GRID;
-
-/**
- * Width in canvas px of the bank a pool tile keeps along each side that faces
- * land. The live water pass leaves it uncovered, so the static WATER painter's
- * bank shows; two art pixels at TILE_GRID 16.
- */
-export const SHORE = 4;
 
 /**
  * The tile at an offset from the one being painted, or undefined off the grid.
@@ -100,33 +93,43 @@ function commonestOpaque(grid: PixelGrid): string | null {
 }
 
 /** A rect of one colour, built up row by row while each next row repeats its run. */
-interface RunRect { x0: number; x1: number; y0: number; y1: number; c: string }
+export interface RunRect { readonly x0: number; readonly x1: number; readonly y0: number; y1: number; readonly c: string }
+
+/** The rects a painted tile blits to, in drawing order: the base over the whole tile, then the merged runs. */
+export function tileRects(grid: PixelGrid): RunRect[] {
+  const base = commonestOpaque(grid);
+  const out: RunRect[] = [];
+  if (base) out.push({ x0: 0, x1: grid[0]!.length, y0: 0, y1: grid.length, c: base });
+  let above: (RunRect | undefined)[] = [];
+  for (const [y, row] of grid.entries()) {
+    const here: (RunRect | undefined)[] = [];
+    for (let x = 0; x < row.length;) {
+      const c = row[x]!;
+      let end = x + 1;
+      while (end < row.length && row[end] === c) end++;
+      if (c !== null && c !== base) {
+        const up = above[x];
+        const rect = up && up.x1 === end && up.c === c ? up : { x0: x, x1: end, y0: y, y1: y, c };
+        if (rect !== up) out.push(rect);
+        rect.y1 = y + 1;
+        here[x] = rect;
+      }
+      x = end;
+    }
+    above = here;
+  }
+  return out;
+}
+
+/** The most rects a tile may cost to blit: tiles.test.ts holds every tile of every map under 80. */
+export const MOST_FILLS = 79;
+
+/** How many rects a painted tile costs to blit. */
+export const fillsOf = (grid: PixelGrid): number => tileRects(grid).length;
 
 /** Blits a grid as the base fill plus merged runs; see paintTile. */
 function blitMerged(g: CanvasRenderingContext2D, grid: PixelGrid, x: number, y: number, scale: number): void {
-  const base = commonestOpaque(grid);
-  const w = grid[0]?.length ?? 0;
-  const out: RunRect[] = [];
-  if (base) out.push({ x0: 0, x1: w, y0: 0, y1: grid.length, c: base });
-  let open = new Map<string, RunRect>();
-  for (const [ry, row] of grid.entries()) {
-    const next = new Map<string, RunRect>();
-    for (let rx = 0; rx < row.length;) {
-      const c = row[rx] ?? null;
-      let end = rx + 1;
-      while (end < row.length && row[end] === c) end++;
-      if (c !== null && c !== base) {
-        const key = `${rx},${end},${c}`;
-        const rect = open.get(key) ?? { x0: rx, x1: end, y0: ry, y1: ry, c };
-        if (!open.has(key)) out.push(rect);
-        rect.y1 = ry + 1;
-        next.set(key, rect);
-      }
-      rx = end;
-    }
-    open = next;
-  }
-  for (const r of out) {
+  for (const r of tileRects(grid)) {
     g.fillStyle = r.c;
     g.fillRect(x + r.x0 * scale, y + r.y0 * scale, (r.x1 - r.x0) * scale, (r.y1 - r.y0) * scale);
   }
@@ -155,6 +158,41 @@ export function hash01(seed: number, salt: number): number {
   h = Math.imul(h, 0xc2b2ae35);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+/** One seed from two whole numbers, for something that spans tiles: the same whichever tile asks. */
+export const latticeSeed = (x: number, y: number): number => Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+
+/** A step from 0 to 1 with no corner at either end, so the knots of a noise do not show as a grid. */
+export const eased = (t: number): number => t * t * (3 - 2 * t);
+
+/**
+ * Smooth noise in [0, 1) at a map pixel, with features about `cell` pixels wide.
+ * What follows it grows across tiles and never stops at a tile border.
+ */
+export function smoothNoise(x: number, y: number, cell: number, salt: number): number {
+  const gx = x / cell, gy = y / cell, ix = Math.floor(gx), iy = Math.floor(gy);
+  const tx = eased(gx - ix), ty = eased(gy - iy);
+  const a = hash01(latticeSeed(ix, iy), salt), b = hash01(latticeSeed(ix + 1, iy), salt);
+  const c = hash01(latticeSeed(ix, iy + 1), salt), d = hash01(latticeSeed(ix + 1, iy + 1), salt);
+  return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+}
+
+const _shades = new Map<number, Map<string, string>>();
+
+/** A colour scaled toward black, kept: a repaint asks for the same few thousands of times. */
+export function shade(c: string, k: number): string {
+  let byColour = _shades.get(k);
+  if (!byColour) { byColour = new Map(); _shades.set(k, byColour); }
+  let out = byColour.get(c);
+  if (!out) { out = shadeHex(c, k); byColour.set(c, out); }
+  return out;
+}
+
+/** Darkens a cell already painted in a hex colour, so what lies there still shows in the shadow. */
+export function dim(grid: PixelGrid, x: number, y: number, k: number): void {
+  const c = grid[y]?.[x];
+  if (c?.startsWith('#')) setPixel(grid, x, y, shade(c, k));
 }
 
 /** A whole number in [0, n) from the seed and a salt. */
@@ -332,15 +370,56 @@ export function openSides(at: TileAt, kind: TileId): ReadonlySet<Side> {
   }));
 }
 
-/** Width of a pool's bank in art pixels: SHORE canvas px at two canvas px per art pixel. */
+/** Width of a pool's bank in art pixels, along each side that faces land. */
 export const BANK_PX = 2;
+
+/** Where two banks meet, how many more cells each row of water gives up, from the bank inward. */
+const WATER_CUT = [4, 3, 2, 1] as const;
+
+/** There too, how many cells of each row are floor, from the tile's edge inward. */
+const FLOOR_CUT = [6, 4, 3, 2, 1, 1] as const;
+
+/**
+ * The cells of open water in each row of a pool's tile, as [from, to) columns.
+ * The bank on the land sides is not among them, nor is what the bank rounds off
+ * where two of those meet. The live pass covers exactly these cells.
+ */
+export function waterSpans(at: TileAt): readonly (readonly [number, number])[] {
+  const land = openSides(at, TILE.WATER);
+  const cutOn = (v: 'top' | 'bottom', y: number): number =>
+    land.has(v) ? WATER_CUT[(v === 'top' ? y : N - 1 - y) - BANK_PX] ?? 0 : 0;
+  return Array.from({ length: N }, (_, y) => {
+    if ((land.has('top') && y < BANK_PX) || (land.has('bottom') && y >= N - BANK_PX)) return [0, 0];
+    const cut = BANK_PX + cutOn('top', y) + cutOn('bottom', y);
+    return [land.has('left') ? cut : 0, land.has('right') ? N - cut : N];
+  });
+}
+
+/**
+ * Rounds a pool's outer corners, over banks already painted: the floor comes in
+ * as far as FLOOR_CUT, and the bank turns between it and the open water.
+ */
+export function roundBanks(grid: PixelGrid, at: TileAt, floor: (g: PixelGrid) => void, rim: Pick<PoolTones, 'mud' | 'wet'>): void {
+  const land = openSides(at, TILE.WATER), spans = waterSpans(at);
+  const corners = CORNERS.filter((k) => land.has(k.v) && land.has(k.h));
+  if (corners.length === 0) return;
+  const under = makePixelGrid(N, N);
+  floor(under);
+  const isFloor = (i: number, j: number): boolean => i < (FLOOR_CUT[j] ?? 0);
+  for (const k of corners)
+    for (let j = 0; j < FLOOR_CUT.length; j++)
+      for (let i = 0; i < FLOOR_CUT.length; i++) {
+        const [x, y] = cornerCell(k, i, j), [from, to] = spans[y]!;
+        if (x >= from && x < to) continue;
+        const edge = isFloor(i - 1, j) || isFloor(i, j - 1);
+        setPixel(grid, x, y, isFloor(i, j) ? under[y]![x]! : edge ? rim.mud : rim.wet);
+      }
+}
 
 /** The colours of a pool and its bank. */
 export interface PoolTones {
   /** Open water: the flat body, and the colour the live pass starts from. */
   body: string;
-  /** What shows in a corner the bank rounds off. */
-  ground: string;
   mud: string;
   wet: string;
   stone: string;
@@ -348,20 +427,11 @@ export interface PoolTones {
   growth: string;
 }
 
-/** Open water, with a bank and a lighter wet edge on each side that faces land. */
-export function paintPool(grid: PixelGrid, seed: number, at: TileAt, tones: PoolTones): void {
-  const land = openSides(at, TILE.WATER);
+/** Open water, with a bank and a wet edge on each side that faces land, rounded where two meet. */
+export function paintPool(grid: PixelGrid, seed: number, at: TileAt, tones: PoolTones, floor: (g: PixelGrid) => void): void {
   pixelRect(grid, 0, 0, N, N, tones.body);
-  for (const side of land) bank(grid, side, seed, tones);
-  for (const k of CORNERS) {
-    if (!land.has(k.v) || !land.has(k.h)) continue;
-    for (const [i, j] of [[0, 0], [1, 0], [0, 1]] as const) {
-      const [x, y] = cornerCell(k, i, j);
-      setPixel(grid, x, y, tones.ground);
-    }
-    const [x, y] = cornerCell(k, 1, 1);
-    setPixel(grid, x, y, tones.mud);
-  }
+  for (const side of openSides(at, TILE.WATER)) bank(grid, side, seed, tones);
+  roundBanks(grid, at, floor, tones);
 }
 
 /** One side's bank: mud against the land, the wet edge against the water, a stone or two. */
@@ -395,9 +465,16 @@ export function quarterOf(at: TileAt, kind: TileId): Quarter {
   return right ? 'topRight' : 'topLeft';
 }
 
-const QUARTER_ORIGIN: Record<Quarter, readonly [number, number]> = {
+/** Where each quarter starts in its whole 32x32 drawing, as [x, y]. */
+export const QUARTER_ORIGIN: Record<Quarter, readonly [number, number]> = {
   topLeft: [0, 0], topRight: [N, 0], bottomLeft: [0, N], bottomRight: [N, N],
 };
+
+/** One number for all four tiles of a 2x2 object: the seed of its top-left tile. */
+export function blockSeed({ at, row, col }: TileSite, kind: TileId): number {
+  const [ox, oy] = QUARTER_ORIGIN[quarterOf(at, kind)];
+  return (row - oy / N) * 97 + (col - ox / N) * 31;
+}
 
 /** A whole 32x32 object, painted on first use and kept. */
 export function wholeBig(build: (g: PixelGrid) => void): () => PixelGrid {

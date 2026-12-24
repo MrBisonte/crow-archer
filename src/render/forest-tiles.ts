@@ -49,7 +49,7 @@ const EARTH = {
 
 /** A pond: the open water, and the mud, wet edge, stones and tufts of its bank. */
 const POND: PoolTones = {
-  body: WATER_BODY, ground: GRASS, mud: '#43341f', wet: '#66705a', stone: '#5a5244', growth: GROUND.tuft,
+  body: WATER_BODY, mud: '#43341f', wet: '#66705a', stone: '#5a5244', growth: GROUND.tuft,
 };
 
 const BARK: Tones = { dark: '#3a1f0c', mid: '#5c3317', light: '#6e4420', hi: '#83552b' };
@@ -235,7 +235,7 @@ function pebble(grid: PixelGrid, x: number, y: number): void {
 
 /** Open water, with a bank on each side that faces land. */
 export function paintWater(grid: PixelGrid, seed: number, at: TileAt): void {
-  paintPool(grid, seed, at, POND);
+  paintPool(grid, seed, at, POND, (g) => paintForestGround(g, seed));
 }
 
 // ---------------------------------------------------------------------------

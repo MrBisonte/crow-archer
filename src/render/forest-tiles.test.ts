@@ -115,11 +115,6 @@ describe('the pond bank', () => {
     expect(landSides(around(TILE.MEADOW))).toEqual(new Set(['top', 'right', 'bottom', 'left']));
   });
 
-  it('is as wide as the band the live water leaves uncovered', () => {
-    // SHORE is 4 canvas px on a 32 px tile, two art pixels at 16 per tile.
-    expect(BANK_PX).toBe(2);
-  });
-
   /** Open water with land on the sides named. */
   const landOn = (sides: readonly Side[]): TileAt =>
     around(TILE.WATER, Object.fromEntries(sides.map((s) => [STEP[s], TILE.EMPTY])));
@@ -131,16 +126,17 @@ describe('the pond bank', () => {
       const outer = edgeLine(g, side, 0).slice(4, 12);
       if (sides.includes(side)) expect(outer.every((c) => c !== WATER_BODY), side).toBe(true);
       else expect(outer.every((c) => c === WATER_BODY), side).toBe(true);
-      // Beyond the band it is always open water.
-      expect(edgeLine(g, side, BANK_PX).slice(4, 12).every((c) => c === WATER_BODY)).toBe(true);
+      // Beyond the band it is open water, but for the corners.
+      expect(edgeLine(g, side, BANK_PX).slice(6, 10).every((c) => c === WATER_BODY)).toBe(true);
     }
   });
 
   it('rounds the outer corner where two bank sides meet, and only there', () => {
     const both = paint((g) => paintWater(g, 5, landOn(['top', 'left'])));
-    expect(both[0]![0]).toBe(GRASS);
+    const ground = paint((g) => paintForestGround(g, 5));
+    expect(both[0]!.slice(0, 6)).toEqual(ground[0]!.slice(0, 6));
     const one = paint((g) => paintWater(g, 5, landOn(['top'])));
-    expect(one[0]![0]).not.toBe(GRASS);
+    expect(one[0]!.slice(0, 6)).not.toEqual(ground[0]!.slice(0, 6));
   });
 
   it('paints one flat colour with no land around it', () => {

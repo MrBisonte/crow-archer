@@ -1,16 +1,16 @@
 /**
- * What both bastion looks are built with: ground that flows across tile
+ * What the bastion's tiles are built with: ground that flows across tile
  * borders, the reading of which rock is a rampart and which is loose rubble,
  * and the stamping of an object larger than its marks onto that ground.
  *
- * Nothing here holds a colour. A look hands its own palette in, so either look
- * can be deleted without a change to this file.
+ * Nothing here holds a colour: bastion-tiles.ts hands its palette in.
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { makePixelGrid, pixelRect, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
+import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
 import {
-  FRONT_ROWS, hash01, pick, QUARTERS, quarterOf, TILE_GRID, type TileAt, type TilePainter, type TileSite,
+  dim, eased, fillsOf, FRONT_ROWS, hash01, latticeSeed, MOST_FILLS, pick, quarterOf, QUARTERS, TILE_GRID, type TileAt, 
+  type TilePainter, type TileSite,
 } from './tile-kit';
 
 /** Art pixels per tile side. */
@@ -19,9 +19,6 @@ const N = TILE_GRID;
 // ---------------------------------------------------------------------------
 // Patterns larger than one tile
 // ---------------------------------------------------------------------------
-
-/** One number for a point of a lattice, the same whichever tile asks for it. */
-export const latticeSeed = (x: number, y: number): number => Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
 
 /**
  * Reads a value in [0, 1) at a cell of the tile, or of a neighbour up to REACH
@@ -34,8 +31,6 @@ const REACH = N / 2;
 
 /** Whether a field can be read at a cell. */
 export const readable = (x: number, y: number): boolean => Math.min(x, y) >= -REACH && Math.max(x, y) < N + REACH;
-
-const ease = (t: number): number => t * t * (3 - 2 * t);
 
 /**
  * Soft noise over the whole map, read at this tile's cells. `stretch` widens a
@@ -50,7 +45,7 @@ export function mapNoise(site: TileSite, size: number, salt: number, stretch = 1
     Array.from({ length: across }, (_, i) => hash01(latticeSeed(x0 + i, y0 + j), salt)));
   return (x, y) => {
     const u = (site.col * N + x) / w - x0, v = (site.row * N + y) / size - y0;
-    const i = Math.floor(u), j = Math.floor(v), fx = ease(u - i), fy = ease(v - j);
+    const i = Math.floor(u), j = Math.floor(v), fx = eased(u - i), fy = eased(v - j);
     const near = knots[j]!, far = knots[j + 1]!;
     return (near[i]! * (1 - fx) + near[i + 1]! * fx) * (1 - fy) + (far[i]! * (1 - fx) + far[i + 1]! * fx) * fy;
   };
@@ -58,7 +53,7 @@ export function mapNoise(site: TileSite, size: number, salt: number, stretch = 1
 
 /** A slow curve along a row or a column, in [0, 1), the same for every tile it crosses. */
 export function wander(along: number, size: number, salt: number): number {
-  const i = Math.floor(along / size), e = ease(along / size - i);
+  const i = Math.floor(along / size), e = eased(along / size - i);
   return hash01(latticeSeed(i, salt), 9) * (1 - e) + hash01(latticeSeed(i + 1, salt), 9) * e;
 }
 
@@ -208,14 +203,8 @@ export function rampartSides(at: TileAt): RampartSides {
 // Shadow and stamps
 // ---------------------------------------------------------------------------
 
-/** Darkens a cell already painted, so what lies there still shows in the shadow. */
-export function shadeCell(grid: PixelGrid, x: number, y: number, k: number): void {
-  const c = grid[y]?.[x];
-  if (c) setPixel(grid, x, y, shadeHex(c, k));
-}
-
 function shadeRect(grid: PixelGrid, x0: number, y0: number, w: number, h: number, k: number): void {
-  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) shadeCell(grid, x, y, k);
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) dim(grid, x, y, k);
 }
 
 /** How dark a wall's shadow is, how dark its thin end is, and how dark the line where a wall meets lit ground. */
@@ -240,7 +229,7 @@ export function castWallShadow(grid: PixelGrid, at: TileAt): void {
   if (beside(1, 0) === 2) shadeRect(grid, 0, N - 1, N, 1, CONTACT);
 }
 
-/** Marks the cells of a drawing where its shadow falls; `stamp` paints them in the look's own shadow tone. */
+/** Marks the cells of a drawing where its shadow falls; `stamp` paints them in the ground's shadow tone. */
 export const SHADOW = '%';
 
 /**
@@ -337,7 +326,7 @@ export function sootOver(grid: PixelGrid, site: TileSite, t: SootTones): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Which of a look's towers stands here, the same for all four of its tiles.
+ * Which of the towers stands here, the same for all four of its tiles.
  * Counted from the row and not hashed: the towers stand in one file down the
  * west side, so neighbours in it always differ, where a hash may repeat.
  */
@@ -363,36 +352,7 @@ export function block(grid: PixelGrid, x: number, y: number, w: number, h: numbe
 // The fill budget
 // ---------------------------------------------------------------------------
 
-/** Most rects one tile may cost to blit; the shared tile test refuses 80. */
-export const FILL_LIMIT = 78;
-
-/** Whether a row holds one colour from `x` to `end` and another on either side: exactly one run. */
-function isRun(row: readonly (string | null)[] | undefined, x: number, end: number): boolean {
-  if (!row || row[x - 1] === row[x] || row[end] === row[x]) return false;
-  for (let i = x + 1; i < end; i++) if (row[i] !== row[x]) return false;
-  return true;
-}
-
-/** How many rects the blit in tile-kit.ts needs for a grid: a run repeated on the row below is one rect. */
-export function fillsOf(grid: PixelGrid): number {
-  const cells = new Map<string | null, number>();
-  for (const c of grid.flat()) cells.set(c, (cells.get(c) ?? 0) + 1);
-  const base = [...cells].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-  let fills = 1;
-  grid.forEach((row, y) => {
-    for (let x = 0; x < row.length;) {
-      const c = row[x];
-      let end = x + 1;
-      while (end < row.length && row[end] === c) end++;
-      const above = grid[y - 1];
-      if (c !== base && !(above?.[x] === c && isRun(above, x, end))) fills++;
-      x = end;
-    }
-  });
-  return fills;
-}
-
-/** What a look's walked and standing tiles are painted over. */
+/** What the walked and standing tiles are painted over. */
 export interface GroundArt {
   /** The ground with room left on it for an object. */
   readonly bed: TilePainter;
@@ -416,7 +376,7 @@ export function groundedArt({ bed, open, plain }: GroundArt): { standing: (paint
   const flat: TilePainter = (grid) => pixelRect(grid, 0, 0, N, N, plain);
   const within = (rich: TilePainter, plainer: TilePainter): TilePainter => (grid, site) => {
     rich(grid, site);
-    if (fillsOf(grid) > FILL_LIMIT) plainer(grid, site);
+    if (fillsOf(grid) > MOST_FILLS) plainer(grid, site);
   };
   const nothing: TilePainter = () => {};
   return {

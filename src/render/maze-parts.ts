@@ -1,51 +1,24 @@
 /**
- * What both looks of the labyrinth are built from: where a wall shows its top
+ * What the labyrinth's tiles are built from: where a wall shows its top
  * and where its front, the contact shade it throws, and masonry laid across
  * tile borders.
  *
- * Everything here is geometry and seeds. A look owns its colours and its
- * objects, so deleting one look leaves this file and the other look alone.
+ * Everything here is geometry and seeds. maze-tiles.ts owns the colours and the
+ * objects.
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
-import { hash01, pick, TILE_GRID, type TileAt, type TilePainter, type TileSite } from './tile-kit';
+import { setPixel, type PixelGrid } from './pixel-grid';
+import {
+  dim, hash01, latticeSeed, MOST_FILLS, pick, smoothNoise, TILE_GRID, tileRects, type RunRect, type TileAt, type TilePainter, 
+  type TileSite,
+} from './tile-kit';
 
 const N = TILE_GRID;
 
 // ---------------------------------------------------------------------------
-// Seeds that outlive one tile
+// Fields over a tile
 // ---------------------------------------------------------------------------
-
-/** One seed from two whole numbers, for a stone or a brick that spans tiles. */
-export const seedOf = (a: number, b: number): number => Math.imul(a, 73856093) ^ Math.imul(b, 19349663);
-
-/**
- * Smooth noise in [0, 1) over the whole map, in art pixels. Moss, damp and dust
- * follow it, so a patch grows across tiles and never stops at a tile border.
- */
-export function drift(gx: number, gy: number, span: number, salt: number): number {
-  const cx = Math.floor(gx / span), cy = Math.floor(gy / span);
-  const fx = eased(gx / span - cx), fy = eased(gy / span - cy);
-  const top = hash01(seedOf(cx, cy), salt) * (1 - fx) + hash01(seedOf(cx + 1, cy), salt) * fx;
-  const low = hash01(seedOf(cx, cy + 1), salt) * (1 - fx) + hash01(seedOf(cx + 1, cy + 1), salt) * fx;
-  return top * (1 - fy) + low * fy;
-}
-
-/** A step from 0 to 1 with no corner at either end, so the knots of the noise do not show as a grid. */
-const eased = (t: number): number => t * t * (3 - 2 * t);
-
-const _shades = new Map<number, Map<string, string>>();
-
-/** A colour scaled toward black, kept: every floor cell beside a wall asks for one. */
-export function shade(c: string, k: number): string {
-  if (k === 1) return c;
-  let byColour = _shades.get(k);
-  if (!byColour) { byColour = new Map(); _shades.set(k, byColour); }
-  let out = byColour.get(c);
-  if (!out) { out = shadeHex(c, k); byColour.set(c, out); }
-  return out;
-}
 
 /** What a cell of a tile holds, asked by column and row. */
 export type Field<T> = (x: number, y: number) => T;
@@ -202,7 +175,7 @@ export function flagstones(f: Flags, site: TileSite): Field<Laid> {
   const points: { x: number; y: number; stone: number }[] = [];
   for (let j = Math.floor((oy - 1) / f.h) - 1; j <= Math.floor((oy + N) / f.h) + 1; j++)
     for (let i = Math.floor((ox - 1) / f.w) - 1; i <= Math.floor((ox + N) / f.w) + 1; i++) {
-      const stone = seedOf(i, j) + f.salt;
+      const stone = latticeSeed(i, j) + f.salt;
       const shift = j % 2 === 0 ? 0 : f.w / 2;
       points.push({ x: (i + 0.2 + 0.6 * hash01(stone, 1)) * f.w + shift, y: (j + 0.2 + 0.6 * hash01(stone, 2)) * f.h, stone });
     }
@@ -250,12 +223,12 @@ export function coursed(c: Courses, along: number, up: number): Coursed {
   let from = upright(c, course, shift, i);
   if (along < from) { i--; from = upright(c, course, shift, i); }
   const u = along - from, w = upright(c, course, shift, i + 1) - from;
-  return { stone: seedOf(i, course) + c.salt, joint: u === 0 || v === 0, u, v, w, h };
+  return { stone: latticeSeed(i, course) + c.salt, joint: u === 0 || v === 0, u, v, w, h };
 }
 
 /** Where stone `i` of a course begins, its joint included. */
 const upright = (c: Courses, course: number, shift: number, i: number): number =>
-  i * c.length + shift + (c.play === 0 ? 0 : pick(seedOf(i, course), c.salt + 1, c.play + 1));
+  i * c.length + shift + (c.play === 0 ? 0 : pick(latticeSeed(i, course), c.salt + 1, c.play + 1));
 
 // ---------------------------------------------------------------------------
 // Patches and lines on the floor
@@ -311,12 +284,6 @@ export function lineReach(arms: Arms, x: number, y: number): number {
 // Shade under standing things
 // ---------------------------------------------------------------------------
 
-/** Darkens one cell already painted, so a shadow keeps the stone under it. */
-export function dim(grid: PixelGrid, x: number, y: number, k: number): void {
-  const c = grid[y]?.[x];
-  if (c) setPixel(grid, x, y, shade(c, k));
-}
-
 /** A flat oval shadow on whatever floor is already painted. */
 export function footShade(grid: PixelGrid, cx: number, cy: number, rx: number, ry: number): void {
   for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
@@ -334,7 +301,7 @@ export function footShade(grid: PixelGrid, cx: number, cy: number, rx: number, r
  * never both be, so a long wall never shows the same niche side by side.
  */
 export function standsOut(site: TileSite, salt: number): boolean {
-  const n = (c: number): number => hash01(seedOf(site.row, c), salt);
+  const n = (c: number): number => hash01(latticeSeed(site.row, c), salt);
   const own = n(site.col);
   return own > n(site.col - 1) && own > n(site.col + 1);
 }
@@ -350,7 +317,7 @@ export function fadeRim(grid: PixelGrid, site: TileSite): void {
   if (!left && !right && !up && !down) return;
   eachCap(site, (x, y) => {
     const out = Math.min(left ? x : N, right ? N - 1 - x : N, up ? y : N, down ? N - 1 - y : N);
-    const d = out + 5 * drift(site.col * N + x, site.row * N + y, 4, 91);
+    const d = out + 5 * smoothNoise(site.col * N + x, site.row * N + y, 4, 91);
     dim(grid, x, y, d < 6 ? 0.3 : d < 11 ? 0.45 : d < 16 ? 0.62 : 0.8);
   });
 }
@@ -359,45 +326,11 @@ export function fadeRim(grid: PixelGrid, site: TileSite): void {
 // The fill budget
 // ---------------------------------------------------------------------------
 
-/** The most rects a tile may cost to blit: one under the budget tiles.test.ts holds every map to. */
-export const MOST_FILLS = 79;
-
-/** A run of one colour in a row, and how many cells its rect holds with the same runs under it. */
-interface Rect { x: number; y: number; w: number; h: number; c: string }
-
-/** The rects a painted tile blits to, its commonest colour left out: the merge tile-kit.ts makes. */
-function rectsOf(grid: PixelGrid): Rect[] {
-  const counts = new Map<string, number>();
-  for (const row of grid) for (const c of row) if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
-  let base = '', most = 0;
-  for (const [c, n] of counts) if (n > most) { base = c; most = n; }
-  const out: Rect[] = [];
-  let above: (Rect | undefined)[] = [];
-  for (const [y, row] of grid.entries()) {
-    const here: (Rect | undefined)[] = [];
-    for (let x = 0; x < row.length;) {
-      const c = row[x]!;
-      let end = x + 1;
-      while (end < row.length && row[end] === c) end++;
-      if (c && c !== base) {
-        const up = above[x];
-        const rect = up && up.w === end - x && up.c === c ? up : { x, y, w: end - x, h: 0, c };
-        if (rect !== up) out.push(rect);
-        rect.h++;
-        here[x] = rect;
-      }
-      x = end;
-    }
-    above = here;
-  }
-  return out;
-}
-
 /** Paints a rect over with what stands beside it, on its left or, at the tile's edge, on its right. */
-function dissolve(grid: PixelGrid, r: Rect): void {
-  for (let y = r.y; y < r.y + r.h; y++) {
-    const beside = grid[y]?.[r.x - 1] ?? grid[y]?.[r.x + r.w];
-    if (beside) for (let x = r.x; x < r.x + r.w; x++) setPixel(grid, x, y, beside);
+function dissolve(grid: PixelGrid, r: RunRect): void {
+  for (let y = r.y0; y < r.y1; y++) {
+    const beside = grid[y]?.[r.x0 - 1] ?? grid[y]?.[r.x1];
+    if (beside) for (let x = r.x0; x < r.x1; x++) setPixel(grid, x, y, beside);
   }
 }
 
@@ -410,11 +343,12 @@ export function thrifty(paint: TilePainter): TilePainter {
   return (grid, site) => {
     paint(grid, site);
     for (let pass = 0; pass < N; pass++) {
-      const rects = rectsOf(grid);
-      const over = rects.length + 1 - MOST_FILLS;
+      const [, ...runs] = tileRects(grid);
+      const over = runs.length + 1 - MOST_FILLS;
       if (over <= 0) return;
-      rects.sort((a, b) => a.w * a.h - b.w * b.h || a.y - b.y || a.x - b.x);
-      for (const r of rects.slice(0, over + 2)) dissolve(grid, r);
+      const area = (r: RunRect): number => (r.x1 - r.x0) * (r.y1 - r.y0);
+      runs.sort((a, b) => area(a) - area(b) || a.y0 - b.y0 || a.x0 - b.x0);
+      for (const r of runs.slice(0, over + 2)) dissolve(grid, r);
     }
   };
 }

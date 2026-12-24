@@ -4,7 +4,7 @@ import { MAP_GEN, MAP_RULES, type MapKind } from '../sim/arena-map';
 import { mulberry32 } from '../sim/rng';
 import { TILE, tilePassable, type TileId, TileMap } from '../sim/tilemap';
 import { makePixelGrid, pixelRect } from './pixel-grid';
-import { FRONT_ROWS, SHORE, TILE_GRID, paintTile, type TileAt, type TilePainter } from './tile-kit';
+import { FRONT_ROWS, TILE_GRID, paintTile, waterSpans, type TileAt, type TilePainter } from './tile-kit';
 import {
   ANIMATED_THEMES,
   AnimatedTileOverlay,
@@ -238,7 +238,7 @@ describe('StaticTileLayer', () => {
 });
 
 describe('AnimatedTileOverlay', () => {
-  it('leaves a shore band on every side of a pond tile that faces land', () => {
+  it('covers the open water of a pond, and neither its banks nor its rounded corner', () => {
     const map = new TileMap(3, 3);
     const overlay = new AnimatedTileOverlay(map, { tileSize: 32, hudHeight: 0 });
     map.reset([
@@ -249,14 +249,31 @@ describe('AnimatedTileOverlay', () => {
     const rec = fakeContext();
     overlay.draw(rec.ctx, 0, true);
     const fills = rec.log.flatMap((e) => (e.kind === 'call' && e.name === 'fillRect' ? [e.args as number[]] : []));
-    // The base fill comes first, one rect per water tile.
-    const base = fills.slice(0, 4).map((a) => a.join(','));
-    expect(base).toEqual([
-      '0,0,32,32',
-      `32,0,${32 - SHORE},32`,
-      `0,32,32,${32 - SHORE}`,
-      `32,32,${32 - SHORE},${32 - SHORE}`,
+    // The base fills come first. The banks are four canvas pixels wide, and the
+    // corner where two of them meet steps in by one more art pixel per row.
+    expect(fills.slice(0, 8).map((a) => a.join(','))).toEqual([
+      '0,0,32,32', '32,0,28,32', '0,32,32,28',
+      '32,32,28,20', '32,52,26,2', '32,54,24,2', '32,56,22,2', '32,58,20,2',
     ]);
+  });
+
+  it('keeps its ripples on the open water of a pond one tile wide', () => {
+    const map = new TileMap(3, 3);
+    const overlay = new AnimatedTileOverlay(map, { tileSize: 32, hudHeight: 0 });
+    map.set(1, 1, TILE.WATER);
+    const spans = waterSpans((dr, dc) => map.get(1 + dr, 1 + dc));
+    for (let t = 0; t < 12; t += 0.25) {
+      const rec = fakeContext();
+      overlay.draw(rec.ctx, t, true);
+      for (const e of rec.log) {
+        if (e.kind !== 'call' || e.name !== 'fillRect') continue;
+        const [x, y, w, h] = e.args as [number, number, number, number];
+        for (let row = Math.floor((y - 32) / 2); row <= Math.floor((y - 32 + h - 1) / 2); row++) {
+          expect((x - 32) / 2).toBeGreaterThanOrEqual(spans[row]![0]);
+          expect((x - 32 + w) / 2).toBeLessThanOrEqual(spans[row]![1]);
+        }
+      }
+    }
   });
 
   it('draws with the default palette without throwing', () => {
@@ -419,6 +436,19 @@ const NEIGHBOURHOODS = [
 ];
 
 describe.each(EVERY_MAP)('every tile of the %s', (kind) => {
+  // The live pass covers these cells and nothing else, so a painter that puts
+  // its bank anywhere but around them leaves a square of flat colour, or hides
+  // the bank under the water.
+  it('paints open water exactly where the live pass covers it', () => {
+    const body = ANIMATED_THEMES[kind].waterBase[0];
+    for (const at of NEIGHBOURHOODS) {
+      const grid = makePixelGrid(TILE_GRID, TILE_GRID), spans = waterSpans(at);
+      TILE_THEMES[kind][TILE.WATER]!(grid, { seed: 12, row: 4, col: 6, at });
+      grid.forEach((row, y) => row.forEach((c, x) =>
+        expect(c === body, `cell ${x},${y}`).toBe(x >= spans[y]![0] && x < spans[y]![1])));
+    }
+  });
+
   // The budget the hut test above sets, held for every tile of every map in
   // every neighbourhood, since richer art is exactly what spends it.
   it.each(EVERY_TILE)('paints tile %i in fewer than 80 fills, whatever is around it', (tile) => {

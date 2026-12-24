@@ -1,15 +1,14 @@
 /**
- * The shapes both castle looks are built from: floors laid across tile borders,
+ * The shapes the castle's tiles are built from: floors laid across tile borders,
  * how deep a cell lies inside a patch, shadows, sprites drawn as text, and the
  * rule that tells a wall from a lone stone.
  *
- * No palette lives here. Each look brings its own colours, so either look file
- * can be deleted and this one still serves the other.
+ * No palette lives here: castle-tiles.ts owns the colours, this file the shapes.
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { makePixelGrid, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
-import { hash01, quarterOf, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
+import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
+import { dim, hash01, TILE_GRID, type TileAt, type TileSite } from './tile-kit';
 
 /** Art pixels per tile side. */
 export const N = TILE_GRID;
@@ -133,12 +132,6 @@ export function depthInside(member: Member, max: number, cut = 0): readonly (rea
   return Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_v, x) => depth(x, y)));
 }
 
-/** Members are the tiles of one kind, and whatever lies off the map. */
-export const memberOf = (at: TileAt, same: (t: TileId) => boolean): Member => (dr, dc) => {
-  const t = at(dr, dc);
-  return t === undefined || same(t);
-};
-
 // ---------------------------------------------------------------------------
 // The carpet runner's shape
 // ---------------------------------------------------------------------------
@@ -161,16 +154,6 @@ export function runnerMember(at: TileAt): Member {
     if (at(dr, dc) === TILE.PATH) return true;
     return arms.length === 1 && only !== undefined && dr === -only[0] && dc === -only[1] && isBlock(at(dr, dc));
   };
-}
-
-/** Which way a runner goes across a tile. */
-export type RunnerWay = 'down' | 'across' | 'turn';
-
-/** The way a runner goes, from the sides it continues on. */
-export function runnerWay(member: Member): RunnerWay {
-  const down = member(-1, 0) || member(1, 0), across = member(0, -1) || member(0, 1);
-  if (down === across) return 'turn';
-  return down ? 'down' : 'across';
 }
 
 // ---------------------------------------------------------------------------
@@ -207,12 +190,6 @@ export const onTopRim = (at: TileAt): boolean => at(-1, 0) === undefined && at(1
 /** How much of its light a floor keeps in shadow. */
 const SHADOW = 0.62;
 
-/** Darkens one cell of what is already painted. */
-function shadeCell(grid: PixelGrid, x: number, y: number): void {
-  const c = grid[y]?.[x];
-  if (c?.startsWith('#')) setPixel(grid, x, y, shadeHex(c, SHADOW));
-}
-
 /** Whether a neighbour is tall enough to throw a shadow past its own tile. */
 function castsShadow(t: TileId | undefined, beside: TileId | undefined, alongside: TileId | undefined, rim: boolean): boolean {
   if (t === TILE.HUT) return true;
@@ -227,10 +204,10 @@ function castsShadow(t: TileId | undefined, beside: TileId | undefined, alongsid
 export function wallShadow(grid: PixelGrid, site: TileSite): void {
   const { at, row, col } = site;
   if (castsShadow(at(-1, 0), at(-1, -1), at(-1, 1), row === 1))
-    for (let x = 0; x < N; x++) for (let y = 0; y < 2; y++) shadeCell(grid, x, y);
+    for (let x = 0; x < N; x++) for (let y = 0; y < 2; y++) dim(grid, x, y, SHADOW);
   if (!castsShadow(at(0, -1), at(-1, -1), at(1, -1), col === 1)) return;
   const start = at(-1, -1) === at(0, -1) || row === 0 ? 0 : 3;
-  for (let y = start; y < N; y++) for (let x = 0; x < 3; x++) shadeCell(grid, x, y);
+  for (let y = start; y < N; y++) for (let x = 0; x < 3; x++) dim(grid, x, y, SHADOW);
 }
 
 // ---------------------------------------------------------------------------
@@ -253,37 +230,4 @@ export function stamp(grid: PixelGrid, art: readonly string[], inks: Inks, x0 = 
       const ink = inks[line[i] ?? '.'];
       if (ink) setPixel(grid, x, y, ink);
     }
-}
-
-const QUARTER_AT = {
-  topLeft: [0, 0], topRight: [N, 0], bottomLeft: [0, N], bottomRight: [N, N],
-} as const;
-
-/** Copies this tile's quarter of a 32x32 object onto the floor already painted. */
-export function stampQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId): void {
-  const [ox, oy] = QUARTER_AT[quarterOf(at, kind)];
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const ink = whole[oy + y]?.[ox + x];
-      if (ink) setPixel(grid, x, y, ink);
-    }
-}
-
-/** One number for all four tiles of a 2x2 object: the seed of its top-left tile. */
-export function blockSeed({ at, row, col }: TileSite, kind: TileId): number {
-  const q = quarterOf(at, kind);
-  const top = q === 'bottomLeft' || q === 'bottomRight' ? row - 1 : row;
-  const left = q === 'topRight' || q === 'bottomRight' ? col - 1 : col;
-  return top * 97 + left * 31;
-}
-
-/** A 32x32 object drawn by a function, painted on first use and kept. */
-export function bigArt(build: (g: PixelGrid) => void): () => PixelGrid {
-  let whole: PixelGrid | null = null;
-  return () => {
-    if (whole) return whole;
-    whole = makePixelGrid(N * 2, N * 2);
-    build(whole);
-    return whole;
-  };
 }

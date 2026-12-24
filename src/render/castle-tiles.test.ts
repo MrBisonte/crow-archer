@@ -1,51 +1,22 @@
 /**
- * The castle's two looks read as data. Both are held to the rules every map's
- * tiles keep (tiles.test.ts holds only the one in CASTLE_THEME), and to the
- * castle's own: walls stand up only where floor lies below them, a carpet
+ * The castle's tiles read as data, held to the castle's own rules beside the
+ * ones tiles.test.ts holds every map to: walls stand up only where floor lies below them, a carpet
  * reaches the door it leads to, and no joint falls on the tile grid.
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { MAP_COLS, MAP_ROWS, Terrain } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { TILE, tilePassable, type TileId } from '../sim/tilemap';
-import * as a from './castle-look-a';
-import * as b from './castle-look-b';
-import { CAP_ROWS, coursesOf, depthInside, flagAt, rockRole, runnerMember, runnerWay, wallView } from './castle-parts';
-import { CASTLE_THEME } from './castle-tiles';
+import { CAP_ROWS, coursesOf, depthInside, flagAt, rockRole, runnerMember, wallView } from './castle-parts';
+import { CASTLE_THEME, hangingOf, LITTER_COUNT, litterOf, pileOf, PILES, ruinOf, RUINS, wreckOf } from './castle-tiles';
 import { countFilled } from './grid-testkit';
 import { luma, makePixelGrid, type PixelGrid } from './pixel-grid';
 import { BANK_PX, FRONT_ROWS, paintTile, type TileAt, type TileSite, type TileTheme } from './tile-kit';
 
 const N = 16;
 const EVERY_TILE = Object.values(TILE) as TileId[];
-
-/** What each look brings: its theme, and the choices it makes by seed. */
-interface Look {
-  readonly theme: TileTheme;
-  readonly file: string;
-  readonly otherFile: string;
-  readonly lone: { all: readonly string[]; of: (seed: number) => string };
-  readonly cover: { all: readonly string[]; of: (seed: number) => string };
-  readonly big: (site: TileSite) => number;
-  readonly hanging: (seed: number) => number;
-  readonly litter: { count: number; of: (seed: number) => number };
-}
-
-const LOOKS: readonly (readonly [string, Look])[] = [
-  ['A', {
-    theme: a.CASTLE_LOOK_A, file: 'castle-look-a.ts', otherFile: 'castle-look-b',
-    lone: { all: a.RUINS, of: a.ruinOf }, cover: { all: a.PILES, of: a.pileOf },
-    big: a.wreckOf, hanging: a.hangingOf, litter: { count: a.LITTER_COUNT, of: a.litterOf },
-  }],
-  ['B', {
-    theme: b.CASTLE_LOOK_B, file: 'castle-look-b.ts', otherFile: 'castle-look-a',
-    lone: { all: b.MONUMENTS, of: b.monumentOf }, cover: { all: b.FURNITURE, of: b.furnitureOf },
-    big: b.tableOf, hanging: b.hangingOf, litter: { count: b.LITTER_COUNT, of: b.litterOf },
-  }],
-];
 
 /** A neighbourhood from a map of offsets to tiles; anything unnamed is `fill`. */
 const around = (fill: TileId | undefined, named: Record<string, TileId | undefined> = {}): TileAt =>
@@ -88,18 +59,7 @@ const NEIGHBOURHOODS: readonly TileAt[] = [
 ];
 
 describe('the castle theme', () => {
-  it('is look A until the owner picks', () => {
-    expect(CASTLE_THEME).toBe(a.CASTLE_LOOK_A);
-  });
-});
-
-describe.each(LOOKS)('castle look %s', (_name, look) => {
-  const { theme } = look;
-
-  it('stands alone: it does not import the other look', () => {
-    const source = readFileSync(new URL(look.file, import.meta.url), 'utf8');
-    expect(source).not.toContain(look.otherFile);
-  });
+  const theme = CASTLE_THEME;
 
   it('paints exactly the tile kinds there are', () => {
     expect(new Set(Object.keys(theme.tiles).map(Number))).toEqual(new Set(EVERY_TILE));
@@ -154,33 +114,33 @@ describe.each(LOOKS)('castle look %s', (_name, look) => {
 
   describe('variety', () => {
     it('reaches every lone stone by seed, each painted differently', () => {
-      expect(new Set(SEEDS.map(look.lone.of))).toEqual(new Set(look.lone.all));
-      const keys = look.lone.all.map((kind) => {
-        const [r, c] = SITES[SEEDS.findIndex((s) => look.lone.of(s) === kind)]!;
+      expect(new Set(SEEDS.map(ruinOf))).toEqual(new Set(RUINS));
+      const keys = RUINS.map((kind) => {
+        const [r, c] = SITES[SEEDS.findIndex((s) => ruinOf(s) === kind)]!;
         return key(paint(theme, TILE.ROCK, siteAt(r, c, around(TILE.EMPTY))));
       });
-      expect(new Set(keys).size).toBe(look.lone.all.length);
+      expect(new Set(keys).size).toBe(RUINS.length);
     });
 
     it('reaches every piece of cover by seed, each painted differently', () => {
-      expect(look.cover.all.length).toBeGreaterThanOrEqual(4);
-      expect(new Set(SEEDS.map(look.cover.of))).toEqual(new Set(look.cover.all));
-      const keys = look.cover.all.map((kind) => {
-        const [r, c] = SITES[SEEDS.findIndex((s) => look.cover.of(s) === kind)]!;
+      expect(PILES.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(SEEDS.map(pileOf))).toEqual(new Set(PILES));
+      const keys = PILES.map((kind) => {
+        const [r, c] = SITES[SEEDS.findIndex((s) => pileOf(s) === kind)]!;
         return key(paint(theme, TILE.TREE, siteAt(r, c, around(TILE.EMPTY))));
       });
-      expect(new Set(keys).size).toBe(look.cover.all.length);
+      expect(new Set(keys).size).toBe(PILES.length);
     });
 
     it('leaves some wall fronts bare and dresses the rest at least four ways', () => {
-      const seen = new Set(SEEDS.map(look.hanging));
+      const seen = new Set(SEEDS.map(hangingOf));
       expect(seen).toContain(-1);
       expect(seen.size).toBeGreaterThanOrEqual(5);
     });
 
     it('reaches every find of its floor litter', () => {
-      expect(new Set(SEEDS.map(look.litter.of))).toEqual(new Set(Array.from({ length: look.litter.count }, (_, i) => i)));
-      expect(look.litter.count).toBeGreaterThanOrEqual(4);
+      expect(new Set(SEEDS.map(litterOf))).toEqual(new Set(Array.from({ length: LITTER_COUNT }, (_, i) => i)));
+      expect(LITTER_COUNT).toBeGreaterThanOrEqual(4);
     });
   });
 
@@ -215,7 +175,7 @@ describe.each(LOOKS)('castle look %s', (_name, look) => {
     });
 
   it('puts no joint on the tile grid: no line of a tile is a joint on most tiles', () => {
-    const joint = theme === a.CASTLE_LOOK_A ? '#1d1f24' : '#1f2128';
+    const joint = '#1d1f24';
     const floors = SITES.map(([r, c]) => paint(theme, TILE.EMPTY, siteAt(r, c, around(TILE.EMPTY))));
     const share = (lineOf: (g: PixelGrid) => (string | null)[]): number =>
       floors.filter((g) => lineOf(g).filter((q) => q === joint).length > N / 2).length / floors.length;
@@ -241,7 +201,7 @@ describe.each(LOOKS)('castle look %s', (_name, look) => {
       const seen = new Set<number>();
       for (const [top, left] of SITES.filter(([r, c]) => r < MAP_ROWS - 1 && c < MAP_COLS - 1)) {
         const picks = [[0, 0], [0, 1], [1, 0], [1, 1]].map(([r, c]) =>
-          look.big(siteAt(top + r!, left + c!, blockAt(TILE.OAK, r!, c!))));
+          wreckOf(siteAt(top + r!, left + c!, blockAt(TILE.OAK, r!, c!))));
         expect(new Set(picks).size, `${top},${left}`).toBe(1);
         seen.add(picks[0]!);
       }
@@ -287,17 +247,6 @@ describe.each(LOOKS)('castle look %s', (_name, look) => {
   });
 });
 
-describe('the kerb of look B', () => {
-  it('runs over onto floor beside a basin, on that side only', () => {
-    for (const [r, c] of SITES.slice(200, 240)) {
-      const beside = paint(b.CASTLE_LOOK_B, TILE.EMPTY, siteAt(r, c, around(TILE.EMPTY, { '0,1': TILE.WATER })));
-      const kerb = [...column(beside, N - 1), ...column(beside, N - 2)].map((q) => luma(q!));
-      const floor = beside.flatMap((line) => line.slice(0, N - 2)).map((q) => luma(q!));
-      expect(Math.min(...kerb), `${r},${c}`).toBeGreaterThan(Math.max(...floor) - 12);
-    }
-  });
-});
-
 describe('castle shapes', () => {
   it('takes a rock for wall beside rock or on the rim, and for a lone stone elsewhere', () => {
     expect(rockRole(around(TILE.EMPTY))).toBe('lone');
@@ -318,13 +267,6 @@ describe('castle shapes', () => {
     expect(last(1, 0)).toBe(true);
     expect(last(0, 1)).toBe(false);
     expect(runnerMember(around(TILE.EMPTY, { '1,0': TILE.PATH }))(-1, 0)).toBe(false);
-  });
-
-  it('names the way a carpet goes from the sides it continues on', () => {
-    const way = (...ways: string[]): string => runnerWay((dr, dc) => ways.includes(`${dr},${dc}`));
-    expect(way('-1,0', '1,0')).toBe('down');
-    expect(way('0,1')).toBe('across');
-    expect(way('-1,0', '0,1')).toBe('turn');
   });
 
   it('lays flagstones without gaps or overlaps, in the same place from every tile', () => {

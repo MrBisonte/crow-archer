@@ -1,9 +1,10 @@
 /**
- * What both looks of the cavern are built from: patterns in map space, the
+ * What the cavern's tiles are built from: patterns in map space, the
  * outline of a rock mass, soft-edged patches, the line a path follows, and
  * small sprites written as text.
  *
- * Nothing here holds a colour. A look owns its palette; this file owns shape.
+ * Nothing here holds a colour. cavern-tiles.ts owns the palette; this file owns
+ * shape.
  *
  * Patterns are sampled in map pixels (column * 16 + x), not tile pixels. A ledge
  * or a crack therefore runs across as many tiles as it likes, and the 16x16 grid
@@ -11,8 +12,11 @@
  */
 
 import { TILE, type TileId } from '../sim/tilemap';
-import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
-import { hash01, quarterOf, TILE_GRID, type TileAt, type TilePainters, type TileSite } from './tile-kit';
+import { setPixel, type PixelGrid } from './pixel-grid';
+import {
+  dim, fillsOf, hash01, latticeSeed, MOST_FILLS, QUARTER_ORIGIN, quarterOf, shade, smoothNoise, TILE_GRID, type TileAt, 
+  type TilePainters, type TileSite,
+} from './tile-kit';
 
 /** Art pixels per tile side. */
 export const N = TILE_GRID;
@@ -20,23 +24,6 @@ export const N = TILE_GRID;
 // ---------------------------------------------------------------------------
 // Patterns in map space
 // ---------------------------------------------------------------------------
-
-/** A stable number in [0, 1) for one point of a lattice. */
-export const latticeHash = (ix: number, iy: number, salt: number): number =>
-  hash01(Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663), salt);
-
-/** Eases a fraction, so value noise has no creases along its lattice lines. */
-const ease = (t: number): number => t * t * (3 - 2 * t);
-
-/** Smooth noise in [0, 1) at a map pixel, with features about `cell` pixels wide. */
-export function smoothNoise(x: number, y: number, cell: number, salt: number): number {
-  const gx = x / cell, gy = y / cell;
-  const ix = Math.floor(gx), iy = Math.floor(gy);
-  const tx = ease(gx - ix), ty = ease(gy - iy);
-  const a = latticeHash(ix, iy, salt), b = latticeHash(ix + 1, iy, salt);
-  const c = latticeHash(ix, iy + 1, salt), d = latticeHash(ix + 1, iy + 1, salt);
-  return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
-}
 
 /** Where a map pixel lies in a field of irregular plates. */
 export interface Plate {
@@ -55,13 +42,13 @@ export function plateAt(x: number, y: number, w: number, h: number, salt: number
   let near = Infinity, next = Infinity, dx = 0, dy = 0, nx = 0, ny = 0;
   for (let iy = cy - 1; iy <= cy + 1; iy++)
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
-      const ox = x - (ix + 0.15 + latticeHash(ix, iy, salt) * 0.7) * w;
-      const oy = y - (iy + 0.15 + latticeHash(ix, iy, salt + 1) * 0.7) * h;
+      const ox = x - (ix + 0.15 + hash01(latticeSeed(ix, iy), salt) * 0.7) * w;
+      const oy = y - (iy + 0.15 + hash01(latticeSeed(ix, iy), salt + 1) * 0.7) * h;
       const d = ox * ox + ((oy * w) / h) ** 2;
       if (d < near) { next = near; near = d; dx = ox; dy = oy; nx = ix; ny = iy; }
       else if (d < next) next = d;
     }
-  return { id: latticeHash(nx, ny, salt + 2), joint: Math.sqrt(next) - Math.sqrt(near), dx, dy };
+  return { id: hash01(latticeSeed(nx, ny), salt + 2), joint: Math.sqrt(next) - Math.sqrt(near), dx, dy };
 }
 
 /** Cells of margin a remembered pattern keeps around its tile, for painters that compare a cell with the ones near it. */
@@ -306,24 +293,6 @@ export function layRockShadow(grid: PixelGrid, site: TileSite): void {
   });
 }
 
-const shades = new Map<string, string>();
-
-/** A colour scaled toward black, remembered: a repaint asks for the same few thousands of times. */
-function shade(hex: string, k: number): string {
-  const key = `${hex}${k}`;
-  const known = shades.get(key);
-  if (known !== undefined) return known;
-  const made = shadeHex(hex, k);
-  shades.set(key, made);
-  return made;
-}
-
-/** Darkens one cell that already has a colour, keeping the ground's own texture under a shadow. */
-export function dim(grid: PixelGrid, x: number, y: number, k: number): void {
-  const c = grid[y]?.[x];
-  if (c?.startsWith('#')) setPixel(grid, x, y, shade(c, k));
-}
-
 // ---------------------------------------------------------------------------
 // The line a path follows
 // ---------------------------------------------------------------------------
@@ -337,30 +306,26 @@ const EXITS: readonly { dr: number; dc: number; edge: Point }[] = [
   { dr: 1, dc: 0, edge: [7.5, 15.5] }, { dr: 0, dc: -1, edge: [-0.5, 7.5] },
 ];
 
-/** How freely a path crosses the edge between two tiles: laid straight, or wandering. */
-export type Course = 'straight' | 'meander';
-
 /**
  * Where on the edge between two tiles the path crosses. Both tiles work it out
  * from the same edge, so the two halves meet.
  */
-function crossing(site: TileSite, e: (typeof EXITS)[number], course: Course): Point {
-  if (course === 'straight') return e.edge;
-  const off = Math.round(latticeHash(site.row * 2 + e.dr, site.col * 2 + e.dc, 300) * 7 - 3.5);
+function crossing(site: TileSite, e: (typeof EXITS)[number]): Point {
+  const off = Math.round(hash01(latticeSeed(site.row * 2 + e.dr, site.col * 2 + e.dc), 300) * 7 - 3.5);
   return e.dr === 0 ? [e.edge[0], e.edge[1] + off] : [e.edge[0] + off, e.edge[1]];
 }
 
 /**
  * Where a path leaves this tile. A path that ends against rock runs on into it,
- * so a trickle springs from the wall and a rail goes into it.
+ * so a trickle springs from the wall.
  */
-export function pathExits(site: TileSite, course: Course): readonly Point[] {
+export function pathExits(site: TileSite): readonly Point[] {
   const on = EXITS.filter((e) => site.at(e.dr, e.dc) === TILE.PATH);
   if (on.length === 1) {
     const far = EXITS.find((e) => e.dr === -on[0]!.dr && e.dc === -on[0]!.dc);
     if (far && site.at(far.dr, far.dc) === TILE.ROCK) on.push(far);
   }
-  return on.map((e) => crossing(site, e, course));
+  return on.map((e) => crossing(site, e));
 }
 
 /** Points along a curve from `a` to `b` that bends toward `via`. */
@@ -400,21 +365,12 @@ export const CLUMP_LAYOUTS: readonly (readonly (readonly [number, number])[])[] 
   [[4, 0], [0, 6], [7, 8]], [[0, 1], [7, 3], [3, 8]], [[6, 0], [1, 4], [7, 8]], [[2, 1], [7, 6], [0, 8]],
 ];
 
-/** Pixel offset of each quarter inside its 32x32 picture. */
-const QUARTER_AT = { topLeft: [0, 0], topRight: [N, 0], bottomLeft: [0, N], bottomRight: [N, N] } as const;
-
-/** The number shared by the four tiles of one 2x2 object, so all four pick the same variant. */
-export function bigSeed(site: TileSite, kind: TileId): number {
-  const [qx, qy] = QUARTER_AT[quarterOf(site.at, kind)];
-  return (site.row - qy / N) * 97 + (site.col - qx / N) * 31;
-}
-
 /** The colour a 32x32 picture uses for its contact shadow: laid by darkening the ground under it. */
 export const CAST_SHADE = 'rgba(0,0,0,0.45)';
 
 /** Lays the quarter of a 32x32 picture that stands on this tile over the ground already there. */
 export function layQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: TileId): void {
-  const [qx, qy] = QUARTER_AT[quarterOf(at, kind)];
+  const [qx, qy] = QUARTER_ORIGIN[quarterOf(at, kind)];
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const c = whole[qy + y]?.[qx + x];
@@ -427,37 +383,11 @@ export function layQuarter(grid: PixelGrid, whole: PixelGrid, at: TileAt, kind: 
 // Keeping a tile cheap to paint
 // ---------------------------------------------------------------------------
 
-/** Rects a tile may cost to blit. tiles.test.ts allows under 80. */
-export const FILL_BUDGET = 78;
-
 /** Every colour of a grid with the cells it covers. */
 function coloursOf(grid: PixelGrid): Map<string, number> {
   const count = new Map<string, number>();
   for (const row of grid) for (const c of row) if (c) count.set(c, (count.get(c) ?? 0) + 1);
   return count;
-}
-
-/** How many rects tile-kit's blit spends on a grid: the commonest colour, then each run that does not repeat the row above. */
-export function fillsOf(grid: PixelGrid): number {
-  let base = '', most = 0;
-  for (const [c, n] of coloursOf(grid)) if (n > most) { base = c; most = n; }
-  let fills = 1;
-  grid.forEach((row, y) => {
-    for (let x = 0; x < row.length;) {
-      let end = x + 1;
-      while (end < row.length && row[end] === row[x]) end++;
-      if (row[x] && row[x] !== base && !isRun(grid[y - 1], x, end, row[x]!)) fills++;
-      x = end;
-    }
-  });
-  return fills;
-}
-
-/** Whether a row holds a run of one colour from `x` to just before `end`, and no further either way. */
-function isRun(row: readonly (string | null)[] | undefined, x: number, end: number, c: string): boolean {
-  if (!row || row[x - 1] === c || row[end] === c) return false;
-  for (let i = x; i < end; i++) if (row[i] !== c) return false;
-  return true;
 }
 
 /** How far apart two colours are, squared, over their channels. */
@@ -469,7 +399,7 @@ function apart(a: string, b: string): number {
 /** Which family of ground a colour belongs to; a colour in none stands on the ground. */
 export type GroundTones = ReadonlyMap<string, number>;
 
-/** The families of a look's ground, each with the shades a shadow turns it into. */
+/** The families of the cave's ground, each with the shades a shadow turns it into. */
 export function groundTones(...families: readonly (readonly string[])[]): GroundTones {
   return new Map(families.flatMap((tones, i) =>
     tones.flatMap((c) => [c, shade(c, SHADOW_KEEP), shade(c, ROCK_SHADOW_KEEP)].map((t) => [t, i] as const))));
@@ -496,7 +426,7 @@ function leastSeen(count: ReadonlyMap<string, number>, ground: GroundTones): rea
  * contrast is what gives a thing its shape, and it is the last to go.
  */
 export function settle(grid: PixelGrid, ground: GroundTones): void {
-  while (fillsOf(grid) > FILL_BUDGET) {
+  while (fillsOf(grid) > MOST_FILLS) {
     const swap = leastSeen(coloursOf(grid), ground);
     if (!swap) return;
     for (const row of grid) for (const [x, c] of row.entries()) if (c === swap[0]) row[x] = swap[1];

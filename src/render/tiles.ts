@@ -14,7 +14,7 @@ import {
 } from './forest-tiles';
 import { MAZE_THEME } from './maze-tiles';
 import { setPixel, pixelRect, pixelEllipse, pixelTriangleUp } from './pixel-grid';
-import { SHORE, paintTile, type AnimatedPalette, type TilePainters, type TileSite, type TileTheme } from './tile-kit';
+import { TILE_GRID, paintTile, waterSpans, type AnimatedPalette, type TilePainters, type TileSite, type TileTheme } from './tile-kit';
 
 /** Grid geometry the renderer needs. Injected so render code has no global config. */
 export interface TileLayout {
@@ -27,8 +27,8 @@ export const TILE_PAINTERS: TilePainters = {
   [TILE.EMPTY]: (grid, { seed }) => paintForestGround(grid, seed),
   [TILE.ROCK]: (grid, { seed }) => paintForestRock(grid, seed),
   // The body is the flat colour the live overlay (AnimatedTileOverlay) starts
-  // from; on each side facing land it leaves a SHORE band uncovered, and the
-  // bank painted here shows through it. Multiplayer has no overlay, so there
+  // from; it covers the cells of waterSpans and no others, so the bank painted
+  // here shows around it. Multiplayer has no overlay, so there
   // this is the whole pond.
   [TILE.WATER]: (grid, { seed, at }) => paintWater(grid, seed, at),
   [TILE.TREE]: (grid, { seed }) => paintForestTree(grid, seed),
@@ -239,8 +239,27 @@ interface AnimatedTile {
   x: number;
   y: number;
   seed: number;
-  /** For water: canvas px left uncovered on each side that faces land. */
-  inset: { left: number; top: number; right: number; bottom: number };
+}
+
+/** A pool tile, with the open water in each of its art rows, as [from, to) columns. */
+interface PoolTile extends AnimatedTile {
+  spans: readonly (readonly [number, number])[];
+}
+
+/** One rect per run of rows that are open water between the same two columns, in canvas px. */
+function fillSpans(target: CanvasRenderingContext2D, { x, y, spans }: PoolTile, px: number): void {
+  for (let row = 0; row < spans.length;) {
+    const [from, to] = spans[row]!, first = row;
+    while (row < spans.length && spans[row]![0] === from && spans[row]![1] === to) row++;
+    if (to > from) target.fillRect(x + from * px, y + first * px, (to - from) * px, (row - first) * px);
+  }
+}
+
+/** A ripple two canvas pixels high, as much of it as lies on the open water of both rows it touches. */
+function ripple(target: CanvasRenderingContext2D, { x, y, spans }: PoolTile, px: number, dx: number, dy: number, w: number): void {
+  const rows = [spans[Math.floor(dy / px)]!, spans[Math.floor((dy + 1) / px)]!];
+  const from = Math.max(dx, ...rows.map((s) => s[0] * px)), to = Math.min(dx + w, ...rows.map((s) => s[1] * px));
+  if (to > from) target.fillRect(x + from, y + dy, to - from, 2);
 }
 
 /**
@@ -250,7 +269,7 @@ interface AnimatedTile {
 export class AnimatedTileOverlay {
   // Keyed by cell so one changed tile is one delete and one insert. These were
   // arrays rebuilt in full on every change; see the constructor.
-  private water = new Map<number, AnimatedTile>();
+  private water = new Map<number, PoolTile>();
   private trees = new Map<number, AnimatedTile>();
   private ash = new Map<number, AnimatedTile>();
   private map: TileMap;
@@ -301,17 +320,10 @@ export class AnimatedTileOverlay {
 
   /** Records a cell in the list its tile animates in, if it animates. */
   private seat(r: number, c: number, tile: TileId | undefined): void {
-    const list = this.listFor(tile);
-    if (!list) return;
-    const ts = this.layout.tileSize, hh = this.layout.hudHeight;
-    // Off the grid counts as water, so a pond against the map's edge keeps no
-    // bank there.
-    const land = (dr: number, dc: number): number => {
-      const n = this.map.get(r + dr, c + dc);
-      return n !== undefined && n !== TILE.WATER && tile === TILE.WATER ? SHORE : 0;
-    };
-    const inset = { left: land(0, -1), top: land(-1, 0), right: land(0, 1), bottom: land(1, 0) };
-    list.set(this.cellOf(r, c), { x: c * ts, y: r * ts + hh, seed: r * 97 + c * 31, inset });
+    const ts = this.layout.tileSize, cell = this.cellOf(r, c);
+    const seat: AnimatedTile = { x: c * ts, y: r * ts + this.layout.hudHeight, seed: r * 97 + c * 31 };
+    if (tile === TILE.WATER) this.water.set(cell, { ...seat, spans: waterSpans((dr, dc) => this.map.get(r + dr, c + dc)) });
+    else this.listFor(tile)?.set(cell, seat);
   }
 
   /**
@@ -324,21 +336,18 @@ export class AnimatedTileOverlay {
   }
 
   draw(target: CanvasRenderingContext2D, t: number, phase: boolean): void {
-    const ts = this.layout.tileSize;
+    const px = this.layout.tileSize / TILE_GRID;
     const [base0, base1] = this.palette.waterBase;
     const [ripple0, ripple1] = this.palette.waterRipple;
     // Water: phase-flipped base plus three ripple bands per tile
     target.fillStyle = phase ? base0 : base1;
-    for (const w of this.water.values()) {
-      const { left, top, right, bottom } = w.inset;
-      target.fillRect(w.x + left, w.y + top, ts - left - right, ts - top - bottom);
-    }
+    for (const w of this.water.values()) fillSpans(target, w, px);
     target.fillStyle = phase ? ripple0 : ripple1;
     for (const w of this.water.values()) {
       const wp = t * 1.8 + (w.seed % 10) * 0.7;
-      target.fillRect(w.x + 4 + Math.round(2*Math.sin(wp)),     w.y + 8  + Math.round(Math.sin(wp*0.7)),    11, 2);
-      target.fillRect(w.x + 18 + Math.round(2*Math.sin(wp+1.5)),w.y + 17 + Math.round(Math.sin(wp*0.9+.5)), 8,  2);
-      target.fillRect(w.x + 7 + Math.round(2*Math.sin(wp+2.8)), w.y + 23 + Math.round(Math.sin(wp*0.6+1)),  13, 2);
+      ripple(target, w, px, 4 + Math.round(2*Math.sin(wp)),      8  + Math.round(Math.sin(wp*0.7)),    11);
+      ripple(target, w, px, 18 + Math.round(2*Math.sin(wp+1.5)), 17 + Math.round(Math.sin(wp*0.9+.5)), 8);
+      ripple(target, w, px, 7 + Math.round(2*Math.sin(wp+2.8)),  23 + Math.round(Math.sin(wp*0.6+1)),  13);
     }
     // Tree slot's flicker: a canopy highlight in the forest, ember glow elsewhere
     for (const tr of this.trees.values()) {
