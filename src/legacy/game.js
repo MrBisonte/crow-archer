@@ -2415,6 +2415,9 @@ function generateMap(kind = 'forest') {
   // walls and keep counting toward a win condition this map does not use.
   if (!mapHasCrows()) crows = [];
   if (!mapHasSoldiers()) soldiers = [];
+  // The fallen are drawn where they fell, on the last map's ground: a stage
+  // hand-off generates the next map without initGame, so they go here.
+  crowFalls = []; fallenSoldiers = [];
   // Sight is grid-shaped too, so memory of the last map is a lie about this
   // one. It stays here rather than behind MAP_GENERATED: placing torches needs
   // the grid and puts real objects in the world, which is simulation, even
@@ -13171,6 +13174,8 @@ function updateCrowFalls(dt) {
 function drawCrowFalls() {
   const look = lookFor(CROW_LOOK_NAME);
   for (const f of crowFalls) {
+    // Like every other body, a fall is drawn only where the hero can see.
+    if (!litAt(f.x, f.y)) continue;
     const pose = crowFallPose(f.secs);
     const grid = CROW_ART.grid(f.kind, pose, look);
     ctx.save();
@@ -17797,6 +17802,10 @@ export const devHooks = {
   crowPoseKey: (c) => poseKey(crowPoseOf(c)),
   /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
   bossPoseKey: () => poseKey(posedBossPose()),
+  /** Shot crows still falling or lying, drawn only. */
+  crowFalls: () => crowFalls,
+  /** Killed soldiers still on the ground, drawn only. */
+  fallenSoldiers: () => fallenSoldiers,
   /**
    * Runs one draw function into `target` in place of the game's context, so a
    * test can read the drawing commands. Only the draws a test asks for are

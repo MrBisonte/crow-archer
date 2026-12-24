@@ -4,7 +4,7 @@
  * cannot dive, and remains that belong to the map they fell on.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ONE_SECOND, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
@@ -187,5 +187,44 @@ describe('the commander killed mid-charge', () => {
     // undid the death fade for the body drawn after it.
     expect(callsOf(log, 'fillRect')).toBe(0);
     expect(alphas).toEqual([alphas[0]]);
+  });
+});
+
+describe('the fallen belong to the map they fell on', () => {
+  beforeEach(() => {
+    g.takeClock();
+    g.pick('archer');
+    g.go('playing');
+    g.generateMap('forest');
+  });
+
+  it('clears shot crows and killed soldiers when the next map is generated', () => {
+    (g.crowFalls() as unknown[]).push({ x: 100, y: 100, kind: 'normal', facing: -1, secs: 0 });
+    (g.fallenSoldiers() as unknown[]).push({ x: 100, y: 100, kind: 'spear', facing: 1, secs: 0 });
+    g.generateMap('castle');
+    expect(g.crowFalls()).toEqual([]);
+    expect(g.fallenSoldiers()).toEqual([]);
+  });
+
+  it('draws a fall only where the hero can see, like every other body', () => {
+    g.generateMap('maze');
+    g.respawnPlayer();
+    g.stepSim(1);
+    const p = g.player() as { x: number; y: number };
+    const c = g.config() as { canvasW: number; canvasH: number };
+    // Somewhere in the fog: the far corner of the field from the hero.
+    const dark = { x: p.x < c.canvasW / 2 ? c.canvasW - 40 : 40, y: p.y < c.canvasH / 2 ? c.canvasH - 80 : 80 };
+    expect(g.lit(dark.x, dark.y)).toBe(false);
+    expect(g.lit(p.x, p.y)).toBe(true);
+    const falls = g.crowFalls() as unknown[];
+    falls.push({ x: dark.x, y: dark.y, kind: 'normal', facing: -1, secs: 0 });
+    const hidden = recorder();
+    g.paintInto(hidden.ctx, 'crowFalls');
+    expect(callsOf(hidden.log, 'drawImage')).toBe(0);
+
+    falls.push({ x: p.x, y: p.y, kind: 'normal', facing: -1, secs: 0 });
+    const seen = recorder();
+    g.paintInto(seen.ctx, 'crowFalls');
+    expect(callsOf(seen.log, 'drawImage')).toBe(1);
   });
 });
