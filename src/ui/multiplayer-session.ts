@@ -10,9 +10,11 @@
  * It owns the socket, so leaving the screen closes it.
  */
 
+import { inviteLink } from '../net/invite-link';
+import type { RoomCode } from '../net/protocol';
 import { defaultServerUrl } from '../net/server-url';
 import { WsTransport } from '../net/ws-transport';
-import { LobbyController, type MatchStartInfo } from './lobby-controller';
+import { LobbyController, type InviteCopy, type MatchStartInfo } from './lobby-controller';
 import { MatchView, type AimInput } from './match-view';
 
 /** Remembered display name. Per-profile naming is a later phase. */
@@ -20,6 +22,22 @@ const NAME_KEY = 'crowArcher.playerName';
 
 /** How the session is getting on, for the screen to report. */
 export type SessionPhase = 'connecting' | 'live' | 'failed';
+
+/**
+ * Copies a link to the room. Every way it can fail reads the same to a player,
+ * who still has the code: a page opened from disk, a page served without HTTPS,
+ * which browsers give no clipboard, or a browser that refuses.
+ */
+async function copyInvite(code: RoomCode): Promise<InviteCopy> {
+  const link = inviteLink(location.href, code);
+  if (!link) return 'failed';
+  try {
+    await navigator.clipboard.writeText(link);
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
+}
 
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
@@ -31,8 +49,12 @@ export class MultiplayerSession {
   /** Keys held on the previous frame, so a hold is not read as a new press. */
   #wasDown = new Set<string>();
 
-  constructor(canvas: HTMLCanvasElement) {
+  /** The room an invite link named, joined as soon as the socket is live. */
+  readonly #invited: RoomCode | null;
+
+  constructor(canvas: HTMLCanvasElement, invited: RoomCode | null = null) {
     this.#canvas = canvas;
+    this.#invited = invited;
   }
 
   get phase(): SessionPhase {
@@ -97,11 +119,12 @@ export class MultiplayerSession {
 
     const transport = new WsTransport({ url, name });
     this.#transport = transport;
-    this.#controller = new LobbyController({ transport, canvas: this.#canvas });
+    this.#controller = new LobbyController({ transport, canvas: this.#canvas, copyInvite });
 
     try {
       await transport.connect();
       this.#phase = 'live';
+      if (this.#invited) this.#controller?.joinRoom(this.#invited);
     } catch (err) {
       this.#phase = 'failed';
       this.#failure = err instanceof Error ? err.message : String(err);

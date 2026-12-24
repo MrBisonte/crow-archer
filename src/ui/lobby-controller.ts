@@ -12,6 +12,7 @@ import type {
   MatchResult,
   PlayerSlot,
   PlayerStart,
+  RoomCode,
   ServerMessage,
   Snapshot,
   WinCondition,
@@ -96,6 +97,15 @@ export interface MatchStartInfo {
   win: WinCondition;
 }
 
+/** What came of asking the browser to copy an invite link. */
+export type InviteCopy = 'copied' | 'failed';
+
+/** What the code line says once a copy was tried. */
+const INVITE_NOTICE: Record<InviteCopy, string> = {
+  copied: 'LINK COPIED',
+  failed: 'NO LINK, SHARE THE CODE',
+};
+
 export class LobbyController {
   #transport: Transport;
   #state: LobbyState;
@@ -103,12 +113,18 @@ export class LobbyController {
   #canvasW: number;
   #canvasH: number;
   #codeBuffer: string = '';  // for host_join screen text input
+  readonly #copyInvite: (code: RoomCode) => Promise<InviteCopy>;
+  /** The last copy, with its room: another room's lobby has copied nothing yet. */
+  #invite: { code: RoomCode; outcome: InviteCopy } | null = null;
 
   constructor(options: {
     transport: Transport;
     canvas: HTMLCanvasElement;
+    /** Puts a link to the room on the clipboard. The page address is the caller's. */
+    copyInvite: (code: RoomCode) => Promise<InviteCopy>;
   }) {
     this.#transport = options.transport;
+    this.#copyInvite = options.copyInvite;
     this.#state = initialLobbyState();
     const ctx = options.canvas.getContext('2d');
     if (!ctx) throw new Error('Failed to get 2D context');
@@ -171,6 +187,12 @@ export class LobbyController {
     }
   }
 
+  /** Asks the server for a seat in this room, from a typed code or from a link. */
+  joinRoom(code: RoomCode): void {
+    const { state: next, send } = transitionLobby(this.#state, { type: 'ENTER_CODE', code });
+    this.#setState(next, send);
+  }
+
   /**
    * Handle a key press. Returns true if handled by the lobby, false if it
    * should propagate to the game.
@@ -197,11 +219,7 @@ export class LobbyController {
       }
       if (key === 'Enter') {
         if (this.#codeBuffer.length === 4) {
-          const { state: next, send } = transitionLobby(this.#state, {
-            type: 'ENTER_CODE',
-            code: this.#codeBuffer as any,
-          });
-          this.#setState(next, send);
+          this.joinRoom(this.#codeBuffer);
           this.#codeBuffer = '';
           return true;
         }
@@ -225,6 +243,11 @@ export class LobbyController {
       if (key === 'Escape') {
         const { state: next, send } = transitionLobby(this.#state, { type: 'LEAVE_ROOM' });
         this.#setState(next, send);
+        return true;
+      }
+      const room = this.#state.roomCode;
+      if (key.toUpperCase() === 'L' && room) {
+        void this.#copyInvite(room).then((outcome) => { this.#invite = { code: room, outcome }; });
         return true;
       }
       // Character picker: one key per character, from CHARACTER_KEYS.
@@ -419,7 +442,9 @@ export class LobbyController {
 
     this.#ctx.font = '16px monospace';
     y += 40;
-    this.#ctx.fillText(`CODE: ${this.#state.roomView.code}`, x, y);
+    const { code } = this.#state.roomView;
+    const invite = this.#invite?.code === code ? INVITE_NOTICE[this.#invite.outcome] : '[L] COPY LINK';
+    this.#ctx.fillText(`CODE: ${code}  ${invite}`, x, y);
     y += 30;
 
     // Mode (clickable for host)

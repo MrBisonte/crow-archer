@@ -20,7 +20,7 @@ import {
   type ServerMessage,
 } from '../net/protocol';
 import type { Transport, TransportState } from '../net/transport';
-import { LobbyController, describeSlots } from './lobby-controller';
+import { LobbyController, describeSlots, type InviteCopy } from './lobby-controller';
 
 /** A connected transport with a hand-fed inbox. No socket, no clock. */
 class FakeTransport implements Transport {
@@ -78,10 +78,10 @@ const seat = (id: number, name: string, character: CharacterKind): PlayerSlot =>
   team: id % 2 === 0 ? Team.A : Team.B,
 });
 
-const roomState = (slots: PlayerSlot[]): ServerMessage & RoomView => ({
+const roomState = (slots: PlayerSlot[], code = 'AAAA'): ServerMessage & RoomView => ({
   type: 'ROOM_STATE',
   you: 0,
-  code: 'AAAA',
+  code,
   mode: 'deathmatch',
   mapKind: 'forest',
   host: 0,
@@ -93,7 +93,7 @@ const roomState = (slots: PlayerSlot[]): ServerMessage & RoomView => ({
 function draw(slots: PlayerSlot[]): string[] {
   const transport = new FakeTransport();
   const { canvas, drawn } = recordingCanvas();
-  const controller = new LobbyController({ transport, canvas });
+  const controller = new LobbyController({ transport, canvas, copyInvite: async () => 'copied' });
   transport.deliver(roomState(slots));
   controller.frame();
   return drawn;
@@ -121,6 +121,61 @@ describe('the lobby screen', () => {
   it('says nothing when every seat picked its own', () => {
     const drawn = draw([seat(0, 'alex', 'archer'), seat(1, 'sam', 'knight')]);
     expect(drawn.filter((line) => line.includes('SHARED'))).toEqual([]);
+  });
+});
+
+describe('inviting a friend', () => {
+  /** A lobby in room AAAA whose clipboard answers `outcome`. */
+  function hosted(outcome: InviteCopy) {
+    const transport = new FakeTransport();
+    const { canvas, drawn } = recordingCanvas();
+    const asked: string[] = [];
+    const controller = new LobbyController({
+      transport,
+      canvas,
+      copyInvite: async (code) => { asked.push(code); return outcome; },
+    });
+    /** One frame, and the line it drew for the room code. */
+    const codeLine = () => {
+      drawn.length = 0;
+      controller.frame();
+      return drawn.find((line) => line.startsWith('CODE: '));
+    };
+    transport.deliver(roomState([seat(0, 'alex', 'archer')]));
+    return { transport, controller, asked, codeLine };
+  }
+
+  it('copies the link for this room on L and says so', async () => {
+    const { controller, asked, codeLine } = hosted('copied');
+    expect(codeLine()).toBe('CODE: AAAA  [L] COPY LINK');
+    expect(controller.handleKey('l')).toBe(true);
+    await Promise.resolve();
+    expect(asked).toEqual(['AAAA']);
+    expect(codeLine()).toBe('CODE: AAAA  LINK COPIED');
+  });
+
+  it('sends the host back to the code when the browser refuses', async () => {
+    const { controller, codeLine } = hosted('failed');
+    codeLine();
+    controller.handleKey('l');
+    await Promise.resolve();
+    expect(codeLine()).toBe('CODE: AAAA  NO LINK, SHARE THE CODE');
+  });
+
+  it('does not claim a copy for the next room', async () => {
+    const { transport, controller, codeLine } = hosted('copied');
+    codeLine();
+    controller.handleKey('l');
+    await Promise.resolve();
+    transport.deliver(roomState([seat(0, 'alex', 'archer')], 'BBBB'));
+    expect(codeLine()).toBe('CODE: BBBB  [L] COPY LINK');
+  });
+
+  it('joins the room a link named, with no key pressed', () => {
+    const { transport, controller } = hosted('copied');
+    controller.joinRoom('QRTZ');
+    expect(transport.sent).toEqual([{ type: 'JOIN_ROOM', code: 'QRTZ' }]);
+    expect(controller.state.screen).toBe('joining');
   });
 });
 

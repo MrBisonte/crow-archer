@@ -159,6 +159,7 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
+import { invitedRoom } from '../net/invite-link';
 
 // Standalone synth reading ZzFX-style parameter arrays.
 // https://github.com/KilledByAPixel/ZzFX — MIT License
@@ -16867,8 +16868,16 @@ let lastTs = 0, loopT = 0;
  */
 let multiplayerSession = null;
 
+/**
+ * The room the page's link named. Taken by the first session, so leaving that
+ * room and opening the screen again does not walk back into it.
+ * @type {string | null}
+ */
+let invitedCode = null;
+
 function openMultiplayer() {
-  multiplayerSession = new MultiplayerSession(canvas);
+  multiplayerSession = new MultiplayerSession(canvas, invitedCode);
+  invitedCode = null;
   // Connecting is async; the screen draws its own connecting and failure states
   void multiplayerSession.open();
 }
@@ -17964,6 +17973,10 @@ export function boot() {
   // Printed once so the verbs are discoverable from the console itself rather
   // than only from a document the player would have to already be reading.
   log.info('boot', 'console: siege(n) hurt(n) crack(hp) retinue() rite(char)');
+
+  // An invite link opens on its room rather than on the title.
+  invitedCode = invitedRoom(location.search);
+  if (invitedCode) transitionTo('multiplayer');
 
   FEATHERS.init();
   TALENTS.init();
