@@ -31,7 +31,8 @@
 
 import { makePixelGrid, setPixel, type PixelGrid } from '../pixel-grid';
 import {
-  ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK, WALK_FRAMES,
+  ALIVE, ALL_POSES, DEATH_FRAMES, DEATH_FRAME_SECS, HIT_POSE_SECS, IDLE_FRAMES, IDLE_FRAME_SECS, Motion, NO_ATTACK,
+  WALK_FRAMES,
   poseKey, release, selectPose, windup,
   type AttackFrame, type DeathFrame, type Hurt, type IdleFrame, type Life, type Pose, type WalkFrame,
 } from '../pose';
@@ -972,7 +973,8 @@ export function kingPose(s: KingState): Pose {
     case 'fly':
       break;
   }
-  if (s.hurt.kind === 'struck') return selectPose({ life: ALIVE, hurt: s.hurt, attack: NO_ATTACK, motion: Motion.MOVING, walkPhase: s.wingPhase, clock: s.clock });
+  // A blow older than the recoil falls through, so a dazed king hovers again.
+  if (s.hurt.kind === 'struck' && s.hurt.secsAgo < HIT_POSE_SECS) return { kind: 'hit' };
   if (s.act.kind === 'dazed') {
     return { kind: 'idle', frame: (Math.floor(Math.max(0, s.clock) / IDLE_FRAME_SECS) % IDLE_FRAMES) as IdleFrame };
   }

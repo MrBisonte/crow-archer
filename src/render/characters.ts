@@ -19,7 +19,6 @@ import {
 } from '../sim/weapons';
 import { TEAM_COLOURS } from './palette';
 import type { CharacterKind } from '../net/protocol';
-import { animFrame3, type PixelGrid } from './pixel-grid';
 import { paintArcherBow } from './archer-bow';
 import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
 import { ARCHER_ART } from './heroes/archer';
@@ -33,7 +32,6 @@ import { paintKnightWeapon } from './knight-weapon';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
-import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
   SPRITE_ORIGIN_ROW,
 } from './character-grids';
@@ -96,7 +94,6 @@ export function drawCharacter(
   if (v.dead && (!posed || fallen(v))) ctx.globalAlpha = DOWN_ALPHA;
   paintContactShadow(ctx, look);
   ctx.save();
-  if (v.dead && !posed) collapse(ctx, look.shadowY);
   PAINTERS[v.character](ctx, poseOf(v, loopT));
   ctx.restore();
   // The halo goes on last so it reads as a shell around the body, not a ring
@@ -126,9 +123,6 @@ const DOWN_WASH = 0.75;
 
 /** Alpha of a downed body. Visible enough to find, dim enough to ignore. */
 const DOWN_ALPHA = 0.42;
-
-/** Radians a downed body tips over. Short of flat, so the shape stays legible. */
-const DOWN_TILT = 1.2;
 
 const WHITE = '#FFFFFF';
 
@@ -194,7 +188,7 @@ interface Pose {
   readonly grey: number;
   /** 0..1 through a melee swing. A pose, not a weapon state: the body leans. */
   readonly swing: number;
-  /** The pose a posed hero is drawn in. Heroes on the three-frame stride ignore it. */
+  /** The pose the hero is drawn in. */
   readonly body: BodyPose;
   /** The body's own colours, or the flat colour of a flash or a corpse. */
   readonly tint: Tint;
@@ -203,16 +197,16 @@ interface Pose {
 }
 
 /**
- * Heroes drawn through the pose contract (`./pose.ts`), by their art. The rest
- * keep their three-frame stride until their art is rebuilt on it; a rebuilt
- * hero adds its row here.
+ * Heroes drawn through the pose contract (`./pose.ts`), by their art. All five
+ * heroes have a row.
  */
 const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, ranger: RANGER_ART, sapper: SAPPER_ART, wizard: WIZARD_ART, knight: KNIGHT_ARTS.normal };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
- * Rows a hero stands taller than the three-frame heroes, for anything drawn
- * over the head: a posed hero is 1.4x taller on the same feet.
+ * Rows a hero stands taller than the old three-frame sprite box
+ * (`SPRITE_ORIGIN_ROW`), for anything drawn over the head: a posed hero is
+ * 1.4x taller on the same feet.
  */
 export function headroom(character: CharacterKind): number {
   const art = POSED_ART[character];
@@ -225,28 +219,38 @@ const FALL_SECS = DEATH_FRAMES * DEATH_FRAME_SECS;
 /** Whether a downed body has finished falling. */
 const fallen = (v: CharacterVisual): boolean => v.downSecs >= FALL_SECS;
 
+/**
+ * The pose `drawCharacter` draws this body in. Exported so a caller that paints
+ * over the body (the archer's power draw) places it on the same pose.
+ */
+export function bodyPoseOf(v: CharacterVisual, loopT: number): BodyPose {
+  return selectPose({
+    life: v.dead ? { kind: 'down', secsDown: v.downSecs } : { kind: 'alive' },
+    hurt: v.hurt,
+    attack: v.attack,
+    motion: v.motion,
+    walkPhase: v.walkPhase,
+    clock: loopT,
+  });
+}
+
 function poseOf(v: CharacterVisual, loopT: number): Pose {
   // Blink at 10 Hz rather than holding the flash: a solid white body for a
   // fifth of a second reads as a graphical fault, a blinking one reads as pain.
   const flashing = v.hitFlash > 0 && Math.floor(v.hitFlash * 20) % 2 === 0;
+  // The weapon greys with the body: both only once the fall has ended.
+  const corpse = v.dead && fallen(v);
   return {
     aim: v.facing === 1 ? v.aimAngle : Math.PI - v.aimAngle,
     walk: v.walkPhase,
     t: loopT,
     trim: TEAM_TRIM[v.team],
     white: flashing ? FLASH_WASH : 0,
-    grey: v.dead ? DOWN_WASH : 0,
+    grey: corpse ? DOWN_WASH : 0,
     swing: Math.max(0, Math.min(v.swingProgress, 1)),
-    body: selectPose({
-      life: v.dead ? { kind: 'down', secsDown: v.downSecs } : { kind: 'alive' },
-      hurt: v.hurt,
-      attack: v.attack,
-      motion: v.motion,
-      walkPhase: v.walkPhase,
-      clock: loopT,
-    }),
+    body: bodyPoseOf(v, loopT),
     tint: flashing ? { kind: 'flat', colour: WHITE }
-      : v.dead && fallen(v) ? { kind: 'flat', colour: CORPSE_GREY }
+      : corpse ? { kind: 'flat', colour: CORPSE_GREY }
       : TRUE_COLOURS,
     draw: v.attack.stage === 'windup' ? Math.max(0, Math.min(v.attack.frac, 1)) : 0,
   };
@@ -304,17 +308,6 @@ function paintContactShadow(ctx: CanvasRenderingContext2D, look: Silhouette): vo
 }
 
 /**
- * Lays a downed body over, pivoting at the feet so it falls rather than sinks.
- * A body that simply vanished would take the one fact a team-mate wants with
- * it: where the fight was lost.
- */
-function collapse(ctx: CanvasRenderingContext2D, feetY: number): void {
-  ctx.translate(0, feetY);
-  ctx.rotate(DOWN_TILT);
-  ctx.translate(0, -feetY);
-}
-
-/**
  * Amber halo, same pulse for all three. The legacy game gave it to the archer
  * and wizard only, which made a shielded knight indistinguishable from one
  * about to die — a gap, so the knight gets one too.
@@ -331,49 +324,9 @@ function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Sil
   ctx.shadowBlur = 0;
 }
 
-/**
- * Blits a hero's baked body (see character-grids.ts), choosing the cached
- * canvas that matches this frame's wash: real colours, an all-white flash
- * silhouette, or an all-grey down silhouette. Team trim is already baked
- * into `grid` (buildXGrid's trim parameter), so only the wash — and which
- * cached canvas that implies — is picked per frame, not the whole body.
- *
- * `key` must already be unique per distinct grid shape (character, and
- * frame or kind where those vary) — this function only adds the wash/trim
- * suffix on top. `extraDy` is the body's walk bob (`walkBob`).
- */
-function paintBakedBody(
-  ctx: CanvasRenderingContext2D,
-  p: Pose,
-  key: string,
-  sprite: { w: number; h: number },
-  grid: PixelGrid,
-  extraDy = 0,
-): void {
-  const dx = -sprite.w / 2, dy = -SPRITE_ORIGIN_ROW + extraDy;
-  const canvas =
-    p.white > 0 ? spriteFlashCanvas(key, grid, sprite.w, sprite.h, WHITE)
-    : p.grey > 0 ? spriteFlashCanvas(key, grid, sprite.w, sprite.h, CORPSE_GREY)
-    : spriteCanvas(`${key}|${p.trim}`, grid, sprite.w, sprite.h);
-  ctx.drawImage(canvas, dx, dy);
-}
-
 // ---------------------------------------------------------------------------
 // Archer
 // ---------------------------------------------------------------------------
-
-/**
- * The body's rise and fall over a stride, in whole pixels.
- *
- * Twice the stride frequency, because a body rises once per step and there are
- * two steps to a cycle: highest as the legs pass, lowest on each contact.
- *
- * Whole pixels, because a sprite drawn on a half pixel is a sprite with a
- * blurred edge, and the whole art style is that the edge is hard.
- */
-function walkBob(phase: number): number {
-  return Math.abs(Math.sin(phase)) > 0.5 ? 0 : -1;
-}
 
 function paintArcher(ctx: CanvasRenderingContext2D, p: Pose): void {
   // Posed: the body is one of the archer's drawn poses (see heroes/archer.ts),

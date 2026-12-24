@@ -13,7 +13,7 @@ import { glowDotStamp } from './stamps';
 import { spriteCanvas } from './pixel-sprite';
 import { lookFor } from './heroes/looks';
 import { Motion, UNHURT, poseKey, type Life } from './pose';
-import { CROW_ART, CROW_LOOK_NAME, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallPose, crowPose } from './foes/crows';
+import { CROW_ART, CROW_LOOK_NAME, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallAlpha, crowFallPose, crowPose } from './foes/crows';
 import { TICK_HZ } from '../sim/tick';
 import { DYNAMITE_BLAST_RADIUS, DYNAMITE_FUSE_TICKS, SATCHEL_ARM_FUSE_TICKS, type ShotFlavour } from '../sim/weapons';
 import { paintShockRound } from './shock-round';
@@ -437,7 +437,7 @@ const CROW_GLINT = '#FF1F1F';
 /**
  * Draws one crow, posed (see src/render/foes/crows.ts), facing -x because
  * crows cross the arena leftwards. A shot one falls through its death frames
- * onto the ground under where it died.
+ * onto the ground under where it died, lies there and fades.
  *
  * The only glow on the bird is its eye, and that comes from a pre-baked stamp,
  * so a whole flock draws without a single live shadowBlur pass.
@@ -451,6 +451,8 @@ export function drawCrow(
   ctx.save();
   ctx.translate(v.x, v.y + hudHeight);
   ctx.shadowBlur = 0;
+  // A shot crow lies a moment, then fades, the way single player's does.
+  if (v.life.kind === 'down') ctx.globalAlpha = crowFallAlpha(v.life.secsDown);
   const flying = v.life.kind === 'alive';
   // The wing phase doubles as the body phase: a bird whose bob is unrelated to
   // its flapping looks like two animations played over one sprite.

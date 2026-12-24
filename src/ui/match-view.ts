@@ -29,8 +29,9 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
-import { drawCharacter, headroom } from '../render/characters';
-import { ALIVE, Motion, down, selectPose, type Attack } from '../render/pose';
+import { bodyPoseOf, drawCharacter, headroom, type CharacterVisual } from '../render/characters';
+import { ALIVE, down, type Attack, type Motion, type Pose } from '../render/pose';
+import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { lookFor } from '../render/heroes/looks';
@@ -206,9 +207,9 @@ export class MatchView {
   readonly #terrain: Terrain;
   /** Blasts already applied to the local grid, so each one clears tiles once. */
   readonly #cleared = new Set<number>();
-  /** Walk cycle per body, and where each was last seen, to advance it. */
+  /** Walk cycle per body, and where and when (ms) each was last seen to move, to advance it. */
   readonly #walkPhase = new Map<number, number>();
-  readonly #lastSeen = new Map<number, { x: number; y: number }>();
+  readonly #lastSeen = new Map<number, { x: number; y: number; steppedAt: number }>();
   /** When the last frame ran, so ticks are owed against the clock. */
   #lastFrameAt: number | null = null;
   /** Simulated time owed but not yet stepped, carried between frames. */
@@ -311,7 +312,6 @@ export class MatchView {
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
     this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
-    this.#crowFalls.observe(snap, this.#now());
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
   }
@@ -410,6 +410,8 @@ export class MatchView {
     const now = this.#now();
     const loopT = now / 1000;
     const visible = this.#interpolator.at(now);
+    // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
+    this.#crowFalls.observe(visible, now);
 
     for (const e of visible) {
       if (e.kind === EntityKind.PICKUP) this.#drawDrop(e, loopT);
@@ -486,41 +488,37 @@ export class MatchView {
   #drawBody(e: EntitySnapshot, loopT: number): void {
     const start = this.#starts.find((s) => s.id === e.id);
     const visual = unpackPlayerState(e.state);
-    const { phase: walk, moved } = this.#walkPhaseOf(e);
     const character = start?.character ?? 'archer';
     const now = this.#now();
+    const { phase: walk, motion } = this.#walkPhaseOf(e, now);
     const ability = this.#phases.observe(e.id, visual.ability, e.x, e.y, visual.aim, now);
     const struck = this.#effects.struckAt(e.id);
     const down = this.#effects.downAt(e.id);
     if (!visual.dead && character === 'knight' && ability.phase === AbilityPhase.WINDING) {
       this.#drawWindUp(e, visual, phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS), loopT);
     }
-    drawCharacter(
-      this.#ctx,
-      {
-        x: e.x,
-        y: e.y,
-        character: start?.character ?? 'archer',
-        // Right-facing art mirrored by the sign of the aim, which is how the
-        // legacy game decides which way a body is turned.
-        facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
-        aimAngle: visual.aim,
-        walkPhase: walk,
-        team: (start?.team ?? 0) as 0 | 1,
-        shielded: visual.shielded,
-        dead: visual.dead,
-        swingProgress: visual.swing,
-        hitFlash: 0,
-        motion: moved > 0 ? Motion.MOVING : Motion.STILL,
-        hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
-        attack: attackOf(character, ability, now, visual.swing),
-        downSecs: down === undefined ? Infinity : (now - down) / 1000,
-      },
-      loopT,
-      HUD_HEIGHT,
-    );
+    const body: CharacterVisual = {
+      x: e.x,
+      y: e.y,
+      character,
+      // Right-facing art mirrored by the sign of the aim, which is how the
+      // legacy game decides which way a body is turned.
+      facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
+      aimAngle: visual.aim,
+      walkPhase: walk,
+      team: (start?.team ?? 0) as 0 | 1,
+      shielded: visual.shielded,
+      dead: visual.dead,
+      swingProgress: visual.swing,
+      hitFlash: 0,
+      motion,
+      hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
+      attack: attackOf(character, ability, now, visual.swing),
+      downSecs: down === undefined ? Infinity : (now - down) / 1000,
+    };
+    drawCharacter(this.#ctx, body, loopT, HUD_HEIGHT);
     if (!visual.dead) {
-      this.#drawAbility(e, character, visual, ability, now, loopT);
+      this.#drawAbility(e, character, visual, ability, bodyPoseOf(body, loopT), now, loopT);
       const maxHp = CHARACTER_STATS[character].maxHp;
       this.#drawHealthBar(e, e.y + HUD_HEIGHT - headroom(character), visual.shielded, maxHp);
       if (visual.marked) paintMark(this.#ctx, e.x, e.y + HUD_HEIGHT, loopT);
@@ -558,6 +556,7 @@ export class MatchView {
     character: CharacterKind,
     visual: PlayerVisualState,
     ability: BodyAbility,
+    pose: Pose,
     now: number,
     loopT: number,
   ): void {
@@ -565,12 +564,8 @@ export class MatchView {
     const y = e.y + HUD_HEIGHT;
     if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
       const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
-      // The shoulder the body's draw pose holds the bow from, so the gathering
-      // sits on the nock the bow painter put there.
-      const pose = selectPose({
-        life: { kind: 'alive' }, hurt: { kind: 'unhurt' }, attack: { stage: 'windup', frac: draw },
-        motion: Motion.STILL, walkPhase: 0, clock: 0,
-      });
+      // The shoulder the drawn body holds the bow from, the very pose it was
+      // drawn in, so the gathering sits on the nock even through a recoil.
       const shoulder = archerWorldShoulder(pose, lookFor('archer'), Math.cos(visual.aim) >= 0 ? 1 : -1);
       paintPowerDraw(ctx, { x: e.x, y, shoulder, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
     }
@@ -606,13 +601,16 @@ export class MatchView {
    * be inferred from the fact that the body moved. Kept per id here, so four
    * players do not march in step.
    */
-  #walkPhaseOf(e: EntitySnapshot): { phase: number; moved: number } {
+  #walkPhaseOf(e: EntitySnapshot, now: number): { phase: number; motion: Motion } {
     const last = this.#lastSeen.get(e.id);
     const moved = last ? Math.hypot(e.x - last.x, e.y - last.y) : 0;
     const phase = (this.#walkPhase.get(e.id) ?? 0) + moved * 0.12;
     this.#walkPhase.set(e.id, phase);
-    this.#lastSeen.set(e.id, { x: e.x, y: e.y });
-    return { phase, moved };
+    // The local body moves only on a predicted tick, so a frame drawn between
+    // two ticks sees no movement; the slack keeps it walking through them.
+    const steppedAt = moved > 0 ? now : (last?.steppedAt ?? -Infinity);
+    this.#lastSeen.set(e.id, { x: e.x, y: e.y, steppedAt });
+    return { phase, motion: motionSince(steppedAt / 1000, now / 1000) };
   }
 
   #drawShotEntity(e: EntitySnapshot, loopT: number): void {

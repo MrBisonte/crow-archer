@@ -76,10 +76,7 @@ import {
 } from '../render/ultimate-fx';
 import { ULTIMATE_ICON_ROWS } from '../render/ultimate-icons';
 import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
-import {
-  makePixelGrid, setPixel, pixelRect, pixelEllipse, pixelCurve, pixelOutline, pixelTriangleUp,
-  animFrame3, ANIM_FRAMES,
-} from '../render/pixel-grid';
+import { animFrame3 } from '../render/pixel-grid';
 import {
   ARCHER_SPRITE,
   WIZARD_SPRITE,
@@ -99,26 +96,24 @@ import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sap
 import { paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
-import { lookFor } from '../render/heroes/looks';
+import { LOOKS, lookFor } from '../render/heroes/looks';
 import {
   CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, CROW_LOOK_NAME, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,
   closing, crowFallAlpha, crowFallPose, crowPose, gather, kingPose, pecked, screech,
 } from '../render/foes/crows';
 import {
-  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release, down,
+  selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, ALL_POSES, struck, windup, release, down,
 } from '../render/pose';
-import { ALL_POSES } from '../render/pose';
 import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
 import { RAT_ART, ratEyeGlow } from '../render/foes/rats';
 import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
-import { LOOKS } from '../render/heroes/looks';
 import { DARK_ARCHER_ART, DARK_ARCHER_SPRITE } from '../render/foes/dark-archer';
 import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight';
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
 import { bossCanvas, bossFlash, BOSS_TRUE_COLOURS } from '../render/foes/boss-kit';
 import {
-  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, spinFacing,
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing,
 } from '../render/foes/boss-pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
@@ -2415,6 +2410,9 @@ function generateMap(kind = 'forest') {
   // walls and keep counting toward a win condition this map does not use.
   if (!mapHasCrows()) crows = [];
   if (!mapHasSoldiers()) soldiers = [];
+  // The fallen are drawn where they fell, on the last map's ground: a stage
+  // hand-off generates the next map without initGame, so they go here.
+  crowFalls = []; fallenSoldiers = [];
   // Sight is grid-shaped too, so memory of the last map is a lie about this
   // one. It stays here rather than behind MAP_GENERATED: placing torches needs
   // the grid and puts real objects in the world, which is simulation, even
@@ -13047,15 +13045,19 @@ function drawFrozenOverlay(e) {
 
 /**
  * A crow's pose this frame, from what the run knows about it: a fresh hit, a
- * dive closing on the hero or a peck that just landed, and whether a net is
- * holding it in the air. See `crowPose` in src/render/foes/crows.ts.
+ * dive closing on the hero or a peck that just landed, and whether a net or
+ * ice is holding it in the air. A pinned crow cannot dive, so it cruises
+ * whatever its distance, as a pinned skeleton does not swing. See `crowPose`
+ * in src/render/foes/crows.ts.
  */
 function crowPoseOf(c) {
+  const pinned = isFrozen(c) || c.heldTimer > 0;
   const hurt = c.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - c.hitFlash) : UNHURT;
-  const dive = c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
+  const dive = pinned ? CRUISE
+    : c.state === 'aggro' ? closing(Math.hypot(player.x - c.x, player.y - c.y))
     : c.peckedAt !== undefined ? pecked(gameTime - c.peckedAt)
     : CRUISE;
-  const motion = c.heldTimer > 0 ? Motion.STILL : Motion.MOVING;
+  const motion = pinned ? Motion.STILL : Motion.MOVING;
   return crowPose({ hurt, dive, motion, wingPhase: c.wingPhase, clock: loopT + (c.entityPhase || 0) });
 }
 
@@ -13167,6 +13169,8 @@ function updateCrowFalls(dt) {
 function drawCrowFalls() {
   const look = lookFor(CROW_LOOK_NAME);
   for (const f of crowFalls) {
+    // Like every other body, a fall is drawn only where the hero can see.
+    if (!litAt(f.x, f.y)) continue;
     const pose = crowFallPose(f.secs);
     const grid = CROW_ART.grid(f.kind, pose, look);
     ctx.save();
@@ -13272,8 +13276,8 @@ function drawSkeleton(s) {
  *
  * Each record keeps the `skeletons` array it died out of. Every stage change
  * and run reset replaces that array rather than emptying it, so remains from a
- * stage that has gone are dropped without a reset of their own at each of the
- * seven places that clear the field.
+ * stage that has gone are dropped without a reset of their own at each place
+ * that clears the field, every `skeletons = []`.
  */
 let skeletonRemains = [];
 
@@ -13340,8 +13344,6 @@ function drawTeamDisc(team, rx = 7) {
   ctx.stroke();
 }
 
-/** Seconds a guard counts as walking after its last step: a frame or two of slack. */
-const GUARD_STEP_SLACK = 0.12;
 /** Seconds a guard's hit flash lasts; `damageGuard` sets it. */
 const GUARD_HIT_SECS = 0.15;
 /** Seconds a fallen guard stays on the ground, and the last part of it spent fading. */
@@ -13379,7 +13381,7 @@ function guardPose(gd) {
     life: ALIVE,
     hurt: gd.hitFlash > 0 ? struck(GUARD_HIT_SECS - gd.hitFlash) : UNHURT,
     attack: guardAttack(GUARD_RHYTHM[gd.guard.kind], guardBeat(gd)),
-    motion: gameTime - (gd.steppedAt ?? -Infinity) < GUARD_STEP_SLACK ? Motion.MOVING : Motion.STILL,
+    motion: motionSince(gd.steppedAt ?? -Infinity, gameTime),
     walkPhase: gd.walkPhase,
     // Offset by the post, so a retinue at rest does not breathe in step.
     clock: gameTime + gd.post,
@@ -14027,31 +14029,41 @@ function trackPosedBoss() {
   if (bossGaitOf !== boss) {
     bossGaitOf = boss; bossGait = null; bossLastState = boss.bstate; bossChargeEndedAt = -Infinity;
   }
-  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind]);
+  // On the sim clock, so frames drawn between two sim steps keep the walk.
+  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind], gameTime);
   if (boss.bstate !== bossLastState) {
     if (bossLastState === 'charge') bossChargeEndedAt = loopT;
     bossLastState = boss.bstate;
   }
 }
 
-/** The posed boss's attack this frame. A stunned minotaur is not attacking, whatever state the stun left him in. */
+/**
+ * The posed boss's attack this frame. A stunned boss is not attacking, whatever
+ * state the stun left him in, so a stun never freezes a draw or a raise on screen.
+ */
 function posedBossAttack() {
+  if (bossDazePhase() === 'stun') return NO_ATTACK;
   switch (boss.kind) {
     case 'dark_archer': return darkArcherAttack(boss.bstate, boss.volleyCD, CONFIG.darkArcherVolleyInterval);
     case 'dark_knight':
       return darkKnightAttack(boss.bstate, boss.stateTimer, CONFIG.darkKnightOrbitDuration, loopT - bossChargeEndedAt);
-    case 'minotaur':
-      return bossDazePhase() === 'stun' ? NO_ATTACK : minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
+    case 'minotaur': return minotaurAttack(boss.bstate, boss.stateTimer, CONFIG.minotaurWindupSecs);
     default: return NO_ATTACK;
   }
 }
 
-/** The pose the posed boss is drawn in this frame, by the rule the heroes use. */
+/**
+ * The pose the posed boss is drawn in this frame, by the rule the heroes use,
+ * with one exception: the tell wins over a hit, as the crow king's screech
+ * does. A hit flash lasts long enough, and a beam lands often enough, that a
+ * recoil would otherwise hide the draw and the raise most of the time.
+ */
 function posedBossPose() {
+  const attack = posedBossAttack();
   return selectPose({
     life: boss.bstate === 'dead' && bossDeathSeq ? down(bossDeathSeq.timer) : ALIVE,
-    hurt: boss.hitFlash > 0 ? struck(0) : UNHURT,
-    attack: posedBossAttack(),
+    hurt: boss.hitFlash > 0 && attack.stage === 'none' ? struck(0) : UNHURT,
+    attack,
     motion: bossGait ? bossGait.motion : Motion.STILL,
     walkPhase: bossGait ? bossGait.phase : 0,
     clock: loopT,
@@ -14144,9 +14156,6 @@ function drawDarkArcher() {
  */
 /** Every pose's key, for a posed sprite's row: its frames are its poses. */
 const POSE_KEYS = ALL_POSES.map(poseKey);
-/** The pose a key names, for building a posed sprite by its key. */
-function poseByKey(key) { return ALL_POSES.find((p) => poseKey(p) === key) || ALL_POSES[0]; }
-
 /** The pose a key names. Only a test asks by key, and an unknown one is a mistake in the test. */
 function poseOfKey(key) {
   const pose = ALL_POSES.find((p) => poseKey(p) === key);
@@ -14156,8 +14165,8 @@ function poseOfKey(key) {
 
 const SPRITE_GRIDS = {
   crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: [...POSE_BY_KEY.keys()], build: (kind, key) => CROW_ART.grid(kind, POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
-  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseByKey(frame), kind, 'a') },
-  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseByKey(frame), kind, 'a') },
+  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseOfKey(frame), kind, 'a') },
+  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseOfKey(frame), kind, 'a') },
   crowking:   { sprite: KING_SPRITE,        kinds: ['crowking'],              frames: [...POSE_BY_KEY.keys()], build: (_kind, key) => KING_ART.grid('crowking', POSE_BY_KEY.get(key), lookFor(CROW_LOOK_NAME)) },
   // The posed bosses: a look for a kind and a pose key for a frame.
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: [...LOOKS],                frames: POSE_KEYS,   build: (look, key) => MINOTAUR_ART.grid(poseOfKey(key), look) },
@@ -14254,13 +14263,16 @@ function drawCommander() {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(0, 13, 21, 4, 0, 0, Math.PI * 2); ctx.fill();
 
-  if (b.charge > 0) {
+  // A commander killed mid-charge keeps his charge timer, so the streak is
+  // skipped once he is dead; it restores the death fade rather than writing 1.
+  if (b.charge > 0 && !dead) {
+    ctx.save();
     ctx.globalAlpha = 0.4;
     ctx.fillStyle = COMMANDER_PALETTE.cloth;
     for (let i = 1; i <= 3; i++) {
       ctx.fillRect(-Math.cos(b.chargeAngle) * (10 + i * 9) - 3, -6 + i, 6, 3);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
@@ -17741,13 +17753,13 @@ export const devHooks = {
    *  carries — shields, i-frames, Slipstream — is exercised rather than
    *  bypassed by writing playerHP directly. */
   hurtHero(n = 1) { damagePlayer(n); return playerHP; },
-  /** Wounds every guard by n, never below 1, so the priest has work to do. */
   /** The pose key each living guard is drawn in this frame, in field order. */
   guardPoses: () => guards.map((gd) => poseKey(guardPose(gd))),
   /** The guards who have fallen and are still on the ground, drawn falling. */
   fallenGuards: () => fallenGuards,
   /** Kills guard i through the real damage path, so its fall is the game's own. */
   downGuard(i = 0) { const body = guards[i]; if (body) damageGuard(i, body.guard.hp); return fallenGuards.length; },
+  /** Wounds every guard by n, never below 1, so the priest has work to do. */
   hurtGuards(n = 1) {
     for (const body of guards) body.guard.hp = Math.max(1, body.guard.hp - n);
     return guards.map((b) => b.guard.kind + ' ' + b.guard.hp + '/' + b.guard.maxHp);
@@ -17778,6 +17790,25 @@ export const devHooks = {
   skeletonRemains: () => skeletonRemains,
   /** The pose key a skeleton or rat is drawn in this frame. */
   skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
+  /** The pose key a crow is drawn in this frame. */
+  crowPoseKey: (c) => poseKey(crowPoseOf(c)),
+  /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
+  bossPoseKey: () => poseKey(posedBossPose()),
+  /** Shot crows still falling or lying, drawn only. */
+  crowFalls: () => crowFalls,
+  /** Killed soldiers still on the ground, drawn only. */
+  fallenSoldiers: () => fallenSoldiers,
+  /**
+   * Runs one draw function into `target` in place of the game's context, so a
+   * test can read the drawing commands. Only the draws a test asks for are
+   * listed, by name.
+   */
+  paintInto(target, name) {
+    const draws = { commander: drawCommander, crowFalls: drawCrowFalls };
+    const held = ctx;
+    ctx = target;
+    try { draws[name](); } finally { ctx = held; }
+  },
   mouse: () => mouse,
   /** Where the reticle is drawn, in canvas pixels. */
   reticleAt: () => reticleAt(),

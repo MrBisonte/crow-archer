@@ -24,8 +24,10 @@ describe('the attack a networked archer is drawn in', () => {
     expect(attackOf('archer', phase(AbilityPhase.NONE, AbilityPhase.NONE, 0), 500, 0)).toEqual({ stage: 'none' });
   });
 
-  it('leaves heroes not yet posed alone, whatever their phase', () => {
-    expect(attackOf('wizard', phase(AbilityPhase.WINDING, AbilityPhase.NONE, 0), 500, 0)).toEqual({ stage: 'none' });
+  it('draws the wizard, ranger and sapper in no attack, whatever their phase', () => {
+    for (const hero of ['wizard', 'ranger', 'sapper'] as const) {
+      expect(attackOf(hero, phase(AbilityPhase.WINDING, AbilityPhase.NONE, 0), 500, 0), hero).toEqual({ stage: 'none' });
+    }
   });
 });
 
