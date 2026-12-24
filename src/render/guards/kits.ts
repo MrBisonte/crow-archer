@@ -247,12 +247,18 @@ const THRUST: readonly { hand: Cell; elbow: Cell; back: number; reach: number }[
 ];
 
 function soldierFarArm(s: Scene): Arm {
-  if (s.pose.kind === 'attack') {
-    const f = THRUST[s.pose.frame]!;
-    return { elbow: add(s.far, f.elbow.x, f.elbow.y), hand: add(s.far, f.hand.x, f.hand.y) };
+  switch (s.pose.kind) {
+    case 'attack': {
+      const f = THRUST[s.pose.frame]!;
+      return { elbow: add(s.far, f.elbow.x, f.elbow.y), hand: add(s.far, f.hand.x, f.hand.y) };
+    }
+    // The recoil throws the head back toward the spear, so the spear goes a
+    // column further back than at rest to keep its head clear of the helmet.
+    case 'hit': return { elbow: add(s.far, -2, 4), hand: add(s.far, -6, 6) };
+    // Far enough back that the resting spearhead keeps a cell of air from the
+    // helmet, the breath's raised helmet included.
+    default: return { elbow: add(s.far, -1, 4), hand: add(s.far, -5, 6) };
   }
-  // Far enough back that the resting spearhead keeps a column of air from the helmet.
-  return { elbow: add(s.far, -1, 4), hand: add(s.far, -4, 6) };
 }
 
 /** Where the shield sits from the near shoulder. Its centre is three columns and five rows on from here. */

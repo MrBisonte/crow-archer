@@ -235,6 +235,30 @@ describe('guard grids', () => {
     }
   });
 
+  it('keeps a cell of air between the upright spearhead and the helmet, at rest and in the recoil', () => {
+    // The spearhead spans the shaft's two columns and one past them. On each
+    // of its rows, the cell beyond its right edge holds nothing painted: it is
+    // empty or the outline's ink. A spearhead touching the helmet has the
+    // helmet's steel there.
+    const pal = paletteFor('foot_soldier', TRIM);
+    const painted = new Set(Object.values(pal));
+    const steel = new Set([pal.Z!, pal.z!]);
+    for (const pose of [...poses('walk'), ...poses('idle'), { kind: 'hit' } as const]) {
+      const g = guardGrid('foot_soldier', pose, 0, TRIM);
+      const shaft = Math.min(...g.slice(8, 15).flatMap((r) => r.flatMap((c, x) => (c === pal.R ? [x] : []))));
+      let rows = 0;
+      for (let y = 0; y < 6; y++) {
+        const row = g[y]!;
+        const edge = Math.max(-1, ...[shaft, shaft + 1, shaft + 2].filter((x) => steel.has(row[x] ?? '')));
+        if (edge < 0) continue;
+        rows++;
+        const next = row[edge + 1] ?? null;
+        expect(next !== null && painted.has(next), `${poseKey(pose)} row ${y} col ${edge + 1}`).toBe(false);
+      }
+      expect(rows, `${poseKey(pose)} spearhead rows`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
   it('shares no colour with the garrison: the soldiers and the commander', () => {
     // An allied guard and an enemy painted in one colour read as one side.
     // The team trim is the hero's to pick and is left out. The garrison's
