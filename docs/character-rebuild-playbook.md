@@ -5,10 +5,14 @@ and then what the other four cost anyway. Triggers and the action each one
 requires, in the shape `CLAUDE.md` uses. Rationale that already lives somewhere
 else is linked, not restated.
 
-All five heroes are now in profile with a baked three-frame stride. The shared
-machinery is `strideOf`/`paintLeg`/`paintBoots` in `src/render/character-grids.ts`;
+Each hero's grid builder lives in its own file under `src/render/heroes/`
+(`archer.ts`, `wizard.ts`, `knight.ts`, `ranger.ts`, `sapper.ts`), and
+`src/render/character-grids.ts` re-exports them. The three-frame stride
+machinery is `strideOf`/`paintLeg`/`paintBoots` in `src/render/heroes/stride.ts`;
 it refuses a stance too narrow for its throw rather than letting the legs weld,
-so the arithmetic below is enforced rather than remembered.
+so the arithmetic below is enforced rather than remembered. The archer is the
+first hero on the pose contract (see "Posed heroes" below); the other four
+keep the three-frame stride until each is rebuilt on it.
 
 Living document. Anything that costs more than ten minutes to work out a second
 time belongs here.
@@ -155,6 +159,67 @@ time belongs here.
   canvas *without calling the painter*, so three grids behind one key is a hero
   frozen mid-step with the suite green. Every legacy draw site now keys on the
   frame, and a test asserts three distinct keys per hero.
+
+## Posed heroes
+
+A posed hero is drawn from a `Pose`, not from a stride frame. The contract is
+`src/render/pose.ts`; the archer (`src/render/heroes/archer.ts`) is the
+reference implementation.
+
+```
+runtime state ──► PoseInput ──► selectPose() ──► Pose ──► HeroArt.grid(pose, trim, look) ──► PixelGrid
+ life  : alive | down(secsDown)         walk 0..5   idle 0..3   attack 0..3   hit   death 0..3
+ hurt  : unhurt | struck(secsAgo)       precedence: down > fresh hit > attack > walk > idle
+ attack: none | windup(frac) | release(secsAgo)
+ motion: STILL | MOVING,  walkPhase (rad, 2π a stride),  clock (s)
+```
+
+- **Rebuilding a hero on the contract?** Create `src/render/heroes/<hero>.ts`
+  exporting a `HeroArt<Rig>` (`src/render/heroes/hero-art.ts`): `name`,
+  `sprite` (32x44 for a 1.4x hero), `originRow`, `grid(pose, trim, look)` and
+  `rig(pose, look)`. Build grids through `memoGrids`, which keys on look, pose
+  and trim, so the `CLAUDE.md` cache rule holds by construction. The rig carries
+  whatever a separately painted weapon needs to sit in the hand: the archer's
+  is the bow shoulder, the draw elbow, and a droop angle for the fall.
+- **The 32x44 frame.** `originRow` is 34, so the feet stay 8 rows below the
+  body's origin, the same ground point as the old 24x32 frame at
+  `SPRITE_ORIGIN_ROW` 22. The hitbox does not change; the sprite overhangs it.
+  Anything drawn over the head rises by `originRow - SPRITE_ORIGIN_ROW` rows:
+  `headroom()` in `characters.ts` gives the figure, and the single-player charge
+  bar takes it as `drawChargeBar`'s `top`.
+- **Wiring the three surfaces.** Match: add the hero to `POSED_ART` in
+  `src/render/characters.ts` and give its painter `p.body` and `p.tint`
+  through `heroCanvas`. A posed hero falls through its death frames, so the
+  generic tip-over is skipped for it and the fade waits until `downSecs`
+  passes the fall. Single player: the hero's `draw*` builds a `PoseInput` from
+  run state (`archerPose()` in `game.js` is the shape) and paints through
+  `heroCanvas`. Select screen: `CHAR_PANELS[].preview(frame, pose)` returns
+  `originRow` beside the grid, and `paintWeapon` receives the pose.
+- **What a match knows.** Only the snapshot. `HitEffects.struckAt(id)` and
+  `downAt(id)` time the recoil and the fall from health and state changes;
+  `AbilityPhases` keeps the `previous` phase, so a wind-up that ends reads as a
+  release (`attackOf` in `match-view.ts`). An ordinary shot carries no state on
+  the wire, so a networked archer shows the release of a power shot only.
+  Single player has no fall: a run that loses goes straight to game over.
+- **Adding a look.** Looks are `'a' | 'b'` in `src/render/heroes/looks.ts`.
+  `?looks=archer:b,knight:a` picks one per hero, read once at load by both
+  runtimes through `lookFor(hero)`; an unknown hero or look falls back to `a`.
+  The switch is temporary: when the owner picks, the merger deletes the losing
+  look's palette and drawing and the switch with it.
+- **Shading a posed hero.** Light from the upper left, as the forest tiles are.
+  Three to four tones per material, as letters in a per-look palette; the outline
+  is `selectiveOutline` in `pixel-grid.ts`, which darkens each edge cell's own
+  darkest neighbour toward ink instead of drawing a flat black line. Trim is two
+  palette letters (`*` and `#`, its shade), so team colour tints trim only.
+- **A separately painted weapon on a posed body?** Plot it in whole cells
+  (`fillRect` on the cell lattice, no strokes) and translate the body to whole
+  pixels, or the weapon blurs beside a crisp sprite. Put the grip ON the stave:
+  the first bow geometry held the stave three pixels in front of the hand.
+- **Testing a posed hero.** One test file beside the module
+  (`heroes/archer.test.ts` is the template): the exact pose key set, every pose
+  of every look fits the frame, legs apart on every walk and idle frame at the
+  shin rows, six distinct walk drawings, the last death frame on the ground,
+  trim changes nothing but trim cells, and the grid is memoized.
 
 ## Heading
 
