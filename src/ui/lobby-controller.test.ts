@@ -110,6 +110,7 @@ function open(notice = '') {
   const click = (text: string, dx = 0): void => {
     const at = frame().find((d) => d.text.includes(text));
     if (!at) throw new Error(`nothing drawn says ${text}`);
+    controller.pointerDown();
     controller.click(at.x + dx, at.y);
   };
   return { transport, controller, clock, asked, frame, says, press, enter, click };
@@ -231,6 +232,18 @@ describe('the lobby', () => {
     clock.ms += 1000;
     click('FOREST', 40);
     expect(transport.sent).toEqual([{ type: 'SET_MAP', mapKind: 'castle' }]);
+  });
+
+  it('ignores a button held since the match, however late it comes up', () => {
+    const { transport, controller, clock, enter, frame } = open();
+    enter(roomState([seat(0)]));
+    const map = frame().find((d) => d.text.includes('FOREST'))!;
+    enter({ type: 'MATCH_START', seed: 1, mode: 'deathmatch', mapKind: 'forest', starts: [], win: DEFAULT_WIN_CONDITION });
+    controller.pointerDown();
+    enter({ type: 'MATCH_END', result: { outcome: 'DEATHMATCH', winner: Team.A, scoreA: 10, scoreB: 4 } });
+    clock.ms += 5000;
+    controller.click(map.x + 40, map.y);
+    expect(transport.sent).toEqual([]);
   });
 
   it('leaves the room on Escape and stays in multiplayer', () => {

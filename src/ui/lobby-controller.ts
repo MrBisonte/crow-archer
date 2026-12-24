@@ -46,7 +46,7 @@ const CODE_LENGTH = 4;
 
 /**
  * How long the lobby is deaf after a match, in milliseconds. A match ends with
- * fingers still on fire, and that release would land on a row and change it.
+ * fingers still tapping, and the next tap would land on a row and change it.
  */
 const SETTLE_MS = 700;
 
@@ -77,6 +77,8 @@ export class LobbyController {
   #lastResult: MatchResult | null = null;
   /** When the lobby listens again after a match. */
   #deafUntil = 0;
+  /** Whether the mouse button went down in the lobby, rather than in a match. */
+  #pressedHere = false;
   readonly #snapshots: Snapshot[] = [];
 
   constructor(options: {
@@ -167,9 +169,17 @@ export class LobbyController {
     return true;
   }
 
-  /** One click, in canvas pixels. */
+  /** The mouse button went down. The click it ends in counts only if this was in the lobby. */
+  pointerDown(): void {
+    this.#pressedHere = this.#matchStart === null && this.#now() >= this.#deafUntil;
+  }
+
+  /**
+   * One click, in canvas pixels. The browser sends it when the button comes up,
+   * so a shot held through the end of a match arrives here however late.
+   */
   click(x: number, y: number): void {
-    if (this.#now() < this.#deafUntil) return;
+    if (!this.#pressedHere) return;
     const hit = rowAt(this.#placed(), x, y);
     if (!hit || hit.row.use === 'locked') return;
     this.#focus = hit.row.id;
