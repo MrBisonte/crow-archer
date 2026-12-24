@@ -21,7 +21,7 @@
 
 import type { WizardRig } from './heroes/wizard';
 import { litSide } from './knight-weapon';
-import { cell, plotLine, plotOverlay, type Pt } from './cell-plot';
+import { cell, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
 
 /** Cells of shaft behind the grip, and from the grip to the head. */
 const BUTT = 9;
@@ -79,12 +79,7 @@ export function staffGeometry(aim: number, rig: WizardRig): StaffGeometry | null
 
 /** One sleeve segment three cells thick, its upper edge lit and its lower edge shaded. */
 function plotSleeve(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: WizardRig, wash: (c: string) => string): void {
-  ctx.fillStyle = wash(rig.sleeve.dark);
-  plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, 3);
-  ctx.fillStyle = wash(rig.sleeve.body);
-  plotLine(ctx, a, b, 3);
-  ctx.fillStyle = wash(rig.sleeve.lit);
-  plotOverlay(ctx, { x: a.x - 1, y: a.y - 1 }, { x: b.x - 1, y: b.y - 1 });
+  plotLitLimb(ctx, a, b, 3, rig.sleeve, { x: -1, y: -1 }, wash);
 }
 
 /**
@@ -102,10 +97,7 @@ export function paintWizardArm(
   plotSleeve(ctx, elbow, wrist, rig, wash);
   ctx.fillStyle = wash(rig.cuff);
   cell(ctx, wrist.x, wrist.y + 1, 3);
-  ctx.fillStyle = wash(rig.skin);
-  cell(ctx, grip.x, grip.y, 3);
-  ctx.fillStyle = wash(rig.skinDark);
-  ctx.fillRect(Math.round(grip.x) - 1, Math.round(grip.y) + 1, 3, 1);
+  plotHand(ctx, grip, wash(rig.skin), wash(rig.skinDark));
 }
 
 /**

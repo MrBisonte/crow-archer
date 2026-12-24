@@ -21,7 +21,7 @@
 
 import type { ArcherRig } from './heroes/archer';
 import { litSide } from './knight-weapon';
-import { cell, overlay, plotLine, plotOverlay, type Pt } from './cell-plot';
+import { LIT_ABOVE, cell, overlay, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
 
 /** How far the grip sits from the bow shoulder along the aim: the length of a straight bow arm. */
 const REACH = 13;
@@ -150,20 +150,7 @@ function plotQuad(ctx: CanvasRenderingContext2D, a: Pt, c: Pt, b: Pt, w: number)
 
 /** A limb three cells thick with its upper edge lit, the way the body's limbs are. */
 function plotArm(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: ArcherRig, wash: (c: string) => string): void {
-  ctx.fillStyle = wash(rig.sleeve.dark);
-  plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, 2);
-  ctx.fillStyle = wash(rig.sleeve.body);
-  plotLine(ctx, a, b, 2);
-  ctx.fillStyle = wash(rig.sleeve.lit);
-  plotOverlay(ctx, { x: a.x, y: a.y - 1 }, { x: b.x, y: b.y - 1 });
-}
-
-/** A fist, three cells, shaded on its lower edge. */
-function plotHand(ctx: CanvasRenderingContext2D, at: Pt, rig: ArcherRig, wash: (c: string) => string): void {
-  ctx.fillStyle = wash(rig.skin);
-  cell(ctx, at.x, at.y, 3);
-  ctx.fillStyle = wash(SKIN_DARK);
-  ctx.fillRect(Math.round(at.x) - 1, Math.round(at.y) + 1, 3, 1);
+  plotLitLimb(ctx, a, b, 2, rig.sleeve, LIT_ABOVE, wash);
 }
 
 /**
@@ -215,12 +202,12 @@ export function paintArcherBow(ctx: CanvasRenderingContext2D, p: BowPose): void 
     plotLine(ctx, arrowHead, { x: arrowHead.x + cos * 3, y: arrowHead.y + sin * 3 }, 2);
     // The draw hand at the nock, its forearm back to the drawing elbow.
     plotArm(ctx, p.rig.drawElbow, nock, p.rig, p.wash);
-    plotHand(ctx, nock, p.rig, p.wash);
+    plotHand(ctx, nock, p.wash(p.rig.skin), p.wash(SKIN_DARK));
   }
 
   // The bow hand over the grip, and the trim binding above it: the side read
   // off the weapon, unlit and small.
   ctx.fillStyle = p.wash(p.trim);
   cell(ctx, grip.x + sin * 2.5, grip.y - cos * 2.5, 2);
-  plotHand(ctx, grip, p.rig, p.wash);
+  plotHand(ctx, grip, p.wash(p.rig.skin), p.wash(SKIN_DARK));
 }

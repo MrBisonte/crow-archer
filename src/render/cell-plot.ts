@@ -55,3 +55,35 @@ export function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
 export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
   for (const q of linePoints(a, b)) cell(ctx, q.x, q.y, w);
 }
+
+// ── Limbs and hands ──────────────────────────────────────────────────────────
+
+/** The three tones of a limb, its upper edge to its lower. */
+export interface LimbTones { readonly lit: string; readonly body: string; readonly dark: string }
+
+/** The lit edge one row above the limb's line: where the archer and the ranger light a sleeve. */
+export const LIT_ABOVE: Pt = { x: 0, y: -1 };
+
+/**
+ * A limb `w` cells thick from `a` to `b` with its upper edge lit, the way the
+ * body's limbs are: the shade one row below the line, the body on it, then a
+ * one-cell lit run offset by `litAt`. Every tone goes through `wash`.
+ */
+export function plotLitLimb(
+  ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number, tones: LimbTones, litAt: Pt, wash: (c: string) => string,
+): void {
+  ctx.fillStyle = wash(tones.dark);
+  plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, w);
+  ctx.fillStyle = wash(tones.body);
+  plotLine(ctx, a, b, w);
+  ctx.fillStyle = wash(tones.lit);
+  plotOverlay(ctx, { x: a.x + litAt.x, y: a.y + litAt.y }, { x: b.x + litAt.x, y: b.y + litAt.y });
+}
+
+/** A fist three cells across in `skin`, its lower row in `shade`. */
+export function plotHand(ctx: CanvasRenderingContext2D, at: Pt, skin: string, shade: string): void {
+  ctx.fillStyle = skin;
+  cell(ctx, at.x, at.y, 3);
+  ctx.fillStyle = shade;
+  ctx.fillRect(Math.round(at.x) - 1, Math.round(at.y) + 1, 3, 1);
+}

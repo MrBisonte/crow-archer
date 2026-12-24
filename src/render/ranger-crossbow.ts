@@ -21,7 +21,7 @@
 
 import type { RangerRig } from './heroes/ranger';
 import { litSide } from './knight-weapon';
-import { cell, plotLine, plotOverlay, type Pt } from './cell-plot';
+import { LIT_ABOVE, cell, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
 
 /** Whether a bolt sits on the rail. A spent crossbow's string has snapped forward to the prod. */
 export type CrossbowLoad = 'loaded' | 'spent';
@@ -99,24 +99,11 @@ export function crossbowGeometry(p: CrossbowPose): CrossbowGeometry | null {
 
 /** The arm from the shoulder to the grip: a sleeve three cells thick, lit on its upper edge, a cuff at the wrist. */
 function plotArm(ctx: CanvasRenderingContext2D, from: Pt, to: Pt, rig: RangerRig, wash: (c: string) => string): void {
-  ctx.fillStyle = wash(rig.sleeve.dark);
-  plotLine(ctx, { x: from.x, y: from.y + 1 }, { x: to.x, y: to.y + 1 }, 2);
-  ctx.fillStyle = wash(rig.sleeve.body);
-  plotLine(ctx, from, to, 2);
-  ctx.fillStyle = wash(rig.sleeve.lit);
-  plotOverlay(ctx, { x: from.x, y: from.y - 1 }, { x: to.x, y: to.y - 1 });
+  plotLitLimb(ctx, from, to, 2, rig.sleeve, LIT_ABOVE, wash);
   // The cuff, the last two cells before the hand.
   const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1;
   ctx.fillStyle = wash(rig.cuff);
   cell(ctx, to.x - (dx / len) * 2, to.y - (dy / len) * 2, 2);
-}
-
-/** A fist, three cells, shaded on its lower edge. */
-function plotHand(ctx: CanvasRenderingContext2D, at: Pt, rig: RangerRig, wash: (c: string) => string): void {
-  ctx.fillStyle = wash(rig.skin);
-  cell(ctx, at.x, at.y, 3);
-  ctx.fillStyle = wash(rig.skinDark);
-  ctx.fillRect(Math.round(at.x) - 1, Math.round(at.y) + 1, 3, 1);
 }
 
 /**
@@ -171,5 +158,5 @@ export function paintRangerCrossbow(ctx: CanvasRenderingContext2D, p: CrossbowPo
 
   // The arm and the hand on the grip, over the stock.
   plotArm(ctx, shoulder, grip, p.rig, p.wash);
-  plotHand(ctx, grip, p.rig, p.wash);
+  plotHand(ctx, grip, p.wash(p.rig.skin), p.wash(p.rig.skinDark));
 }
