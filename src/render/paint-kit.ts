@@ -118,6 +118,22 @@ export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r
   segment(g, mid, to, w, r);
 }
 
+/**
+ * A grid's filled cells turned a quarter counter-clockwise about `pivot`,
+ * into `into`, offset by `at`: the top of the drawing goes to the left and
+ * its front (+x) faces up. This is how a body that fell on its back is drawn
+ * from the same parts it stood in. Pass a slice of rows to lay down part of it.
+ */
+export function layDown(from: PixelGrid, into: PixelGrid, pivot: Cell, at: Cell): void {
+  for (const [y, row] of from.entries())
+    for (const [x, c] of row.entries()) {
+      if (!c) continue;
+      // (x, y) relative to the pivot turns to (dy, -dx): the head, above the
+      // pivot, ends up to its left.
+      setPixel(into, at.x + (y - pivot.y), at.y - (x - pivot.x), c);
+    }
+}
+
 // ── Caches ───────────────────────────────────────────────────────────────────
 
 /**

@@ -11,8 +11,7 @@ import { makePixelGrid, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
 import { FOOT_SPRITE, GROUND, HIP_Y, bodyOf, isLying, upperOf, type Body } from './figure';
 import { FOOT_KITS, paintChestCross, sleeveOf, type FootKind, type Kit, type Scene } from './kits';
-import { layDown } from './paint';
-import { limb, stamp, type Cell, type Palette } from '../paint-kit';
+import { layDown, limb, stamp, type Cell, type Palette } from '../paint-kit';
 import {
   EYE_SHUT, EYE_WINCE, FAR_SHOULDER, HEAD_AT, NEAR_SHOULDER, TORSO_AT,
   farHose, nearHose, paintBoot, paintHand, paintLeg, paintRankStrap, paintRankStuds, paintSkirt,

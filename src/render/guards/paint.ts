@@ -1,7 +1,6 @@
 /**
- * The drawing primitives only the guards use: rods, shaded balls, and a
- * quarter turn for a body that has fallen. Stamps, limbs and ramps are
- * `../paint-kit.ts`'s.
+ * The drawing primitives only the guards use: rods and shaded balls. Stamps,
+ * limbs, ramps and the quarter turn for a fallen body are `../paint-kit.ts`'s.
  *
  * Everything is in grid cells, lit from the upper left. A palette is a map
  * from one letter to one `#rrggbb` colour; a part is drawn once in letters and
@@ -36,13 +35,3 @@ export function ball(
     }
 }
 
-/** A grid's filled cells turned a quarter counter-clockwise about `pivot`, into `into`, offset by `at`. */
-export function layDown(from: PixelGrid, into: PixelGrid, pivot: Cell, at: Cell): void {
-  for (const [y, row] of from.entries())
-    for (const [x, c] of row.entries()) {
-      if (!c) continue;
-      // (x, y) relative to the pivot turns to (dy, -dx): the head, above the
-      // pivot, ends up to its left.
-      setPixel(into, at.x + (y - pivot.y), at.y - (x - pivot.x), c);
-    }
-}

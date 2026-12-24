@@ -1,6 +1,6 @@
 /**
- * The brushes only the garrison's posed art uses: straight shafts and a body
- * laid on the ground, all in whole cells. Stamps and limbs are
+ * The brush only the garrison's posed art uses: a straight shaft, in whole
+ * cells. Stamps, limbs and the quarter turn for a fallen body are
  * `./paint-kit.ts`'s.
  */
 
@@ -27,23 +27,3 @@ export function shaft(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string)
   }
 }
 
-/**
- * Copies a standing drawing onto the ground, turned a quarter counter-clockwise:
- * the top of the drawing goes to the left and its front (+x) faces up.
- *
- * Rows `top..bottom` of `src` become columns `x0..` of `g`; column `back` of
- * `src` lands on row `floor`. This is how a body that fell on its back is
- * drawn from the same parts it stood in.
- */
-export function layDown(
-  g: PixelGrid, src: PixelGrid, top: number, bottom: number, back: number, x0: number, floor: number,
-): void {
-  for (let y = top; y <= bottom; y++) {
-    const row = src[y];
-    if (!row) continue;
-    for (let x = 0; x < row.length; x++) {
-      const c = row[x];
-      if (c) setPixel(g, x0 + (y - top), floor - (x - back), c);
-    }
-  }
-}
