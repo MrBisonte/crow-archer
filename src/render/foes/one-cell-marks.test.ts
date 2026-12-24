@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CROW_WINGS } from './crow-wings';
+import { CROW_WINGS, WING_POSITIONS } from './crow-wings';
 import { MANGE_TUFT } from './rats';
 
 /**
@@ -37,7 +37,7 @@ describe('hand-drawn foe marks are two cells across at least', () => {
     expect(thinCells(MANGE_TUFT)).toEqual([]);
   });
 
-  for (const position of ['level', 'flat'] as const) {
+  for (const position of WING_POSITIONS) {
     it(`the crow's ${position} wing`, () => {
       expect(thinCells(CROW_WINGS[position].rows)).toEqual([]);
     });

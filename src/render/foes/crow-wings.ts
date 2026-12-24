@@ -33,7 +33,7 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
   up: {
     shoulder: { x: 8, y: 12 },
     rows: [
-      'ff.ff.ff.L..',
+      'ff.ff.ff.LL.',
       'fD.fD.fD.LL.',
       'fD.fD.fDlLL.',
       '.fDFfDDllcL.',
@@ -53,8 +53,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
     shoulder: { x: 12, y: 9 },
     rows: [
       'ff............',
-      'fD.ff.........',
-      '.fD.fD.ff.....',
+      'fD..ff........',
+      '.fD.fD..ff....',
       '..fDFfD.fDLL..',
       '...fDFfDlllL..',
       '.....DFllccL..',
@@ -88,15 +88,15 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '..fDfFD.....',
       '.fD.fDfD....',
       '.fD.fD.fD...',
-      'fD.fD.fD....',
-      'ff.ff.ff....',
+      'fD.fD..fD...',
+      'ff.ff..ff...',
     ],
   },
   // Coming up: the wrist leads, the hand trails back and down.
   rising: {
     shoulder: { x: 10, y: 1 },
     rows: [
-      '.....LLLLL..',
+      '.....LLLLLL.',
       '...LLlllccL.',
       '.ffllcCCCC..',
       'fDfDFFDD....',
@@ -117,7 +117,7 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       'fD.fDFCCL..',
       'fD.fD.FC...',
       'ff.ff.DF...',
-      '.......F...',
+      '......DF...',
     ],
   },
   // Folded flat along the back for a dive.
@@ -127,17 +127,17 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.....LLLLLL..',
       '.ffLlllcccL..',
       'fDFFFCCCCC...',
-      '.DD..D.......',
+      'DDD.DD.......',
     ],
   },
   // Thrown forward and up to brake, fingers reaching ahead of the head.
   brake: {
     shoulder: { x: 1, y: 9 },
     rows: [
-      '.......ff.ff.',
-      '......fD.fD.f',
+      '......ff.ff..',
+      '......fD.fD..',
       '.....fD.fD.fD',
-      '....FFDFFFDD.',
+      '....FFDFFFDDD',
       '...cFFFFFDD..',
       '..LccFFFDD...',
       '.LlccCFD.....',
