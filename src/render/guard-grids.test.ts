@@ -24,6 +24,8 @@ import { GUARD_INK } from './guards/foot';
 import { HOOF_ROW } from './guards/mounted';
 import { MISSING } from './guards/paint';
 import { HORSE, baseColours, paletteFor } from './guards/palettes';
+import { SOLDIER_PALETTES } from './soldier-grids';
+import { COMMANDER_PALETTES } from './commander-grids';
 
 const KINDS: readonly GuardKind[] = GUARD_KINDS;
 const RANKS: readonly number[] = Array.from({ length: MAX_RANK + 1 }, (_, r) => r);
@@ -69,8 +71,9 @@ describe('guard grids', () => {
 
   it('is 1.4x the old guards, standing on the same ground point', () => {
     // 16x24 on foot and 34x28 mounted: 1.4x the height, at least 1.4x the width.
+    // The mount adds two rows of headroom for the plume and the lance.
     expect(GUARD_SPRITES.archer.h).toBe(Math.round(24 * 1.4));
-    expect(GUARD_SPRITES.knight.h).toBe(Math.round(28 * 1.4));
+    expect(GUARD_SPRITES.knight.h).toBe(Math.round(28 * 1.4) + 2);
     expect(GUARD_SPRITES.archer.w).toBeGreaterThanOrEqual(Math.round(16 * 1.4));
     expect(GUARD_SPRITES.knight.w).toBeGreaterThanOrEqual(Math.round(34 * 1.4));
     // Soles six rows under the origin on foot, hooves ten when mounted, as before.
@@ -211,6 +214,59 @@ describe('guard grids', () => {
         for (const kind of KINDS.filter((k) => k !== 'priest'))
           expect(count(guardGrid(kind, pose, 0, TRIM, look), CROSS_RED), `${kind} ${look}`).toBe(0);
       }
+    }
+  });
+
+  it('keeps the household priest\'s gilt cross whole on the grid in every standing pose', () => {
+    // The finial is a 2x7 upright and a 6x2 crossbar sharing four cells: 22
+    // gilt cells, and nothing else on the priest is gilt. A cross lifted past
+    // row 0, or a blessing's glow painted over it, shows fewer.
+    const pal = paletteFor('priest', 'a', TRIM);
+    const gilt = new Set([pal.g!, pal.G!]);
+    for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
+      const g = guardGrid('priest', pose, 0, TRIM, 'a');
+      expect(g.flat().filter((c) => c !== null && gilt.has(c)).length, poseKey(pose)).toBe(22);
+    }
+  });
+
+  it('keeps the militia spearman\'s resting spearhead on the grid on every walk and idle frame', () => {
+    // The head is five rows of steel past the shaft's end. The shaft is the
+    // leftmost wood under the head; the helmet's steel starts two columns
+    // right of the spear, so steel within a column of the shaft is the head.
+    const pal = paletteFor('foot_soldier', 'b', TRIM);
+    const steel = new Set([pal.Z!, pal.z!]);
+    for (const pose of [...poses('walk'), ...poses('idle')]) {
+      const g = guardGrid('foot_soldier', pose, 0, TRIM, 'b');
+      const shaft = Math.min(...g.slice(8, 15).flatMap((r) => r.flatMap((c, x) => (c === pal.R ? [x] : []))));
+      const head = g.slice(0, 14).filter((r) => r.slice(shaft, shaft + 3).some((c) => c !== null && steel.has(c)));
+      expect(head.length, poseKey(pose)).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('shares no colour with the garrison: the soldiers and the commander', () => {
+    // An allied guard and an enemy painted in one colour read as one side.
+    // The team trim is the hero's to pick and is left out.
+    const enemy = new Set([
+      ...Object.values(SOLDIER_PALETTES).flatMap((p) => Object.values(p)),
+      ...LOOKS.flatMap((look) => Object.values(COMMANDER_PALETTES[look])),
+    ].map((c) => c.toUpperCase()));
+    const shared = new Set<string>();
+    for (const kind of KINDS)
+      for (const look of LOOKS) {
+        const { '*': _trim, '#': _shade, ...own } = paletteFor(kind, look, TRIM);
+        for (const [letter, c] of Object.entries(own)) if (enemy.has(c.toUpperCase())) shared.add(`${kind} ${look} ${letter} ${c}`);
+      }
+    expect([...shared]).toEqual([]);
+  });
+
+  it('gives the household knight a plume two rows tall on every walk and idle frame', () => {
+    // The plume is the trim off the back of the great helm: the topmost trim
+    // on the knight. Its top row on row 0 or above would leave it cut.
+    for (const pose of [...poses('walk'), ...poses('idle')]) {
+      const g = guardGrid('knight', pose, 0, TRIM, 'a');
+      const top = g.findIndex((r) => r.includes(TRIM));
+      expect(top, poseKey(pose)).toBeGreaterThan(0);
+      expect(g[top + 1]!.includes(TRIM), poseKey(pose)).toBe(true);
     }
   });
 

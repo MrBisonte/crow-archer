@@ -10,7 +10,7 @@
  */
 
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
-import { ANKLE_Y, HIP_Y, type Leg } from './figure';
+import { SHIN_W, type Leg } from './figure';
 import { limb, ramp, tone, type Cell, type Palette, type Ramp } from './paint';
 
 export const HEAD_AT: Cell = { x: 10, y: 1 };
@@ -250,13 +250,13 @@ export function paintBoot(g: PixelGrid, x: number, sole: number, shaft: number, 
   pixelRect(g, x, sole, 4, 1, tone(pal, 'M'));
 }
 
-/** A leg in hose from the hip through the knee to the ankle, and its boot. */
-export function paintLeg(g: PixelGrid, leg: Leg, r: Ramp, pal: Palette, shinW: number): void {
+/** A leg in hose, `SHIN_W` thick, from the hip through the knee to the ankle, and its boot. */
+export function paintLeg(g: PixelGrid, leg: Leg, r: Ramp, pal: Palette): void {
   const knee = {
     x: Math.round((leg.hip.x + leg.ankle.x) / 2) + leg.knee,
     y: Math.round((leg.hip.y + leg.ankle.y) / 2),
   };
-  limb(g, leg.hip, knee, { x: leg.ankle.x, y: leg.ankle.y - 1 }, shinW, r);
+  limb(g, leg.hip, knee, { x: leg.ankle.x, y: leg.ankle.y - 1 }, SHIN_W, r);
   paintBoot(g, leg.ankle.x - 1, leg.ankle.y + 2, 3, pal);
 }
 
@@ -264,9 +264,6 @@ export function paintLeg(g: PixelGrid, leg: Leg, r: Ramp, pal: Palette, shinW: n
 export const nearHose = (pal: Palette): Ramp => ramp(pal, 'P', 'p', 'o');
 /** The far leg's hose, a step darker, so the two never share a value. */
 export const farHose = (pal: Palette): Ramp => ramp(pal, 'p', 'o', 'O');
-
-/** Where a standing guard's hips are, from the ground. Exported for the lying painter. */
-export const HIP_ROWS_ABOVE_ANKLE = ANKLE_Y - HIP_Y;
 
 /** A hand, two cells square, lit on its top-left. */
 export function paintHand(g: PixelGrid, at: Cell, pal: Palette): void {

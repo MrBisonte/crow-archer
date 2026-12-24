@@ -11,12 +11,13 @@
  * archer        32x34  nock, draw, anchor, loose     ./guards/kits.ts
  * foot_soldier  32x34  brace, raise, strike, follow  ./guards/kits.ts
  * priest        32x34  bless, lift, light, lower     ./guards/kits.ts
- * knight        48x39  collect, lower, thrust, ride  ./guards/mounted.ts
+ * knight        48x41  collect, lower, thrust, ride  ./guards/mounted.ts
  * ```
  *
  * The sizes are 1.4x the 16x24 and 34x28 grids the retinue shipped at, on the
  * same ground point: a guard on foot stands its soles six rows under its
- * origin row, the mount its hooves ten, as before.
+ * origin row, the mount its hooves ten, as before. The mount's grid has two
+ * rows of headroom over that, for the plume and the lance.
  *
  * Two looks, `a` the sworn household and `b` the militia (`./guards/palettes.ts`),
  * picked for the whole retinue at once by `?looks=guards:b`. The team trim

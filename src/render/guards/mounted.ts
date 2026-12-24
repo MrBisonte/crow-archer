@@ -1,10 +1,11 @@
 /**
- * The mounted knight: horse and rider as one grid, 48x39, facing +x.
+ * The mounted knight: horse and rider as one grid, 48x41, facing +x.
  *
  * One grid rather than two stacked draws: the two never move apart while the
  * knight lives, and the fall is drawn as one picture. The hooves stand on row
- * 37, ten rows under the origin row 27, the ground point of the 34x28 mount
- * (hooves on row 26, ten under the origin row 16).
+ * 39, ten rows under the origin row 29, the ground point of the 34x28 mount
+ * (hooves on row 26, ten under the origin row 16). The body is 1.4x the old
+ * 28 rows; the two rows over it are headroom for the plume and the lance.
  *
  * The lance is carried slanted up and forward, never level, so at rest the
  * retinue's rider cannot be mistaken for the enemy commander, whose lance is
@@ -27,10 +28,10 @@ import { EYE_SHUT, EYE_WINCE, IRON_CAP, JACK, SURCOAT, paintHand, paintRank, typ
 import type { Eye } from './figure';
 import { GUARD_INK } from './foot';
 
-export const MOUNTED_SPRITE = { w: 48, h: 39 } as const;
-export const MOUNTED_ORIGIN_ROW = 27;
+export const MOUNTED_SPRITE = { w: 48, h: 41 } as const;
+export const MOUNTED_ORIGIN_ROW = 29;
 /** The row the hooves stand on. */
-export const HOOF_ROW = 37;
+export const HOOF_ROW = 39;
 
 /** The household knight's great helm. Its eye slit is in steel shade, not the outline ink. */
 const GREAT_HELM: Head = {
@@ -118,13 +119,13 @@ const KNEEL_MOUNT: Mount = {
 
 /** Where a horse at rest has its parts. The pose moves them. */
 const HORSE = {
-  barrel: { x: 22, y: 24 },
-  rump: { x: 13, y: 22 },
-  chest: { x: 32, y: 23 },
-  withers: { x: 31, y: 18 },
-  poll: { x: 40, y: 9 },
+  barrel: { x: 22, y: 26 },
+  rump: { x: 13, y: 24 },
+  chest: { x: 32, y: 25 },
+  withers: { x: 31, y: 20 },
+  poll: { x: 40, y: 11 },
   /** Where each leg leaves the body, near hind, near fore, far hind, far fore. */
-  hips: [{ x: 14, y: 26 }, { x: 32, y: 27 }, { x: 11, y: 26 }, { x: 29, y: 27 }] as const,
+  hips: [{ x: 14, y: 28 }, { x: 32, y: 29 }, { x: 11, y: 28 }, { x: 29, y: 29 }] as const,
 } as const;
 
 function coat(pal: Palette): readonly [string, string, string, string] {
@@ -203,8 +204,8 @@ function paintBarrel(g: PixelGrid, pal: Palette, m: Mount, look: Look): void {
 /** Look A's caparison: cream cloth over the barrel, its hem dagged in the trim. */
 function paintCaparison(g: PixelGrid, pal: Palette, m: Mount): void {
   for (let x = 9; x <= 36; x++) {
-    const top = 18 + tilt(m, x) + (x < 14 ? 14 - x : 0) / 2;
-    const hem = 27 + tilt(m, x) + ((x >> 1) % 2);
+    const top = 20 + tilt(m, x) + (x < 14 ? 14 - x : 0) / 2;
+    const hem = 29 + tilt(m, x) + ((x >> 1) % 2);
     for (let y = Math.round(top); y <= hem; y++) {
       const lit = y < top + 2 || x < 12;
       setPixel(g, x, y, tone(pal, lit ? 'C' : x > 33 ? 'd' : 'c'));
@@ -216,7 +217,7 @@ function paintCaparison(g: PixelGrid, pal: Palette, m: Mount): void {
 
 /** Look B's saddle cloth: a square of the trim under a plain saddle. */
 function paintSaddleCloth(g: PixelGrid, pal: Palette, m: Mount): void {
-  const y = 18 + tilt(m, 20);
+  const y = 20 + tilt(m, 20);
   pixelRect(g, 15, y, 11, 6, tone(pal, '*'));
   pixelRect(g, 15, y + 5, 11, 1, tone(pal, '#'));
   pixelRect(g, 25, y, 1, 6, tone(pal, '#'));
@@ -233,18 +234,18 @@ interface Rider {
   readonly tip: Cell;
 }
 
-const REST_RIDER: Rider = { lean: 0, drop: 0, eye: 'open', hand: { x: 30, y: 17 }, tip: { x: 39, y: 0 } };
+const REST_RIDER: Rider = { lean: 0, drop: 0, eye: 'open', hand: { x: 30, y: 19 }, tip: { x: 39, y: 2 } };
 
 const ATTACK_RIDER: readonly Rider[] = [
-  { lean: -1, drop: 0, eye: 'open', hand: { x: 28, y: 15 }, tip: { x: 34, y: 0 } },
-  { lean: 0, drop: 0, eye: 'open', hand: { x: 29, y: 16 }, tip: { x: 45, y: 6 } },
-  { lean: 2, drop: 1, eye: 'open', hand: { x: 33, y: 16 }, tip: { x: 47, y: 14 } },
-  { lean: 1, drop: 1, eye: 'open', hand: { x: 32, y: 17 }, tip: { x: 46, y: 21 } },
+  { lean: -1, drop: 0, eye: 'open', hand: { x: 28, y: 17 }, tip: { x: 34, y: 2 } },
+  { lean: 0, drop: 0, eye: 'open', hand: { x: 29, y: 18 }, tip: { x: 45, y: 8 } },
+  { lean: 2, drop: 1, eye: 'open', hand: { x: 33, y: 18 }, tip: { x: 47, y: 16 } },
+  { lean: 1, drop: 1, eye: 'open', hand: { x: 32, y: 19 }, tip: { x: 46, y: 23 } },
 ];
 
-const RIDER_HEAD: Cell = { x: 15, y: 0 };
-const RIDER_TORSO: Cell = { x: 17, y: 10 };
-const RIDER_RANK: Cell = { x: 18, y: 11 };
+const RIDER_HEAD: Cell = { x: 15, y: 2 };
+const RIDER_TORSO: Cell = { x: 17, y: 12 };
+const RIDER_RANK: Cell = { x: 18, y: 13 };
 
 function paintLance(g: PixelGrid, pal: Palette, hand: Cell, tip: Cell): void {
   const dx = tip.x - hand.x, dy = tip.y - hand.y;
@@ -268,16 +269,16 @@ function paintRider(g: PixelGrid, pal: Palette, look: Look, r: Rider, m: Mount, 
   const u = { x: r.lean, y };
   if (layer === 'behind') {
     // The far arm on the reins, behind the body.
-    const sh = add({ x: 20, y: 13 }, u.x, u.y);
-    limb(g, sh, add(sh, 3, 4), add({ x: 28, y: 18 }, 0, y), 3, look === 'a' ? ramp(pal, 'N', 'N', 'V') : ramp(pal, 'c', 'd', 'D'));
+    const sh = add({ x: 20, y: 15 }, u.x, u.y);
+    limb(g, sh, add(sh, 3, 4), add({ x: 28, y: 20 }, 0, y), 3, look === 'a' ? ramp(pal, 'N', 'N', 'V') : ramp(pal, 'c', 'd', 'D'));
     return;
   }
   // The near leg down the flank, in plate or in hose, and its stirrup.
-  const hip = { x: 21, y: 19 + y };
+  const hip = { x: 21, y: 21 + y };
   const legR = look === 'a' ? ramp(pal, 'Z', 'z', 'v') : ramp(pal, 'P', 'p', 'o');
-  limb(g, hip, { x: 26, y: 22 + y }, { x: 25, y: 27 + y }, 3, legR);
-  pixelRect(g, 24, 27 + y, 4, 2, tone(pal, 'b'));
-  pixelRect(g, 24, 29 + y, 4, 1, tone(pal, 'V'));
+  limb(g, hip, { x: 26, y: 24 + y }, { x: 25, y: 29 + y }, 3, legR);
+  pixelRect(g, 24, 29 + y, 4, 2, tone(pal, 'b'));
+  pixelRect(g, 24, 31 + y, 4, 1, tone(pal, 'V'));
   stamp(g, look === 'a' ? SURCOAT : JACK, RIDER_TORSO.x + u.x, RIDER_TORSO.y + u.y, pal);
   const head = look === 'a' ? GREAT_HELM : IRON_CAP;
   const hx = RIDER_HEAD.x + u.x, hy = RIDER_HEAD.y + u.y;
@@ -293,7 +294,7 @@ function paintRider(g: PixelGrid, pal: Palette, look: Look, r: Rider, m: Mount, 
   const hand = add(r.hand, 0, y);
   const tip = add(r.tip, 0, Math.min(y, 0));
   paintLance(g, pal, hand, tip);
-  const sh = add({ x: 24, y: 13 }, u.x, u.y);
+  const sh = add({ x: 24, y: 15 }, u.x, u.y);
   limb(g, sh, add(sh, 1, 4), hand, 3, look === 'a' ? ramp(pal, 'n', 'n', 'N') : ramp(pal, 'C', 'c', 'd'));
   paintHand(g, hand, pal);
 }
@@ -341,7 +342,7 @@ function paintFallen(g: PixelGrid, pal: Palette, look: Look, settled: 'falling' 
   stamp(up, head.rows, RIDER_HEAD.x, RIDER_HEAD.y, pal);
   if (look === 'b') stamp(up, EYE_SHUT, RIDER_HEAD.x + head.eye.x - 1, RIDER_HEAD.y + head.eye.y, pal);
   paintRank(up, pal, rank, RIDER_RANK);
-  layDown(up, g, { x: 21, y: 19 }, { x: 22, y: floor - 16 });
+  layDown(up, g, { x: 21, y: 21 }, { x: 22, y: floor - 16 });
   limb(g, { x: 22, y: floor - 12 }, { x: 27, y: floor - 15 }, { x: 31, y: floor - 12 }, 3,
     look === 'a' ? ramp(pal, 'Z', 'z', 'v') : ramp(pal, 'P', 'p', 'o'));
   pixelRect(g, 31, floor - 13, 3, 3, tone(pal, 'b'));
@@ -362,9 +363,9 @@ function mountOf(pose: Pose): Mount | 'falling' | 'still' {
 function riderOf(pose: Pose): Rider {
   switch (pose.kind) {
     case 'attack': return ATTACK_RIDER[pose.frame]!;
-    case 'hit': return { ...REST_RIDER, lean: -2, eye: 'wince', tip: { x: 35, y: 0 } };
-    case 'death': return { lean: 2, drop: 2 + pose.frame * 2, eye: 'shut', hand: { x: 31, y: 21 }, tip: { x: 46, y: 12 + pose.frame * 6 } };
-    case 'idle': return { ...REST_RIDER, eye: pose.frame === 3 ? 'shut' : 'open', drop: pose.frame === 1 || pose.frame === 2 ? 0 : 0 };
+    case 'hit': return { ...REST_RIDER, lean: -2, eye: 'wince', tip: { x: 35, y: 2 } };
+    case 'death': return { lean: 2, drop: 2 + pose.frame * 2, eye: 'shut', hand: { x: 31, y: 23 }, tip: { x: 46, y: 14 + pose.frame * 6 } };
+    case 'idle': return { ...REST_RIDER, eye: pose.frame === 3 ? 'shut' : 'open' };
     case 'walk': return { ...REST_RIDER, drop: pose.frame % 3 === 0 ? 1 : 0 };
   }
 }

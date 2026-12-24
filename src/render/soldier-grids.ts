@@ -135,9 +135,9 @@ function paletteOf(kind: SoldierKind, look: Look): Palette {
  * Every colour a soldier can be painted in, per kind, plus the `accent` a
  * charge streak is drawn in.
  *
- * Kept as one flat record per kind because the retinue's test reads it: an
- * allied guard must share no colour with the garrison, and this is the whole
- * set it has to stay clear of.
+ * One flat record per kind. The game reads `accent`; `guard-grids.test.ts`
+ * reads the whole set, because an allied guard must share no colour with the
+ * garrison.
  */
 export const SOLDIER_PALETTES: Record<SoldierKind, Record<string, string>> = Object.fromEntries(
   SOLDIER_KINDS.map((kind) => {
@@ -612,10 +612,6 @@ function paintBoot(g: PixelGrid, ankle: Cell, pal: Palette): void {
   pixelRect(g, ankle.x - 1, sole, 4, 1, pal.Z!);
 }
 
-/**
- * The trunk: a garment from the shoulders to a skirt over the hips, lit down
- * the back, with a belt and a hem that trails the step.
- */
 /** Four tones of one material: lit, base, shade, deep. */
 type Tones = readonly [string, string, string, string];
 
@@ -627,6 +623,10 @@ const SKIRTS: Record<Look, Record<SoldierKind, Tones>> = {
   b: { spearman: ['T', 't', 'u', 'U'], shieldman: ['T', 't', 'u', 'U'], archer: ['L', 'l', 'd', 'D'] },
 };
 
+/**
+ * The trunk: a garment from the shoulders to a skirt over the hips, lit down
+ * the back, with a belt and a hem that trails the step.
+ */
 function paintTrunk(g: PixelGrid, u: Cell, hipDrop: number, sway: number, pal: Palette, skirt: Tones): void {
   const top = 14 + u.y;
   const belt = 22 + Math.round((u.y + hipDrop) / 2);
@@ -803,12 +803,10 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
   }
   const [top, bottom] = ends as [Cell, Cell];
   const via = b.nock ?? { x: Math.round((top.x + bottom.x) / 2), y: Math.round((top.y + bottom.y) / 2) };
-  for (const seg of [[top, via], [via, bottom]] as const) {
-    const n = Math.max(Math.abs(seg[1].x - seg[0].x), Math.abs(seg[1].y - seg[0].y), 1);
-    for (let i = 0; i <= n; i++) {
-      setPixel(g, Math.round(seg[0].x + ((seg[1].x - seg[0].x) * i) / n), Math.round(seg[0].y + ((seg[1].y - seg[0].y) * i) / n), pal.Y!);
-    }
-  }
+  // The string, two cells thick, laid on the archer's side of the stave's tips.
+  const back = (c: Cell): Cell => ({ x: c.x - 1, y: c.y });
+  shaft(g, back(top), back(via), pal.Y!, pal.Y!);
+  shaft(g, back(via), back(bottom), pal.Y!, pal.Y!);
   if (b.arrow && b.nock) {
     shaft(g, { x: b.nock.x, y: b.nock.y }, { x: b.grip.x + 3, y: b.nock.y }, pal.W!, pal.V!);
     pixelRect(g, b.grip.x + 3, b.nock.y - 1, 2, 3, pal.i!);
@@ -834,13 +832,7 @@ function paintCrossbow(g: PixelGrid, b: BowKit, pal: Palette): void {
     const sweep = Math.abs(k) >= 3 ? 2 : Math.abs(k) >= 2 ? 1 : 0;
     return { x: Math.round(front.x + across.x * k + back.x * sweep), y: Math.round(front.y + across.y * k + back.y * sweep) };
   };
-  for (const k of [-3, 3]) {
-    const tip = prod(k);
-    const n = Math.max(Math.abs(tip.x - nut.x), Math.abs(tip.y - nut.y), 1);
-    for (let i = 0; i <= n; i++) {
-      setPixel(g, Math.round(tip.x + ((nut.x - tip.x) * i) / n), Math.round(tip.y + ((nut.y - tip.y) * i) / n), pal.Y!);
-    }
-  }
+  for (const k of [-3, 3]) shaft(g, prod(k), nut, pal.Y!, pal.Y!);
   shaft(g, butt, front, pal.W!, pal.V!);
   for (let k = -3; k <= 3; k++) {
     const c = prod(k);
@@ -911,16 +903,19 @@ function paintHoodTail(g: PixelGrid, head: Cell, sway: number, pal: Palette): vo
 
 // ── The builder ──────────────────────────────────────────────────────────────
 
+/** How a fallen body lies: still settling a row off the ground, or still on it. */
+type Settled = 'falling' | 'still';
+
 /** A standing figure: the body's numbers and the kind's arms and weapon. */
 type Standing = { readonly body: Body; readonly pose: Pose };
 
-function bodyOf(pose: Pose): Body | 'lying' | 'settled' {
+function bodyOf(pose: Pose): Body | Settled {
   switch (pose.kind) {
     case 'walk': return walkBody(pose.frame);
     case 'idle': return idleBody(pose.frame);
     case 'attack': return attackBody(pose.frame);
     case 'hit': return HIT_BODY;
-    case 'death': return pose.frame === 0 ? BUCKLE_BODY : pose.frame === 1 ? KNEEL_BODY : pose.frame === 2 ? 'lying' : 'settled';
+    case 'death': return pose.frame === 0 ? BUCKLE_BODY : pose.frame === 1 ? KNEEL_BODY : pose.frame === 2 ? 'falling' : 'still';
   }
 }
 
@@ -1018,13 +1013,14 @@ function paintStanding(g: PixelGrid, kind: SoldierKind, look: Look, s: Standing,
  * from the same parts it stood in, with its weapon on the ground beside it.
  * The third frame lies a row off the ground, still settling.
  */
-function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, settled: boolean): void {
-  const floor = GROUND - (settled ? 0 : 1);
+function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, settled: Settled): void {
+  const still = settled === 'still';
+  const floor = GROUND - (still ? 0 : 1);
   const corpse = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
   const body: Body = {
     drop: 0, lean: 0, breath: 0, eye: 'shut', headBack: 0, sway: 0,
-    back: legOf({ x: HIP_BACK + 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, settled ? 0 : 2),
-    front: legOf({ x: HIP_FRONT - 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, settled ? 0 : 2),
+    back: legOf({ x: HIP_BACK + 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
+    front: legOf({ x: HIP_FRONT - 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
   };
   const sleeve = ramps(pal, SLEEVES[look][kind]);
   const leg = ramps(pal, ['P', 'p', 'o', 'O']);
@@ -1040,8 +1036,8 @@ function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, s
   layDown(g, corpse, 2, GROUND, 11, 0, floor);
   // The near arm: flung up as he lands, then fallen across him.
   const shoulder = { x: 14, y: floor - 8 };
-  const elbow = settled ? { x: 17, y: floor - 6 } : { x: 15, y: floor - 12 };
-  const hand = settled ? { x: 20, y: floor - 4 } : { x: 17, y: floor - 15 };
+  const elbow = still ? { x: 17, y: floor - 6 } : { x: 15, y: floor - 12 };
+  const hand = still ? { x: 20, y: floor - 4 } : { x: 17, y: floor - 15 };
   limb(g, shoulder, elbow, hand, 3, sleeve.near);
   pixelRect(g, hand.x - 1, hand.y, 2, 2, pal.s!);
 }
@@ -1077,7 +1073,7 @@ function buildSoldier(kind: SoldierKind, pose: Pose, look: Look): PixelGrid {
   const pal = paletteOf(kind, look);
   const g = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
   const body = bodyOf(pose);
-  if (body === 'lying' || body === 'settled') paintLying(g, kind, look, pal, body === 'settled');
+  if (body === 'falling' || body === 'still') paintLying(g, kind, look, pal, body);
   else paintStanding(g, kind, look, { body, pose }, pal);
   return selectiveOutline(g, INK);
 }

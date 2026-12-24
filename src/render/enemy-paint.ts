@@ -8,7 +8,7 @@
  * merger folds them, this is the module both can import.
  */
 
-import { setPixel, pixelRect, type PixelGrid } from './pixel-grid';
+import { setPixel, type PixelGrid } from './pixel-grid';
 
 /** One letter per tone. `.` in a stamp is transparent. */
 export type Palette = Readonly<Record<string, string>>;
@@ -52,22 +52,11 @@ export function lineCells(a: Cell, b: Cell): Cell[] {
 }
 
 /**
- * A limb from `from` to `to` bending through `mid`, `w` cells thick.
- *
- * Lit down its left edge and shaded down its right, the way the light falls.
- * Walks row by row on the long axis, so a limb never comes out thinner than
- * `w` however it is angled.
+ * A limb from `from` to `to` bending through `mid`, `w` cells thick: the
+ * guards' limb. A steep segment is laid across in a row and a flat one down in
+ * a column, so a limb never comes out thinner than `w` however it is angled.
  */
-export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
-  for (const seg of [[from, mid], [mid, to]] as const) {
-    for (const c of lineCells(seg[0], seg[1])) {
-      const x0 = c.x - Math.floor(w / 2);
-      pixelRect(g, x0, c.y, w, 1, r.body);
-      setPixel(g, x0, c.y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, c.y, r.dark);
-    }
-  }
-}
+export { limb } from './guards/paint';
 
 /**
  * A straight shaft two cells thick: a spear, a bow stave, a banner pole.

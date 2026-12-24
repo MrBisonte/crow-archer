@@ -82,16 +82,17 @@ const STRING = '#E2D8BC';
 /**
  * A bow gripped at `grip`, `half` rows each side, its tips bent `bend`
  * columns back toward the archer. The string runs tip to tip, or to `nock`
- * when drawn.
+ * when drawn, two cells thick so the canvas keeps it.
  */
 function paintBow(g: PixelGrid, pal: Palette, grip: Cell, half: number, bend: number, nock: Cell | null): void {
   const at = (k: number): Cell => ({ x: grip.x - Math.round(bend * (k / half) ** 2), y: grip.y + k });
   const top = at(-half), bottom = at(half);
+  const string: Ramp = { lit: STRING, body: STRING, dark: STRING };
   if (nock) {
-    segment(g, top, nock, 1, { lit: STRING, body: STRING, dark: STRING });
-    segment(g, nock, bottom, 1, { lit: STRING, body: STRING, dark: STRING });
+    segment(g, top, nock, 2, string);
+    segment(g, nock, bottom, 2, string);
   } else {
-    segment(g, add(top, -1, 0), add(bottom, -1, 0), 1, { lit: STRING, body: STRING, dark: STRING });
+    segment(g, add(top, -1, 0), add(bottom, -1, 0), 2, string);
   }
   for (let k = -half; k <= half; k++) {
     const c = at(k);
@@ -258,7 +259,7 @@ function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
   const dx = tip.x - butt.x, dy = tip.y - butt.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
-  // A leaf head: four cells along the shaft, three across at its widest.
+  // A leaf head running on past the tip: five cells long, three across at its widest.
   for (let k = 0; k < 5; k++) {
     const w = k === 1 || k === 2 ? 3 : 2;
     const cx = tip.x + ux * k, cy = tip.y + uy * k;
@@ -295,7 +296,8 @@ function soldierFarArm(s: Scene): Arm {
     const sw = Math.round(s.body.armSwing * 2);
     return { elbow: add(s.far, sw, 4), hand: add(s.far, 1 + sw * 2, 8) };
   }
-  return { elbow: add(s.far, -1, 4), hand: add(s.far, -3, 6) };
+  // Far enough back that the resting spearhead keeps a column of air from the helmet.
+  return { elbow: add(s.far, -1, 4), hand: add(s.far, -4, 6) };
 }
 
 /** Where the shield's top-left (heater) or centre (round) sits, from the near shoulder. */
@@ -335,8 +337,9 @@ const FOOT_SOLDIER: Kit = {
       return;
     }
     // Look B: the spear upright behind the body at rest, levelled over the shield to thrust.
+    // At rest the shaft ends on row 5, so the head's five rows above it stay on the grid.
     if (attack === null) {
-      if (layer === 'behind') paintSpear(s.g, s.pal, { x: arm.hand.x, y: 27 }, { x: arm.hand.x, y: 0 });
+      if (layer === 'behind') paintSpear(s.g, s.pal, { x: arm.hand.x, y: 27 }, { x: arm.hand.x, y: 5 });
       if (layer === 'front') paintRoundShield(s.g, s.pal, add(shieldAt(s), 3, 5));
       return;
     }
@@ -365,6 +368,12 @@ function paintGlow(g: PixelGrid, pal: Palette, c: Cell, r: number): void {
   ball(g, c.x, c.y, r + 1, r + 1, tone(pal, '?'), tone(pal, '?'), tone(pal, '?'), tone(pal, '?'));
   ball(g, c.x, c.y, r, r, tone(pal, '!'), tone(pal, '!'), tone(pal, '!'), tone(pal, '?'));
 }
+
+/** Rows from the staff's top to its foot. */
+const STAFF_LENGTH = 23;
+
+/** The lowest row the staff's top may sit on: the rows its head rises above it. */
+const STAFF_HEADROOM: Readonly<Record<Look, number>> = { a: 6, b: 2 };
 
 /** Look A's staff head: a gilt cross. */
 function paintCrossFinial(g: PixelGrid, pal: Palette, top: Cell): void {
@@ -432,15 +441,19 @@ const PRIEST: Kit = {
     const arm = cast
       ? { elbow: add(s.near, 1, 3 - cast.lift), hand: add(s.near, 3, 6 - cast.lift) }
       : carryHand(s);
-    const top = add(arm.hand, 0, -15);
-    rod(s.g, top, add(arm.hand, 0, 8), tone(s.pal, 'R'), tone(s.pal, 'q'));
+    // The staff rides 15 rows above the hand. Where that would lift the head
+    // off the grid, the staff stops and the hand slides up it instead.
+    const top = { x: arm.hand.x, y: Math.max(STAFF_HEADROOM[s.look], arm.hand.y - 15) };
+    // The blessing's light goes down first, so the staff, its cross and the
+    // near arm stand in front of it. The far arm reaches past the chest on the
+    // far side of the body, so the body painter has drawn it behind the torso
+    // and the chest cross stays whole.
+    if (cast?.glow === 'staff' && s.look === 'a') paintGlow(s.g, s.pal, add(top, 1, -3), 2);
+    if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
+    rod(s.g, top, add(top, 0, STAFF_LENGTH), tone(s.pal, 'R'), tone(s.pal, 'q'));
     if (s.look === 'a') paintCrossFinial(s.g, s.pal, top);
     else paintLantern(s.g, s.pal, top, cast?.glow === 'staff' ? 'bright' : 'dim');
-    if (cast?.glow === 'staff' && s.look === 'a') paintGlow(s.g, s.pal, add(top, 1, -3), 2);
     nearArm(s, arm, 'robe');
-    // The far arm reaches past the chest on the far side of the body, so the
-    // body painter has drawn it behind the torso and the cross stays whole.
-    if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
   },
   dropped(g, pal, look, floor, falling) {
     const y = falling === 'falling' ? floor - 3 : floor;

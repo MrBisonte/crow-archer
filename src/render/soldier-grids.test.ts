@@ -5,6 +5,10 @@
  * the art cannot draw fails by name.
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
@@ -16,6 +20,7 @@ import { unknownLetters } from './enemy-paint';
 import {
   SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
 } from './soldier-grids';
+import { COMMANDER_PALETTES } from './commander-grids';
 
 const grid = (kind: SoldierKind, pose: Pose, look: Look): PixelGrid => SOLDIER_ART[kind].grid(pose, '', look);
 
@@ -178,5 +183,25 @@ describe('the soldiers, posed', () => {
 
   it('gives every kind a charge-streak accent', () => {
     for (const kind of SOLDIER_KINDS) expect(SOLDIER_PALETTES[kind].accent, kind).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+
+  /**
+   * Structure is never painted in the outline ink: the ink is what
+   * `selectiveOutline` darkens toward, and a part painted in it reads as a
+   * seam. Checked against the source, since a finished grid cannot tell them
+   * apart. The commander is painted the same way and checked here with them.
+   */
+  it.each([
+    ['soldier-grids.ts', SOLDIER_KINDS.flatMap((k) => LOOKS.map((look) => soldierPalette(k, look)))],
+    ['commander-grids.ts', LOOKS.map((look) => COMMANDER_PALETTES[look])],
+  ] as const)('reaches for the outline ink in %s nowhere but the outline call', (file, palettes) => {
+    const code = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const ink = /const INK = '(#[0-9A-Fa-f]{6})'/.exec(code)?.[1];
+    expect(ink, 'the module declares its ink').toMatch(/^#/);
+    const offenders = code.split('\n').filter((line) => /\bINK\b/.test(line))
+      .filter((line) => !/selectiveOutline\(g, INK\)|const INK = /.test(line)).map((line) => line.trim());
+    expect(offenders).toEqual([]);
+    for (const pal of palettes) expect(Object.values(pal)).not.toContain(ink);
   });
 });

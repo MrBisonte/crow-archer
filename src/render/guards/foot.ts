@@ -46,8 +46,8 @@ function paintStanding(g: PixelGrid, kind: FootKind, look: Look, pal: Palette, p
   const far = kit.farArm(s);
   limb(g, s.far, far.elbow, far.hand, 3, sleeveOf(pal, look, 'far', kind === 'priest' ? 'robe' : 'kit'));
   paintHand(g, far.hand, pal);
-  paintLeg(g, body.back, farHose(pal), pal, 3);
-  paintLeg(g, body.front, nearHose(pal), pal, 3);
+  paintLeg(g, body.back, farHose(pal), pal);
+  paintLeg(g, body.front, nearHose(pal), pal);
   paintUpper(g, kit, look, pal, body, u);
   kit.paint(s, 'front');
   paintRankStuds(g, pal, rank, add(RANK_AT, u.x, u.y));
@@ -69,7 +69,7 @@ const REST: Body = {
 function paintLying(g: PixelGrid, kind: FootKind, look: Look, pal: Palette, settled: 'falling' | 'still', rank: number): void {
   const kit = FOOT_KITS[kind];
   const floor = GROUND - (settled === 'falling' ? 1 : 0);
-  kit.dropped(g, pal, look, floor, settled === 'falling' ? 'falling' : 'still');
+  kit.dropped(g, pal, look, floor, settled);
   // Far leg straight along the ground, near leg bent at the knee.
   limb(g, { x: 20, y: floor - 2 }, { x: 25, y: floor - 2 }, { x: 27, y: floor - 2 }, 3, farHose(pal));
   paintBoot(g, 27, floor, 2, pal);
