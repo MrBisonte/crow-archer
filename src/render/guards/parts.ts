@@ -1,6 +1,6 @@
 /**
  * The parts the foot guards share: heads, torsos, skirts, legs and boots, as
- * letter stamps and painters. A kit (`./kits.ts`) picks its parts by look.
+ * letter stamps and painters. A kit (`./kits.ts`) picks its parts.
  *
  * Every stamp faces +x: the back of the body is on the left, the face and the
  * chest on the right. A head stamp is 13 columns by 11 rows and stands with
@@ -23,42 +23,6 @@ export const NEAR_SHOULDER: Cell = { x: 18, y: 14 };
 export interface Head { readonly rows: readonly string[]; readonly eye: Cell }
 
 // ── Heads ──────────────────────────────────────────────────────────────────
-
-/** A polished kettle hat over a mail coif: the household man-at-arms. */
-export const KETTLE: Head = {
-  eye: { x: 8, y: 7 },
-  rows: [
-    '.....zZZz....',
-    '...zZZZzzv...',
-    '..zZZzzzzzv..',
-    '..zZzzzzzvvV.',
-    'VzzzzzzzzzvvV',
-    '.VVvvvvvvvvV.',
-    '...nnNkkkSs..',
-    '...nNnkSeSs..',
-    '...nnNksSSSs.',
-    '...NnnnkKsk..',
-    '....NnnnkN...',
-  ],
-};
-
-/** A sallet with its tail flared over the nape: the household archer. */
-export const SALLET: Head = {
-  eye: { x: 8, y: 7 },
-  rows: [
-    '.....zZZz....',
-    '...zZZZzzv...',
-    '..zZZzzzzzv..',
-    '..zZzzzzzzvV.',
-    '.vzzzvvvvvvVV',
-    'vzzvnnkkkSs..',
-    'VvvvnnksSSs..',
-    '.VVVnnkSeSs..',
-    '....nnksSSSs.',
-    '....NnnkKsk..',
-    '.....NnnkN...',
-  ],
-};
 
 /** A dented iron cap over a padded hood, and a stubbled jaw: the militia spearman. */
 export const IRON_CAP: Head = {
@@ -96,24 +60,6 @@ export const HOOD: Head = {
   ],
 };
 
-/** A black skullcap over grey hair, the cowl down at the neck: the household chaplain. */
-export const SKULLCAP: Head = {
-  eye: { x: 8, y: 7 },
-  rows: [
-    '.............',
-    '....hHHHh....',
-    '...hHHhhhj...',
-    '..hHhhhhhjj..',
-    '..hhhhhhjjjJ.',
-    '..nnnnnkkSs..',
-    '..nNnnnksSSs.',
-    '..nnNnnkSeSs.',
-    '...nNnnksSSSs',
-    '...CCCCkKss..',
-    '..CCCCCccc...',
-  ],
-};
-
 /** The eye shut, for a blink and for a death. */
 export const EYE_SHUT = ['kk'];
 /** The eye squeezed against a blow. */
@@ -121,24 +67,14 @@ export const EYE_WINCE = ['KK'];
 
 // ── Torsos ─────────────────────────────────────────────────────────────────
 
-/** A cream surcoat over mail with the trim run down the chest as a pale, belted with brass. */
-export const SURCOAT: readonly string[] = [
-  '..nnnnnn..',
-  '.nnCCCcnN.',
-  '.nCCCc*#cN',
-  '.CCCcc*#cd',
-  '.CCccc*#dd',
-  '.CCccc*#dd',
-  '.LlllllgGM',
-  '.CCccc*#dd',
-  '.CCccc*#dd',
-  '.CCccc*#dd',
-];
-
-/** A quilted padded jack with the trim knotted at the throat as a scarf. */
+/**
+ * A quilted padded jack with the trim knotted at the throat as a scarf, in
+ * blocks two cells square: trim, shade, trim. The scarf starts three columns
+ * in, clear of the rank strap down the back.
+ */
 export const JACK: readonly string[] = [
-  '...**##*..',
-  '..#**#**#.',
+  '...**##**.',
+  '...**##**.',
   '.CCcdCcdcd',
   '.CCcdCcdcd',
   '.CcCdccddd',
@@ -149,21 +85,12 @@ export const JACK: readonly string[] = [
   '.CCcdCcddD',
 ];
 
-/** A white robe with the team stole down the front, girdled with a white cord. */
-export const ALB: readonly string[] = [
-  '..*#**#*..',
-  '.CCCCCc*#d',
-  '.CCCCcc*#d',
-  '.CCCcccc*#',
-  '.CCCcccc*#',
-  '.CCCcccc*#',
-  '.dDdddddDd',
-  '.CCCcccc*#',
-  '.CCCcccc*#',
-  '.CCCcccc*#',
-];
-
-/** A brown habit with a rope girdle. */
+/**
+ * A brown habit girdled with a cord in the trim, two rows deep, twisted in
+ * blocks two cells square of the trim and its shade, knotted at the front.
+ * The trim blocks fall either side of the chest cross's foot, clear of the
+ * rank strap down the back.
+ */
 export const HABIT: readonly string[] = [
   '..hHHHhh..',
   '.hCCCCccd.',
@@ -171,8 +98,8 @@ export const HABIT: readonly string[] = [
   '.CCCccccdd',
   '.CCCccccdd',
   '.CCCccccdd',
-  '.*#*#*#*#q',
-  '.CCCccccdd',
+  '.##**##**q',
+  '.##**##**q',
   '.CCCccccdd',
   '.CCCccccdd',
 ];
@@ -209,13 +136,10 @@ export function paintRankStuds(g: PixelGrid, pal: Palette, rank: number, top: Ce
 // ── Skirts ─────────────────────────────────────────────────────────────────
 
 /**
- * The cloth below the belt: a surcoat's skirt, a jack's, a robe to mid-shin.
- * Widens toward the hem, the back edge trailing by `sway`, the front pinned.
- * `stripe` carries the trim pale on down the front when it is not null.
+ * The cloth below the belt: a jack's skirt, a habit to mid-shin. Widens
+ * toward the hem, the back edge trailing by `sway`, the front pinned.
  */
-export function paintSkirt(
-  g: PixelGrid, pal: Palette, at: Cell, hem: number, sway: number, stripe: 'pale' | 'none',
-): void {
+export function paintSkirt(g: PixelGrid, pal: Palette, at: Cell, hem: number, sway: number): void {
   const rows = hem - at.y;
   for (let i = 0; i <= rows; i++) {
     const t = rows === 0 ? 0 : i / rows;
@@ -228,10 +152,6 @@ export function paintSkirt(
     pixelRect(g, front - 2, y, 2, 1, tone(pal, 'd'));
     // A fold that rides the sway, so it travels with the cloth.
     if (t > 0.3) setPixel(g, Math.round(back + (front - back) * 0.4), y, tone(pal, 'd'));
-    if (stripe === 'pale') {
-      setPixel(g, front - 4, y, tone(pal, '*'));
-      setPixel(g, front - 3, y, tone(pal, '#'));
-    }
   }
   const back = Math.round(at.x - (1 + sway));
   pixelRect(g, back, hem, at.x + 11 - back, 1, tone(pal, 'D'));

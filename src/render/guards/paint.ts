@@ -4,7 +4,7 @@
  *
  * Everything is in grid cells, lit from the upper left. A palette is a map
  * from one letter to one `#rrggbb` colour; a part is drawn once in letters and
- * coloured per look.
+ * coloured per kind.
  *
  * The archer's module has its own private `stamp` and `limb`. These are a
  * second copy, kept local because `heroes/archer.ts` is not this module's to
