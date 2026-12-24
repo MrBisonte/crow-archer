@@ -1390,7 +1390,7 @@ function beginNewLevel() {
   // transitionTo is the only thing that stages one.
   if (next === 'playing') appState = 'playing'; else transitionTo(next);
   if (siegeRun) return;
-  queueRite(next);
+  queueRite();
   // Opened here rather than left to openChooserWhenClear, which cannot see
   // that a stage intro IS the lull: the stage behind it is built and nothing
   // has had a frame to move yet. Left to that check the rite could be lost
@@ -1410,9 +1410,9 @@ function showStageIntro(kind) {
 // ── The mid-run choosers: the rite and the ultimate ──────────────────────────
 //
 // One screen shape for both: a row of panels, one of which is sealed for the
-// rest of the run. `resume` is the appState a pick returns to, so a chooser
-// can sit over a staged stage_intro or a boss entrance without either
-// noticing — the same direct-assignment reasoning showStageIntro gives above.
+// rest of the run. `resume` is the appState a pick returns to, read when the
+// chooser opens, so it can sit over a staged stage_intro or a boss entrance
+// without either noticing — the same direct-assignment reasoning showStageIntro gives above.
 let chooser = null;
 let chooserQueue = [];
 let riteOffered = false;   // once per run, taken or not
@@ -1437,9 +1437,9 @@ let ultimatePicked = false;
  * a draft does. Skipped when nothing is affordable: a screen offering only
  * prices the purse cannot meet is a stop with no decision in it.
  */
-function queueTree(resume) {
+function queueTree() {
   if (!anyAffordable(CHAR_TREES[selectedChar], TALENTS.state())) return;
-  chooserQueue.push({ kind: 'tree', resume });
+  chooserQueue.push({ kind: 'tree' });
 }
 
 /**
@@ -1455,7 +1455,7 @@ function queueTree(resume) {
  * safe instant to stop the field -- see queueBossChoosers on ceremonies over a
  * running wave. `openChooserWhenClear` picks the moment.
  */
-function queueUltimatePick(resume) {
+function queueUltimatePick() {
   // No "already offered?" guard, and one is not missing: tickUltimate returns
   // at its own `ultimateCD <= 0` line on every later frame, so this runs on
   // the single frame the timer CROSSES zero and never again. A guard here
@@ -1468,7 +1468,6 @@ function queueUltimatePick(resume) {
     kind: 'ultimate',
     offers: [pair.first.id, pair.second.id],
     cursor: 0,
-    resume,
   });
 }
 
@@ -1533,17 +1532,20 @@ const BLOCKED = {
   WAITING_LULL: 'PICK OPENS WHEN THE FIELD CLEARS',
 };
 
-function queueRite(resume) {
+function queueRite() {
   if (riteOffered) return;
   const capstones = CHAR_TREES[selectedChar].capstones;
   if (capstones.length === 0 || !riteEligible(TALENTS.state().mastery)) return;
   riteOffered = true;   // offered once, whether or not the pick is liked
-  chooserQueue.push({ kind: 'rite', offers: capstones.map((c) => c.id), cursor: 0, resume });
+  chooserQueue.push({ kind: 'rite', offers: capstones.map((c) => c.id), cursor: 0 });
 }
 
 function openNextChooser() {
   if (chooser !== null || chooserQueue.length === 0) return;
-  chooser = chooserQueue.shift();
+  // The screen it opens over, not the one it was queued on: a pick can wait
+  // through a boss's death, and handing back to his fight strands the run in a
+  // fight with nobody in it.
+  chooser = { ...chooserQueue.shift(), resume: appState };
   // The tree is a screen of its own rather than a row of three panels, so it
   // gets its own appState. It still travels through this queue, because what
   // matters is that ceremonies take turns and the last one hands back to the
@@ -1561,15 +1563,15 @@ function openNextChooser() {
  * is somewhere else entirely.
  */
 function finishCeremony() {
-  const resume = chooser === null ? null : chooser.resume;
-  chooser = null;
-  openNextChooser();
-  if (chooser !== null || resume === null) return;
+  if (chooser === null) return;
   // Assigned directly rather than through transitionTo, for the reason the
   // section header gives: a ceremony sat over a hand-off the run had already
   // staged and is giving it back untouched. transitionTo('playing') from here
   // would see a prev of 'chooser', call initGame, and restart the run.
-  appState = resume;
+  appState = chooser.resume;
+  chooser = null;
+  // After the hand-back, so the next one in the queue opens over the same screen.
+  openNextChooser();
 }
 
 /** A boss just died: the tree, and only if there is something to spend on. */
@@ -1586,7 +1588,7 @@ function queueBossChoosers() {
   // consecutive screens. The rite now belongs to the START of the next level
   // -- see beginNewLevel -- which keeps one thing per moment and leaves the
   // death itself free to become a loot pickup later.
-  queueTree(appState);
+  queueTree();
   openNextChooser();
 }
 
@@ -2036,9 +2038,9 @@ function retryBoss() {
   // The pick is queued on the step the timer crosses zero, so an unanswered one
   // needs a step left to cross.
   ultimateCD = kept.ultimatePicked ? kept.ultimateCD : Math.max(kept.ultimateCD, FIXED_DT);
+  score = kept.score;
   killCount = CONFIG.killsToTriggerBoss;
   transitionTo('boss_entrance');
-  score = kept.score;
 }
 
 // Map selection for Waves mode — persists for the session. Brawl ignores this
@@ -3644,7 +3646,7 @@ function tickUltimate(dt, movedPx) {
   // First time up in a run, the hero has not said which of his two he carries.
   // The pick is queued here and shown at the next lull; ULTIMATE_READY waits
   // for the answer, because until then there is nothing to be ready with.
-  if (ultimatePicked !== true) { queueUltimatePick(appState); return; }
+  if (ultimatePicked !== true) { queueUltimatePick(); return; }
   events.emit({ type: 'ULTIMATE_READY', hero: selectedChar, x: player.x, y: player.y });
 }
 
@@ -18132,7 +18134,7 @@ export function boot() {
     // The rite belongs to the start of a level, which a run in progress is
     // not; opened here rather than queued so the verb shows it at once.
     chooser = null; chooserQueue = []; riteOffered = false;
-    queueRite('playing');
+    queueRite();
     openNextChooser();
     return chooser ? chooser.offers : `${char} has no capstones`;
   };

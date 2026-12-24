@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { press } from './arena-testkit';
+import { CHAR_TREES } from '../sim/talents';
 import { devHooks as g } from './game.js';
 
 /** Steps until `done`, and fails by name when it never happens. */
@@ -137,6 +138,28 @@ describe('retrying the crow king', () => {
     expect(g.ultimatePicked()).toBe(false);
     // Above zero, because the pick is queued on the frame the timer crosses it.
     expect(g.ultimate().cd).toBeGreaterThan(0);
+  });
+
+  it('leads on into the castle when the ultimate was never chosen', () => {
+    // Every ladder at its top, so no talent screen follows the pick and the
+    // pick itself is what hands the run back.
+    for (const t of CHAR_TREES.archer.talents) g.talents().grant(t.id, t.costs.length);
+    g.setMode('brawl');
+    g.go('menu');
+    g.go('playing');
+    g.setUltimateCD(0);
+    tenKills();
+    until('the boss fight', () => g.state() === 'boss_fight');
+    die();
+    press('b');
+    until('the second fight', () => g.state() === 'boss_fight');
+    until('the pick being queued', () => g.ultimatePicked() === 'offered');
+    g.killBoss();
+    until('the pick opening', () => g.state() === 'chooser');
+    g.chooserPick(0);
+    expect(g.state()).toBe('stage_intro');
+    expect(g.dismissIntro()).toBe(true);
+    expect(g.state()).toBe('playing');
   });
 
   it('is not offered for a death before he arrives', () => {
