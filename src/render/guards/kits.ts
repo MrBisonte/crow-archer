@@ -258,7 +258,7 @@ function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
   const dx = tip.x - butt.x, dy = tip.y - butt.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
-  // A leaf head: four cells along the shaft, three across at its widest.
+  // A leaf head running on past the tip: five cells long, three across at its widest.
   for (let k = 0; k < 5; k++) {
     const w = k === 1 || k === 2 ? 3 : 2;
     const cx = tip.x + ux * k, cy = tip.y + uy * k;
@@ -295,7 +295,8 @@ function soldierFarArm(s: Scene): Arm {
     const sw = Math.round(s.body.armSwing * 2);
     return { elbow: add(s.far, sw, 4), hand: add(s.far, 1 + sw * 2, 8) };
   }
-  return { elbow: add(s.far, -1, 4), hand: add(s.far, -3, 6) };
+  // Far enough back that the resting spearhead keeps a column of air from the helmet.
+  return { elbow: add(s.far, -1, 4), hand: add(s.far, -4, 6) };
 }
 
 /** Where the shield's top-left (heater) or centre (round) sits, from the near shoulder. */
@@ -335,8 +336,9 @@ const FOOT_SOLDIER: Kit = {
       return;
     }
     // Look B: the spear upright behind the body at rest, levelled over the shield to thrust.
+    // At rest the shaft ends on row 5, so the head's five rows above it stay on the grid.
     if (attack === null) {
-      if (layer === 'behind') paintSpear(s.g, s.pal, { x: arm.hand.x, y: 27 }, { x: arm.hand.x, y: 0 });
+      if (layer === 'behind') paintSpear(s.g, s.pal, { x: arm.hand.x, y: 27 }, { x: arm.hand.x, y: 5 });
       if (layer === 'front') paintRoundShield(s.g, s.pal, add(shieldAt(s), 3, 5));
       return;
     }

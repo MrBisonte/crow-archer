@@ -226,6 +226,20 @@ describe('guard grids', () => {
     }
   });
 
+  it('keeps the militia spearman\'s resting spearhead on the grid on every walk and idle frame', () => {
+    // The head is five rows of steel past the shaft's end. The shaft is the
+    // leftmost wood under the head; the helmet's steel starts two columns
+    // right of the spear, so steel within a column of the shaft is the head.
+    const pal = paletteFor('foot_soldier', 'b', TRIM);
+    const steel = new Set([pal.Z!, pal.z!]);
+    for (const pose of [...poses('walk'), ...poses('idle')]) {
+      const g = guardGrid('foot_soldier', pose, 0, TRIM, 'b');
+      const shaft = Math.min(...g.slice(8, 15).flatMap((r) => r.flatMap((c, x) => (c === pal.R ? [x] : []))));
+      const head = g.slice(0, 14).filter((r) => r.slice(shaft, shaft + 3).some((c) => c !== null && steel.has(c)));
+      expect(head.length, poseKey(pose)).toBeGreaterThanOrEqual(4);
+    }
+  });
+
   it('puts the knight on a horse that is actually visible', () => {
     for (const look of LOOKS) {
       const coat = new Set(['1', '2', '3', '4'].map((k) => HORSE[look][k]!));
