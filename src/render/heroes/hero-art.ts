@@ -71,11 +71,3 @@ export function heroCanvas<R>(
     : spriteCanvas(`${key}|${trim}`, grid, w, h, scale);
   return { canvas, dx: -(w * scale) / 2, dy: -art.originRow * scale };
 }
-
-/** Draws a posed hero with its origin at the context's current origin. */
-export function paintHero<R>(
-  ctx: CanvasRenderingContext2D, art: HeroArt<R>, pose: Pose, trim: string, look: Look, tint: Tint,
-): void {
-  const { canvas, dx, dy } = heroCanvas(art, pose, trim, look, tint);
-  ctx.drawImage(canvas, dx, dy);
-}

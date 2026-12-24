@@ -642,10 +642,8 @@ const STAFF_SHOULDER: Cell = { x: 18, y: 22 };
 const upper = (f: Figure): Cell => ({ x: f.lean, y: f.drop - f.breath });
 
 /** The free arm's sleeve, in the far value so it never merges with the torso. */
-function sleeveRamp(look: Look, pal: Palette): Ramp {
-  return look === 'a'
-    ? { lit: pal.r!, body: pal.q!, dark: pal.Q! }
-    : { lit: pal.r!, body: pal.q!, dark: pal.Q! };
+function sleeveRamp(pal: Palette): Ramp {
+  return { lit: pal.r!, body: pal.q!, dark: pal.Q! };
 }
 
 function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
@@ -662,7 +660,7 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   const hd = { x: sh.x + f.hand.x, y: sh.y + f.hand.y };
   const armInFront = f.hand.x > 6;
   const paintFreeArm = (): void => {
-    limb(g, sh, el, hd, look === 'a' ? 4 : 3, sleeveRamp(look, pal));
+    limb(g, sh, el, hd, look === 'a' ? 4 : 3, sleeveRamp(pal));
     // A wide cuff for the robe, a leather bracer for the coat.
     if (look === 'a') pixelRect(g, hd.x - 2, hd.y - 1, 4, 2, pal.q!);
     else pixelRect(g, hd.x - 1, hd.y - 1, 3, 2, pal.l!);
@@ -785,7 +783,7 @@ function paintLying(g: PixelGrid, look: Look, pal: Palette, rest: Rest): void {
   // The free arm flung up on the impact, rising from behind his chest.
   if (rest === 'falling') {
     const hand = { x: 22, y: F - 16 };
-    limb(g, { x: 20, y: F - 4 }, { x: 21, y: F - 10 }, hand, 3, sleeveRamp(look, pal));
+    limb(g, { x: 20, y: F - 4 }, { x: 21, y: F - 10 }, hand, 3, sleeveRamp(pal));
     pixelRect(g, hand.x - 1, hand.y - 1, 3, 3, pal.s!);
     setPixel(g, hand.x - 1, hand.y - 1, pal.S!);
   }

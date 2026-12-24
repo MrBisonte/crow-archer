@@ -28,7 +28,6 @@ import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } 
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { memoGrids, type HeroArt } from './hero-art';
 import type { Look } from './looks';
-import { MIN_LEG_GAP } from './stride';
 
 export const ARCHER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -107,14 +106,6 @@ function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal:
       setPixel(g, x + dx, y + dy, c);
     }
   });
-}
-
-/** Rotates letter rows a quarter turn counter-clockwise: the top of the drawing ends up on the left. */
-function turnLeft(rows: readonly string[]): string[] {
-  const w = Math.max(...rows.map((r) => r.length));
-  const out: string[] = [];
-  for (let x = w - 1; x >= 0; x--) out.push(rows.map((r) => r[x] ?? '.').join(''));
-  return out;
 }
 
 // ── Heads ────────────────────────────────────────────────────────────────────

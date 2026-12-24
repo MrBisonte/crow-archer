@@ -138,18 +138,18 @@ export function paintSapperCharge(ctx: CanvasRenderingContext2D, p: ChargePose):
   const centre = chargeCentre(p);
   if (!centre) return;
   const hold = p.rig.hold;
-  if (hold.kind === 'aimed') {
-    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
-    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
+  // The fist, a forearm out along the aim from the elbow, while the arm is live.
+  const fist = hold.kind === 'aimed'
+    ? { x: hold.elbow.x + Math.cos(p.aim) * FOREARM, y: hold.elbow.y + Math.sin(p.aim) * FOREARM }
+    : null;
+  if (hold.kind === 'aimed' && fist) {
     plotLimb(ctx, hold.shoulder, hold.elbow, p.rig.sleeve, p.wash);
     plotLimb(ctx, hold.elbow, fist, p.rig.fore, p.wash);
   }
   plotCharge(ctx, centre, p.wash);
   plotFuse(ctx, centre, p);
-  if (hold.kind === 'aimed') {
+  if (fist) {
     // The fist closes over the charge's near side.
-    const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
-    const fist = { x: hold.elbow.x + cos * FOREARM, y: hold.elbow.y + sin * FOREARM };
     ctx.fillStyle = p.wash(p.rig.fore.body);
     cell(ctx, fist.x, fist.y, 3);
     ctx.fillStyle = p.wash(p.rig.fore.lit);
