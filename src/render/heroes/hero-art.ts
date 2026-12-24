@@ -13,6 +13,9 @@ import type { PixelGrid } from '../pixel-grid';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, type Pose } from '../pose';
 
+/** How far toward black a hero's trim shade (`#`) is from the trim itself (`*`). */
+export const HERO_TRIM_SHADE = 0.6;
+
 /** A posed hero's drawing. `R` is what its live weapon needs from the body. */
 export interface HeroArt<R> {
   /** The hero's name, and the first part of every cache key it makes. */

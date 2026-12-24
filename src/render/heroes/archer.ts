@@ -20,10 +20,10 @@
  * every walk and idle frame against it.
  */
 
-import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, type Palette } from '../paint-kit';
-import { memoGrids, type HeroArt } from './hero-art';
+import { stamp, withTrim, type Palette } from '../paint-kit';
+import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const ARCHER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -56,11 +56,6 @@ const PALETTE: Palette = {
   Q: '#A87444', q: '#7E5230', y: '#5A3820', Y: '#3A2412',
   r: '#5A3A22', R: '#7A5432',
 };
-
-/** The trim and a shade of it, so a strap or a feather can turn a fold. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
 
 // ── Head ─────────────────────────────────────────────────────────────────────
 //
@@ -557,7 +552,7 @@ function deathFigure(f: DeathFrame): Figure | 'lying' | 'settled' {
 }
 
 function buildArcher(pose: Pose, trim: string): PixelGrid {
-  const pal = withTrim(PALETTE, trim);
+  const pal = withTrim(PALETTE, trim, HERO_TRIM_SHADE);
   const g = makePixelGrid(ARCHER_SPRITE.w, ARCHER_SPRITE.h);
   const fig = figureOf(pose);
   if (fig === 'lying' || fig === 'settled') paintLying(g, pal, fig === 'settled');

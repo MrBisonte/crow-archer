@@ -13,8 +13,7 @@
  */
 
 import type { GuardKind } from '../../sim/guards';
-import { shadeHex } from '../pixel-grid';
-import type { Palette } from '../paint-kit';
+import { withTrim, type Palette } from '../paint-kit';
 
 /** The rank gold. Nothing else on a guard is painted in it. */
 export const RANK_GOLD = '#FFD23C';
@@ -68,13 +67,7 @@ export const HORSE: Palette = { 1: '#C88A56', 2: '#9E623A', 3: '#744426', 4: '#4
 
 /** The palette for one kind with the team trim filled in. */
 export function paletteFor(kind: GuardKind, trim: string): Palette {
-  return {
-    ...BASE,
-    ...(KIND_OVERRIDES[kind] ?? {}),
-    ...HORSE,
-    '*': trim,
-    '#': shadeHex(trim, 0.62),
-  };
+  return withTrim({ ...BASE, ...(KIND_OVERRIDES[kind] ?? {}), ...HORSE }, trim, 0.62);
 }
 
 /** Every colour a kind can paint, trim aside. For the tests. */

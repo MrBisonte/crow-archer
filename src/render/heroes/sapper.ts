@@ -21,11 +21,11 @@
  * in the hand, or that the hand is empty.
  */
 
-import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
-import { stamp, type Palette } from '../paint-kit';
-import { memoGrids, type HeroArt } from './hero-art';
+import { stamp, withTrim, type Palette } from '../paint-kit';
+import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -63,11 +63,6 @@ const PALETTE: Palette = {
   // The fuse cord: tarred hemp, coiled.
   C: '#DCC474', c: '#AE9248', x: '#725E28', X: '#4A3C14',
 };
-
-/** The trim and a shade of it, so a strap or a tail can turn a fold. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
 
 // ── The head ─────────────────────────────────────────────────────────────────
 //
@@ -625,7 +620,7 @@ function deathDrawing(f: DeathFrame): Drawing {
 }
 
 function buildSapper(pose: Pose, trim: string): PixelGrid {
-  const pal = withTrim(PALETTE, trim);
+  const pal = withTrim(PALETTE, trim, HERO_TRIM_SHADE);
   const g = makePixelGrid(SAPPER_SPRITE.w, SAPPER_SPRITE.h);
   const d = drawingOf(pose);
   if (d.kind === 'lying') paintLying(g, pal, d.settled === 'still');

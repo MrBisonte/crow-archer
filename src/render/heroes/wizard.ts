@@ -20,10 +20,10 @@
  * boots, so the outline never welds them.
  */
 
-import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, type Palette } from '../paint-kit';
-import { memoGrids, type HeroArt } from './hero-art';
+import { stamp, withTrim, type Palette } from '../paint-kit';
+import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const WIZARD_SPRITE = { w: 32, h: 44 } as const;
 
@@ -60,11 +60,6 @@ const PALETTE: Palette = {
   // Rope belt and tassel.
   T: '#E0CC94', t: '#B49A60', u: '#7E6A3C',
 };
-
-/** The trim and a shade of it, so the band and the hem can turn a fold. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
 
 // ── Geometry ─────────────────────────────────────────────────────────────────
 
@@ -669,7 +664,7 @@ function deathFigure(f: DeathFrame): Figure | 'lying' | 'settled' {
 }
 
 function buildWizard(pose: Pose, trim: string): PixelGrid {
-  const pal = withTrim(PALETTE, trim);
+  const pal = withTrim(PALETTE, trim, HERO_TRIM_SHADE);
   const g = makePixelGrid(WIZARD_SPRITE.w, WIZARD_SPRITE.h);
   const fig = figureOf(pose);
   if (fig === 'lying' || fig === 'settled') paintLying(g, pal, fig === 'settled' ? 'settled' : 'falling');

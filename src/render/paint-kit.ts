@@ -6,7 +6,7 @@
  * share live here, so a fix to one is a fix to all of them.
  */
 
-import { setPixel, type PixelGrid } from './pixel-grid';
+import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
 
 /** One letter per tone. `.` in a stamp is transparent. */
 export type Palette = Readonly<Record<string, string>>;
@@ -50,4 +50,12 @@ export function stamp(
       if (ch !== '.') setPixel(g, x + dx + sx, y + dy, tone(pal, ch));
     }
   });
+}
+
+/**
+ * A palette with the team trim filled in: `*` is the trim and `#` the trim
+ * scaled toward black by `shade`, so a strap or a hem can turn a fold.
+ */
+export function withTrim(pal: Palette, trim: string, shade: number): Palette {
+  return { ...pal, '*': trim, '#': shadeHex(trim, shade) };
 }

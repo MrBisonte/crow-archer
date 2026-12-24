@@ -24,10 +24,10 @@
  * the outline never welds them.
  */
 
-import { makePixelGrid, setPixel, pixelRect, selectiveOutline, shadeHex, type PixelGrid } from '../pixel-grid';
+import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, tone, type Palette } from '../paint-kit';
-import { memoGrids, type HeroArt } from './hero-art';
+import { stamp, tone, withTrim, type Palette } from '../paint-kit';
+import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const RANGER_SPRITE = { w: 32, h: 44 } as const;
 
@@ -64,11 +64,6 @@ const PALETTE: Palette = {
   // Hair: a near-black brown, tied in a queue.
   r: '#3A2618', R: '#5A3C26', d: '#22140C',
 };
-
-/** The trim and a shade of it, so the bandolier can turn a fold. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': shadeHex(trim, 0.6) };
-}
 
 // ── Heads ────────────────────────────────────────────────────────────────────
 //
@@ -577,7 +572,7 @@ function deathBody(f: DeathFrame): Body {
 }
 
 function buildRanger(pose: Pose, trim: string): PixelGrid {
-  const pal = withTrim(PALETTE, trim);
+  const pal = withTrim(PALETTE, trim, HERO_TRIM_SHADE);
   const g = makePixelGrid(RANGER_SPRITE.w, RANGER_SPRITE.h);
   const body = bodyOf(pose);
   if (body.kind === 'lying') paintLying(g, pal, body.settled);
