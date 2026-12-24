@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { WIZARD_ART, WIZARD_ORIGIN_ROW, WIZARD_SPRITE, wizardWorldShoulder, limb } from './wizard';
+import { WIZARD_ART, WIZARD_ORIGIN_ROW, WIZARD_SPRITE, wizardWorldShoulder } from './wizard';
+import { limb } from '../paint-kit';
 import { makePixelGrid } from '../pixel-grid';
 import { MIN_LEG_GAP } from './stride';
 import { ALL_POSES, poseKey } from '../pose';

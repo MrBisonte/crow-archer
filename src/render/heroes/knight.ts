@@ -32,7 +32,7 @@
 
 import { makePixelGrid, mixHex, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, type Palette } from '../paint-kit';
+import { stamp, type Cell, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
@@ -89,9 +89,6 @@ interface Ink {
 }
 
 // ── Shading ──────────────────────────────────────────────────────────────────
-
-/** A point in grid cells. */
-interface Cell { readonly x: number; readonly y: number }
 
 /** One row of a plate: its row and its first and last filled column. */
 interface Span { readonly y: number; readonly l: number; readonly r: number }

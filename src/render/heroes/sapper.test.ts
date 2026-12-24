@@ -6,8 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { SAPPER_ART, SAPPER_ORIGIN_ROW, SAPPER_SPRITE, THROW_STRIKE_SECS, throwAttack, limb } from './sapper';
-import { MISSING } from '../paint-kit';
+import { SAPPER_ART, SAPPER_ORIGIN_ROW, SAPPER_SPRITE, THROW_STRIKE_SECS, throwAttack } from './sapper';
+import { MISSING, limb } from '../paint-kit';
 import { makePixelGrid } from '../pixel-grid';
 import { MIN_LEG_GAP } from './stride';
 import { ALL_POSES, RELEASE_POSE_SECS, poseKey, selectPose, ALIVE, UNHURT, Motion, type Pose } from '../pose';

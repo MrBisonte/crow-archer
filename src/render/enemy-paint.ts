@@ -1,32 +1,11 @@
 /**
- * The brushes the garrison's posed art is painted with: shaded limbs and
- * straight shafts, all in whole cells. Letter stamps are `./paint-kit.ts`'s.
+ * The brushes only the garrison's posed art uses: straight shafts and a body
+ * laid on the ground, all in whole cells. Stamps and limbs are
+ * `./paint-kit.ts`'s.
  */
 
 import { setPixel, type PixelGrid } from './pixel-grid';
-
-/** A point in grid cells. */
-export interface Cell { readonly x: number; readonly y: number }
-
-/** A three-tone ramp for a limb or a shaft: the lit edge, the body, the shaded edge. */
-export interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/** Cells along a straight line from `a` to `b`, inclusive, one per step of the long axis. */
-export function lineCells(a: Cell, b: Cell): Cell[] {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const out: Cell[] = [];
-  for (let i = 0; i <= n; i++) {
-    out.push({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) });
-  }
-  return out;
-}
-
-/**
- * A limb from `from` to `to` bending through `mid`, `w` cells thick: the
- * guards' limb. A steep segment is laid across in a row and a flat one down in
- * a column, so a limb never comes out thinner than `w` however it is angled.
- */
-export { limb } from './guards/paint';
+import { lineCells, type Cell } from './paint-kit';
 
 /**
  * A straight shaft two cells thick: a spear, a bow stave, a banner pole.
@@ -46,11 +25,6 @@ export function shaft(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string)
       setPixel(g, c.x, c.y + 1, dark);
     }
   }
-}
-
-/** A point `len` cells from `from` along `angle` (radians, 0 = +x, negative = up). */
-export function along(from: Cell, angle: number, len: number): Cell {
-  return { x: Math.round(from.x + Math.cos(angle) * len), y: Math.round(from.y + Math.sin(angle) * len) };
 }
 
 /**

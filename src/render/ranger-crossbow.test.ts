@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { crossbowGeometry, paintRangerCrossbow, plotLine, type CrossbowPose } from './ranger-crossbow';
+import { crossbowGeometry, paintRangerCrossbow, type CrossbowPose } from './ranger-crossbow';
+import { plotLine } from './cell-plot';
 import { RANGER_ART, type CrossbowHold, type RangerRig } from './heroes/ranger';
 import { hairlines, meanCell, recorder } from './weapon-testkit';
 

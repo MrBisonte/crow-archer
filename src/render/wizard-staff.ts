@@ -21,6 +21,7 @@
 
 import type { WizardRig } from './heroes/wizard';
 import { litSide } from './knight-weapon';
+import { cell, plotLine, plotOverlay, type Pt } from './cell-plot';
 
 /** Cells of shaft behind the grip, and from the grip to the head. */
 const BUTT = 9;
@@ -49,7 +50,6 @@ export interface StaffPose {
   readonly rig: WizardRig;
 }
 
-interface Pt { readonly x: number; readonly y: number }
 
 /** Every point the staff is drawn through, in the body's local frame. Pure, so it is tested as numbers. */
 export interface StaffGeometry {
@@ -75,52 +75,6 @@ export function staffGeometry(aim: number, rig: WizardRig): StaffGeometry | null
     butt: { x: grip.x - cos * BUTT, y: grip.y - sin * BUTT },
     head: { x: grip.x + cos * REACH, y: grip.y + sin * REACH },
   };
-}
-
-/**
- * The narrowest mark that reaches the screen. The canvas only ever scales
- * DOWN, and a fractional factor deletes whole pixel rows, so a mark one cell
- * wide arrives as dashes or as nothing. See `CLAUDE.md`, Sprites.
- */
-const THIN = 2;
-
-/** A square of `w` cells centred on a point, snapped to the cell lattice. */
-function fill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-  const h = Math.floor(w / 2);
-  ctx.fillRect(Math.round(x) - h, Math.round(y) - h, w, w);
-}
-
-/** A square mark `w` cells wide centred on a point. Throws below `THIN`. */
-function cell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-  if (w < THIN) throw new Error(`staff mark ${w} cells wide; THIN (${THIN}) is the floor, and a narrower cell is an overlay`);
-  fill(ctx, x, y, w);
-}
-
-/**
- * One cell laid over a wider mark already painted under it: a lit edge or a
- * glint. The one place a cell narrower than `THIN` is allowed, because the
- * mark under it still reaches the screen if the overlay does not.
- */
-function overlay(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  fill(ctx, x, y, 1);
-}
-
-/** The cells a straight run from `a` to `b` steps through. */
-function linePoints(a: Pt, b: Pt): Pt[] {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
-  const out: Pt[] = [];
-  for (let i = 0; i <= n; i++) out.push({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
-  return out;
-}
-
-/** A one-cell run laid over a wider mark already painted under it. See `overlay`. */
-function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
-  for (const q of linePoints(a, b)) overlay(ctx, q.x, q.y);
-}
-
-/** A straight run of cells `w` wide from `a` to `b`. Throws below `THIN`; exported so a test can see it refuse. */
-export function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void {
-  for (const q of linePoints(a, b)) cell(ctx, q.x, q.y, w);
 }
 
 /** One sleeve segment three cells thick, its upper edge lit and its lower edge shaded. */

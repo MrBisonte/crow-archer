@@ -21,8 +21,8 @@
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import { along, limb, lineCells, shaft, type Cell, type Ramp } from './enemy-paint';
-import { stamp, type Palette } from './paint-kit';
+import { shaft } from './enemy-paint';
+import { along, limb, lineCells, stamp, type Cell, type Palette, type Ramp } from './paint-kit';
 
 export const COMMANDER_SPRITE = { w: 52, h: 52 } as const;
 

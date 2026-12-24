@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { paintWizardStaff, plotLine, staffGeometry } from './wizard-staff';
+import { paintWizardStaff, staffGeometry } from './wizard-staff';
+import { plotLine } from './cell-plot';
 import { WIZARD_ART } from './heroes/wizard';
 import { meanCell, recorder } from './weapon-testkit';
 

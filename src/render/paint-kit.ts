@@ -6,7 +6,7 @@
  * share live here, so a fix to one is a fix to all of them.
  */
 
-import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
+import { pixelRect, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
 
 /** One letter per tone. `.` in a stamp is transparent. */
 export type Palette = Readonly<Record<string, string>>;
@@ -58,4 +58,61 @@ export function stamp(
  */
 export function withTrim(pal: Palette, trim: string, shade: number): Palette {
   return { ...pal, '*': trim, '#': shadeHex(trim, shade) };
+}
+
+// ── Lines ────────────────────────────────────────────────────────────────────
+
+/** A point in grid cells. */
+export interface Cell { readonly x: number; readonly y: number }
+
+/** A three-tone ramp for a limb or a rod: the lit edge, the body, the shaded edge. */
+export interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
+
+/** The ramp of three palette letters. */
+export function ramp(pal: Palette, lit: string, body: string, dark: string): Ramp {
+  return { lit: tone(pal, lit), body: tone(pal, body), dark: tone(pal, dark) };
+}
+
+/** Cells along a straight line from `a` to `b`, inclusive, one per step of the long axis. */
+export function lineCells(a: Cell, b: Cell): Cell[] {
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
+  const out: Cell[] = [];
+  for (let i = 0; i <= n; i++) {
+    out.push({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) });
+  }
+  return out;
+}
+
+/** The cell `len` cells from `from` along `angle` (radians, 0 is +x, positive turns down). */
+export function along(from: Cell, angle: number, len: number): Cell {
+  return { x: Math.round(from.x + Math.cos(angle) * len), y: Math.round(from.y + Math.sin(angle) * len) };
+}
+
+/**
+ * A segment `w` cells thick, lit down its left edge and shaded down its right;
+ * a run flatter than 45 degrees is lit on its top edge and shaded on its
+ * bottom. Walks the long axis and lays the brush across it, so it never comes
+ * out thinner than `w` at any angle.
+ */
+export function segment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
+  const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
+  for (const { x, y } of lineCells(a, b)) {
+    if (steep) {
+      const x0 = x - Math.floor(w / 2);
+      pixelRect(g, x0, y, w, 1, r.body);
+      setPixel(g, x0, y, r.lit);
+      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
+    } else {
+      const y0 = y - Math.floor(w / 2);
+      pixelRect(g, x, y0, 1, w, r.body);
+      setPixel(g, x, y0, r.lit);
+      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
+    }
+  }
+}
+
+/** A limb from `from` to `to` bending through `mid`: two segments, one ramp. */
+export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
+  segment(g, from, mid, w, r);
+  segment(g, mid, to, w, r);
 }

@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { RANGER_ART, RANGER_ORIGIN_ROW, RANGER_SPRITE, limb } from './ranger';
+import { RANGER_ART, RANGER_ORIGIN_ROW, RANGER_SPRITE } from './ranger';
+import { limb } from '../paint-kit';
 import { makePixelGrid } from '../pixel-grid';
 import { MIN_LEG_GAP } from './stride';
 import { ALL_POSES, poseKey } from '../pose';

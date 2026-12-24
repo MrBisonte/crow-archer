@@ -20,8 +20,8 @@
 
 import { makePixelGrid, selectiveOutline, setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
-import { ball, layDown, limb, ramp, rod, type Cell, type Ramp } from './paint';
-import { stamp, tone, type Palette } from '../paint-kit';
+import { ball, layDown, rod } from './paint';
+import { limb, ramp, stamp, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { EYE_SHUT, EYE_WINCE, IRON_CAP, JACK, paintHand, paintRank } from './parts';
 import type { Eye } from './figure';
 import { GUARD_INK } from './foot';

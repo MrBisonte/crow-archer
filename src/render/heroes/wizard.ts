@@ -22,7 +22,7 @@
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, withTrim, type Palette } from '../paint-kit';
+import { limb, stamp, withTrim, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const WIZARD_SPRITE = { w: 32, h: 44 } as const;
@@ -62,44 +62,6 @@ const PALETTE: Palette = {
 };
 
 // ── Geometry ─────────────────────────────────────────────────────────────────
-
-/** A point in grid cells. */
-interface Cell { readonly x: number; readonly y: number }
-
-/** A three-tone ramp for a limb: the lit edge, the body, the shaded edge. */
-interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/**
- * A limb from `from` to `to` bending through `mid`, `w` cells thick, lit down
- * its left edge and shaded down its right; a run flatter than 45 degrees is
- * lit on its top edge and shaded on its bottom. Steps along the long axis and
- * lays the brush across it, so it never comes out thinner than `w` however it
- * is angled. The rule is `segment`'s in ../guards/paint.ts. Exported for its
- * test.
- */
-export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
-  const seg = (a: Cell, b: Cell): void => {
-    const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-    const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
-    for (let i = 0; i <= n; i++) {
-      const x = Math.round(a.x + ((b.x - a.x) * i) / n);
-      const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-      if (steep) {
-        const x0 = x - Math.floor(w / 2);
-        pixelRect(g, x0, y, w, 1, r.body);
-        setPixel(g, x0, y, r.lit);
-        if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
-      } else {
-        const y0 = y - Math.floor(w / 2);
-        pixelRect(g, x, y0, 1, w, r.body);
-        setPixel(g, x, y0, r.lit);
-        if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
-      }
-    }
-  };
-  seg(from, mid);
-  seg(mid, to);
-}
 
 /** Rows a boot climbs the leg, the sole included. The robe hides the rest. */
 const BOOT_SHAFT = 3;

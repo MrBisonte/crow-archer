@@ -11,8 +11,7 @@
 
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import { SHIN_W, type Leg } from './figure';
-import { limb, ramp, type Cell, type Ramp } from './paint';
-import { tone, type Palette } from '../paint-kit';
+import { limb, ramp, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
 
 export const HEAD_AT: Cell = { x: 10, y: 1 };
 export const TORSO_AT: Cell = { x: 11, y: 12 };

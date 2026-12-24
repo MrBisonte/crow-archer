@@ -27,8 +27,8 @@ import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import { along, layDown, limb, shaft, type Cell, type Ramp } from './enemy-paint';
-import { stamp, type Palette } from './paint-kit';
+import { layDown, shaft } from './enemy-paint';
+import { along, limb, stamp, type Cell, type Palette, type Ramp } from './paint-kit';
 
 export const SOLDIER_SPRITE = { w: 32, h: 36 } as const;
 

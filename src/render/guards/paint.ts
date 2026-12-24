@@ -1,6 +1,6 @@
 /**
- * The drawing primitives the guards are built from: shaded limbs and rods,
- * and a quarter turn for a body that has fallen. Letter stamps are
+ * The drawing primitives only the guards use: rods, shaded balls, and a
+ * quarter turn for a body that has fallen. Stamps, limbs and ramps are
  * `../paint-kit.ts`'s.
  *
  * Everything is in grid cells, lit from the upper left. A palette is a map
@@ -8,49 +8,8 @@
  * coloured per kind.
  */
 
-import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
-import { tone, type Palette } from '../paint-kit';
-
-/** A point in grid cells. */
-export interface Cell { readonly x: number; readonly y: number }
-
-/** A three-tone ramp for a limb or a rod: the lit edge, the body, the shaded edge. */
-export interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/** The ramp of three palette letters. */
-export function ramp(pal: Palette, lit: string, body: string, dark: string): Ramp {
-  return { lit: tone(pal, lit), body: tone(pal, body), dark: tone(pal, dark) };
-}
-
-/**
- * A segment `w` cells thick, lit down its left edge and shaded down its right.
- * Walks the long axis, so it never comes out thinner than `w` at any angle.
- */
-export function segment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
-  for (let i = 0; i <= n; i++) {
-    const x = Math.round(a.x + ((b.x - a.x) * i) / n);
-    const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-    if (steep) {
-      const x0 = x - Math.floor(w / 2);
-      pixelRect(g, x0, y, w, 1, r.body);
-      setPixel(g, x0, y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
-    } else {
-      const y0 = y - Math.floor(w / 2);
-      pixelRect(g, x, y0, 1, w, r.body);
-      setPixel(g, x, y0, r.lit);
-      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
-    }
-  }
-}
-
-/** A limb from `from` to `to` bending through `mid`. */
-export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
-  segment(g, from, mid, w, r);
-  segment(g, mid, to, w, r);
-}
+import { setPixel, type PixelGrid } from '../pixel-grid';
+import { segment, type Cell } from '../paint-kit';
 
 /**
  * A shaft two cells thick: a spear, a lance, a staff. One cell would be

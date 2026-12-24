@@ -11,7 +11,7 @@
  */
 
 import type { Pose, WalkFrame, IdleFrame, DeathFrame } from '../pose';
-import type { Cell } from './paint';
+import type { Cell } from '../paint-kit';
 
 export const FOOT_SPRITE = { w: 32, h: 34 } as const;
 export const FOOT_ORIGIN_ROW = 26;

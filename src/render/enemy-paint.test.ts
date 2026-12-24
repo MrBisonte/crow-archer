@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { makePixelGrid, type PixelGrid } from './pixel-grid';
-import { limb, type Ramp } from './enemy-paint';
+import { limb, type Ramp } from './paint-kit';
 
 const RAMP: Ramp = { lit: '#EEEEEE', body: '#888888', dark: '#222222' };
 

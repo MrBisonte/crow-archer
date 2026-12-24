@@ -24,7 +24,7 @@
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import { windup, release, type Attack } from '../pose';
-import { stamp, withTrim, type Palette } from '../paint-kit';
+import { limb, segment, stamp, withTrim, type Cell, type Palette, type Ramp } from '../paint-kit';
 import { HERO_TRIM_SHADE, memoGrids, type HeroArt } from './hero-art';
 
 export const SAPPER_SPRITE = { w: 32, h: 44 } as const;
@@ -124,44 +124,6 @@ const TORSO = [
 ];
 
 // ── Limbs ────────────────────────────────────────────────────────────────────
-
-/** A point in grid cells. */
-interface Cell { readonly x: number; readonly y: number }
-
-/** A three-tone ramp for a limb: the lit edge, the body, the shaded edge. */
-interface Ramp { readonly lit: string; readonly body: string; readonly dark: string }
-
-/**
- * One straight run of a limb, `w` cells thick, lit down its left edge, or
- * along its top edge on a run flatter than 45 degrees. Steps along the long
- * axis and lays the brush across it, so it never comes out thinner than `w`
- * however it is angled. The rule is `segment`'s in ../guards/paint.ts.
- */
-function limbSegment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
-  for (let i = 0; i <= n; i++) {
-    const x = Math.round(a.x + ((b.x - a.x) * i) / n);
-    const y = Math.round(a.y + ((b.y - a.y) * i) / n);
-    if (steep) {
-      const x0 = x - Math.floor(w / 2);
-      pixelRect(g, x0, y, w, 1, r.body);
-      setPixel(g, x0, y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
-    } else {
-      const y0 = y - Math.floor(w / 2);
-      pixelRect(g, x, y0, 1, w, r.body);
-      setPixel(g, x, y0, r.lit);
-      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
-    }
-  }
-}
-
-/** A limb from `from` to `to` bending through `mid`, one ramp for both runs. Exported for its test. */
-export function limb(g: PixelGrid, from: Cell, mid: Cell, to: Cell, w: number, r: Ramp): void {
-  limbSegment(g, from, mid, w, r);
-  limbSegment(g, mid, to, w, r);
-}
 
 /**
  * A work boot, heel at `x`, sole on row `sole`, toe toward +x: a short shaft,
@@ -378,8 +340,8 @@ function farArm(pal: Palette): ArmTones {
 
 /** An arm from a shoulder through an elbow to a hand, the forearm in its own material. */
 function paintArm(g: PixelGrid, sh: Cell, el: Cell, hd: Cell, tones: ArmTones, fist: string, w: number): void {
-  limbSegment(g, sh, el, w, tones.sleeve);
-  limbSegment(g, el, hd, w, tones.fore);
+  segment(g, sh, el, w, tones.sleeve);
+  segment(g, el, hd, w, tones.fore);
   pixelRect(g, hd.x - 1, hd.y, 3, 2, fist);
 }
 
@@ -466,7 +428,7 @@ function paintCoil(g: PixelGrid, u: Cell, f: Figure, pal: Palette): void {
   pixelRect(g, cx + 3, cy - 1, 3, 2, pal.X!);
   // The loose end, trailing the step, its tip a burnt red.
   const end = { x: cx - 5 - Math.max(0, f.sway), y: cy + 9 };
-  limbSegment(g, { x: cx - 3, y: cy + 4 }, end, 2, { lit: pal.c!, body: pal.x!, dark: pal.X! });
+  segment(g, { x: cx - 3, y: cy + 4 }, end, 2, { lit: pal.c!, body: pal.x!, dark: pal.X! });
   pixelRect(g, end.x - 1, end.y + 1, 2, 1, pal.r!);
 }
 

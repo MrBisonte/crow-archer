@@ -10,12 +10,10 @@
  */
 
 import { makePixelGrid, pixelRect, setPixel, type PixelGrid } from '../pixel-grid';
+import { lineCells, type Cell } from '../paint-kit';
 import { spriteCanvas, spriteFlashCanvas } from '../pixel-sprite';
 import { poseKey, release, windup, NO_ATTACK, RELEASE_POSE_SECS, type Attack, type Pose } from '../pose';
 import type { Tint } from '../heroes/hero-art';
-
-/** A point in grid cells. */
-export interface Cell { readonly x: number; readonly y: number }
 
 /** Letter rows turned a quarter counter-clockwise: the top of the drawing ends up on the left. */
 export function turnLeft(rows: readonly string[]): string[] {
@@ -34,26 +32,10 @@ export function turnLeft(rows: readonly string[]): string[] {
  * square brush rather than a horizontal run keeps it two thick at any angle.
  */
 export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): void {
-  const pts = line(a, b);
+  const pts = lineCells(a, b);
   for (const p of pts) pixelRect(g, p.x, p.y, 2, 2, dark);
   for (const p of pts) setPixel(g, p.x, p.y, lit);
 }
-
-/** The cells of a line from `a` to `b`, inclusive, one per step on the long axis. */
-export function line(a: Cell, b: Cell): Cell[] {
-  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
-  const out: Cell[] = [];
-  for (let i = 0; i <= n; i++) {
-    out.push({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) });
-  }
-  return out;
-}
-
-/** A point `len` cells from `from` at `angle` radians (0 is +x, positive turns down). */
-export const reach = (from: Cell, angle: number, len: number): Cell => ({
-  x: Math.round(from.x + Math.cos(angle) * len),
-  y: Math.round(from.y + Math.sin(angle) * len),
-});
 
 /** A fresh grid of the given size. */
 export const blank = (s: { readonly w: number; readonly h: number }): PixelGrid => makePixelGrid(s.w, s.h);
