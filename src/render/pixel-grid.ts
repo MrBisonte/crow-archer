@@ -94,7 +94,7 @@ export function selectiveOutline(g: PixelGrid, ink: string, amount = 0.72): Pixe
 }
 
 /** Relative brightness of a `#rrggbb` colour, 0 to 255. */
-function luma(hex: string): number {
+export function luma(hex: string): number {
   const n = parseInt(hex.slice(1, 7), 16);
   return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
 }

@@ -7,9 +7,9 @@
  *
  * ```
  * kind          the militia
- * archer        hood, padded jack, back quiver
+ * archer        hood, linen jack, back quiver
  * foot_soldier  iron cap, spear, round shield
- * priest        hood, brown habit, lantern staff
+ * priest        hood, undyed habit, lantern staff
  * ```
  */
 
@@ -18,7 +18,7 @@ import type { Pose } from '../pose';
 import type { AttackStance, Body } from './figure';
 import { ball } from './paint';
 import { limb, ramp, rod, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
-import { CROSS_RED, CROSS_SHADE } from './palettes';
+import { BOWSTRING, CROSS_RED, CROSS_SHADE } from './palettes';
 import { HABIT, HOOD, IRON_CAP, JACK, paintHand, type Head } from './parts';
 
 /** Everything a kit's painters read. Shoulders are already moved by the pose. */
@@ -73,8 +73,6 @@ const swungArm = (from: Cell, swing: number): Arm => ({
 
 // ── The bow ─────────────────────────────────────────────────────────────────
 
-const STRING = '#E2D8BC';
-
 /**
  * A bow gripped at `grip`, `half` rows each side, its tips bent `bend`
  * columns back toward the archer. The string runs tip to tip, or to `nock`
@@ -83,7 +81,7 @@ const STRING = '#E2D8BC';
 function paintBow(g: PixelGrid, pal: Palette, grip: Cell, half: number, bend: number, nock: Cell | null): void {
   const at = (k: number): Cell => ({ x: grip.x - Math.round(bend * (k / half) ** 2), y: grip.y + k });
   const top = at(-half), bottom = at(half);
-  const string: Ramp = { lit: STRING, body: STRING, dark: STRING };
+  const string: Ramp = { lit: BOWSTRING, body: BOWSTRING, dark: BOWSTRING };
   if (nock) {
     segment(g, top, nock, 2, string);
     segment(g, nock, bottom, 2, string);
@@ -196,7 +194,7 @@ const ARCHER: Kit = {
     // the moment before it lands. The string is two rows thick under the
     // stave, and goes down first so the stave's tips close over its ends.
     const lift = falling === 'falling' ? 3 : 0;
-    pixelRect(g, 14, floor - lift - 1, 17, 2, STRING);
+    pixelRect(g, 14, floor - lift - 1, 17, 2, BOWSTRING);
     for (let x = 14; x <= 30; x++) {
       const bow = Math.round(Math.sin(((x - 14) / 16) * Math.PI) * 2);
       setPixel(g, x, floor - lift - 2 - bow, tone(pal, 'R'));

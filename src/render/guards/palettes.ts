@@ -2,10 +2,14 @@
  * The guards' colours, one letter per tone, four tones a material, lit from
  * the upper left.
  *
- * Every kind wears the same cloth, so the retinue reads as one company before
- * it reads as four kinds: the militia, in ochre padded jacks, olive hoods,
- * dull iron and patched brown hose. The team trim is a scarf at the throat
- * and a band on the shield.
+ * Every kind wears pale cloth, so the retinue reads as one company before it
+ * reads as four kinds: the militia, in off-white linen jacks, olive hoods, dull
+ * iron and patched brown hose. The team trim is a scarf at the throat and a
+ * band on the shield.
+ *
+ * The bastion floor is brown earth (`../bastion-tiles.ts`), so the cloth is the
+ * pale part and the brown is left to hose, boots and leather. The linen is warm
+ * and the steel is a neutral grey: a lit fold is never taken for iron.
  *
  * `*` and `#` are the team trim and its shade, filled in per call. `+` is the
  * rank gold, used for nothing but the rank studs, so a rank is countable as
@@ -29,6 +33,11 @@ const BRASS = { g: '#C8962E', G: '#F0D27C' };
 /** The rank stud, and the dark strap it is riveted to. */
 const RANK = { '+': RANK_GOLD, '=': '#2E1C0C' };
 const CROSS = { x: CROSS_RED, X: CROSS_SHADE };
+/**
+ * The archer's bowstring, waxed hemp: between the pale jack it hangs over and
+ * the dark hose under it, so it shows against both.
+ */
+export const BOWSTRING = '#A08A5E';
 /** Light for a blessing, and its warm edge. */
 const GLOW = { '!': '#FFF6C8', '?': '#FFC94A' };
 
@@ -46,7 +55,7 @@ const COMMON = { ...SKIN, ...LEATHER, ...WOOD, ...BRASS, ...RANK, ...CROSS, ...G
  */
 const BASE: Palette = {
   ...COMMON,
-  C: '#D8B47C', c: '#B48E58', d: '#8A6A3E', D: '#5C4628',
+  C: '#F7EFDA', c: '#E0D8BC', d: '#BAAA86', D: '#85714F',
   H: '#7E8648', h: '#606834', j: '#454C24', J: '#2C3216',
   P: '#8A6E52', p: '#6A523A', o: '#4C3A28', O: '#30241A',
   Z: '#C6C4BA', z: '#989690', v: '#6C6A64', V: '#46443F',
@@ -55,11 +64,12 @@ const BASE: Palette = {
 };
 
 /**
- * What a kind changes from the base. The priest wears a friar's brown habit
- * and a rope girdle; nothing else differs by kind, which is the point.
+ * What a kind changes from the base. The priest wears a friar's habit of
+ * undyed wool, a shade warmer and darker than the linen, under a brown hood;
+ * nothing else differs by kind, which is the point.
  */
 const KIND_OVERRIDES: Partial<Record<GuardKind, Palette>> = {
-  priest: { C: '#A8865E', c: '#84643E', d: '#62482A', D: '#40301C', H: '#9C7C56', h: '#7A5C3A', j: '#5A4228', J: '#3A2A18' },
+  priest: { C: '#F1E7D0', c: '#D2C4A0', d: '#B09C74', D: '#7C6746', H: '#9C7C56', h: '#7A5C3A', j: '#5A4228', J: '#3A2A18' },
 };
 
 /** The horse's coat, mane and hooves: a bay rouncey with a black mane, a farm horse pressed into service. Only the knight reads these letters. */

@@ -86,7 +86,7 @@ export const JACK: readonly string[] = [
 ];
 
 /**
- * A brown habit girdled with a cord in the trim, two rows deep, twisted in
+ * A friar's habit girdled with a cord in the trim, two rows deep, twisted in
  * blocks two cells square of the trim and its shade, knotted at the front.
  * The trim blocks fall either side of the chest cross's foot, clear of the
  * rank strap down the back.

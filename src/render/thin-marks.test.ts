@@ -13,14 +13,12 @@ import { ALL_POSES, poseKey } from './pose';
 import { CROSS_RED, guardGrid } from './guard-grids';
 import { paintArrow, paintChestCross, paintQuiver, paintRoundShield } from './guards/kits';
 import { paintLance, paintSaddleCloth } from './guards/mounted';
-import { CROSS_SHADE, paletteFor } from './guards/palettes';
+import { BOWSTRING, CROSS_SHADE, paletteFor } from './guards/palettes';
 import { HABIT, HOOD, IRON_CAP, JACK } from './guards/parts';
 import { SOLDIER_ART, soldierPalette } from './soldier-grids';
 import { COMMANDER_ART, COMMANDER_COLOURS } from './commander-grids';
 import { stamp } from './paint-kit';
 
-/** The guards' bowstring colour, painted on nothing else. */
-const GUARD_STRING = '#E2D8BC';
 const TRIM = '#39FF14';
 
 /**
@@ -117,8 +115,8 @@ describe('thin marks', () => {
   it('draws the guard archer\'s bowstring two cells thick in every pose, the dropped bow\'s too', () => {
     for (const pose of ALL_POSES) {
       const g = guardGrid('archer', pose, 0, TRIM);
-      expect(g.flat().includes(GUARD_STRING), `${poseKey(pose)} has a string`).toBe(true);
-      expectTwoThick(g, colourAt(g, GUARD_STRING), poseKey(pose));
+      expect(g.flat().includes(BOWSTRING), `${poseKey(pose)} has a string`).toBe(true);
+      expectTwoThick(g, colourAt(g, BOWSTRING), poseKey(pose));
     }
   });
 
