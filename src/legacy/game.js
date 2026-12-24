@@ -13965,12 +13965,13 @@ function drawDarkArcher() {
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.beginPath(); ctx.ellipse(0, 17, 20, 5, 0, 0, Math.PI*2); ctx.fill();
 
-  // Corona: dark magic, round the body.
+  // Corona: dark magic round the body, in the colour his eyes burn.
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
-  ctx.shadowColor = '#B040E0'; ctx.shadowBlur = 20 + 8 * pulse;
-  ctx.fillStyle = `rgba(176,64,224,${(0.14 + 0.08*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, -10, 32 + 4*pulse, 0, Math.PI*2); ctx.fill();
-  ctx.shadowBlur = 0;
+  const fire = DARK_ARCHER_ART.rig(pose, lookFor(DARK_ARCHER_ART.name)).glow;
+  ctx.shadowColor = fire; ctx.shadowBlur = 20 + 8 * pulse;
+  ctx.fillStyle = fire; ctx.globalAlpha = 0.14 + 0.08 * pulse;
+  ctx.beginPath(); ctx.arc(0, -14, 36 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
 
   ctx.scale(posedBossFacing(), 1);
   paintPosedBoss(DARK_ARCHER_ART, pose, posedBossFlashOn());
@@ -14053,7 +14054,7 @@ function drawDarkKnight() {
   const pulse = 0.5 + 0.5 * Math.sin(loopT * 2);
   ctx.shadowColor = '#FF1F1F'; ctx.shadowBlur = 20 + 8 * pulse;
   ctx.fillStyle = `rgba(140,20,20,${(0.16 + 0.10*pulse).toFixed(2)})`;
-  ctx.beginPath(); ctx.arc(0, -22, 40 + 4*pulse, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -26, 48 + 4*pulse, 0, Math.PI*2); ctx.fill();
   ctx.shadowBlur = 0;
 
   ctx.scale(posedBossFacing(), 1);
