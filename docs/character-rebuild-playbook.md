@@ -200,13 +200,12 @@ runtime state ──► PoseInput ──► selectPose() ──► Pose ──�
   release (`attackOf` in `match-view.ts`). An ordinary shot carries no state on
   the wire, so a networked archer shows the release of a power shot only.
   Single player has no fall: a run that loses goes straight to game over.
-- **Adding a look.** Looks are `'a' | 'b'` in `src/render/heroes/looks.ts`.
-  `?looks=archer:b,knight:a` picks one per hero, read once at load by both
-  runtimes through `lookFor(hero)`; an unknown hero or look falls back to `a`.
-  The switch is temporary: when the owner picks, the merger deletes the losing
-  look's palette and drawing and the switch with it.
+- **Trying two looks.** Round 22 drew every character in two looks behind a
+  temporary `?looks=hero:b` switch, `src/render/heroes/looks.ts`, read once at
+  load by both runtimes. After the owner picked, the losing looks and the switch
+  were deleted. A new candidate look needs the switch rebuilt for that round.
 - **Shading a posed hero.** Light from the upper left, as the forest tiles are.
-  Three to four tones per material, as letters in a per-look palette; the outline
+  Three to four tones per material, as letters in the character's palette; the outline
   is `selectiveOutline` in `pixel-grid.ts`, which darkens each edge cell's own
   darkest neighbour toward ink instead of drawing a flat black line. Trim is two
   palette letters (`*` and `#`, its shade), so team colour tints trim only.

@@ -96,7 +96,6 @@ import { SAPPER_ART, SAPPER_ORIGIN_ROW, throwAttack } from '../render/heroes/sap
 import { paintSapperCharge } from '../render/sapper-charge';
 import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
-import { LOOKS, lookFor } from '../render/heroes/looks';
 import {
   CROW_ART, CROW_SPRITE, CROW_ORIGIN_ROW, KING_ART, KING_SPRITE, KING_ORIGIN_ROW,
   KING_GATHER_SECS, POSE_BY_KEY, CROW_FALL_SECS, CRUISE, DAZED, FLY,

@@ -30,7 +30,6 @@ import { WIZARD_ART } from './heroes/wizard';
 import { KNIGHT_ARTS } from './heroes/knight';
 import { paintKnightWeapon } from './knight-weapon';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
-import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
 import {
   SPRITE_ORIGIN_ROW,

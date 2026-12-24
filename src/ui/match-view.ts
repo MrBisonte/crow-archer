@@ -34,7 +34,6 @@ import { ALIVE, down, type Attack, type Motion, type Pose } from '../render/pose
 import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
-import { lookFor } from '../render/heroes/looks';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';

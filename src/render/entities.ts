@@ -11,7 +11,6 @@
 import { TEAM_COLOURS } from './palette';
 import { glowDotStamp } from './stamps';
 import { spriteCanvas } from './pixel-sprite';
-import { lookFor } from './heroes/looks';
 import { Motion, UNHURT, poseKey, type Life } from './pose';
 import { CROW_ART, CROW_ORIGIN_ROW, CROW_SPRITE, CRUISE, crowFallAlpha, crowFallPose, crowPose } from './foes/crows';
 import { TICK_HZ } from '../sim/tick';
