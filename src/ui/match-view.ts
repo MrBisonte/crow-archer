@@ -29,8 +29,8 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
-import { drawCharacter, headroom } from '../render/characters';
-import { ALIVE, Motion, down, selectPose, type Attack } from '../render/pose';
+import { bodyPoseOf, drawCharacter, headroom, type CharacterVisual } from '../render/characters';
+import { ALIVE, down, type Attack, type Motion, type Pose } from '../render/pose';
 import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
@@ -497,32 +497,28 @@ export class MatchView {
     if (!visual.dead && character === 'knight' && ability.phase === AbilityPhase.WINDING) {
       this.#drawWindUp(e, visual, phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS), loopT);
     }
-    drawCharacter(
-      this.#ctx,
-      {
-        x: e.x,
-        y: e.y,
-        character: start?.character ?? 'archer',
-        // Right-facing art mirrored by the sign of the aim, which is how the
-        // legacy game decides which way a body is turned.
-        facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
-        aimAngle: visual.aim,
-        walkPhase: walk,
-        team: (start?.team ?? 0) as 0 | 1,
-        shielded: visual.shielded,
-        dead: visual.dead,
-        swingProgress: visual.swing,
-        hitFlash: 0,
-        motion,
-        hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
-        attack: attackOf(character, ability, now, visual.swing),
-        downSecs: down === undefined ? Infinity : (now - down) / 1000,
-      },
-      loopT,
-      HUD_HEIGHT,
-    );
+    const body: CharacterVisual = {
+      x: e.x,
+      y: e.y,
+      character,
+      // Right-facing art mirrored by the sign of the aim, which is how the
+      // legacy game decides which way a body is turned.
+      facing: Math.cos(visual.aim) >= 0 ? 1 : -1,
+      aimAngle: visual.aim,
+      walkPhase: walk,
+      team: (start?.team ?? 0) as 0 | 1,
+      shielded: visual.shielded,
+      dead: visual.dead,
+      swingProgress: visual.swing,
+      hitFlash: 0,
+      motion,
+      hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
+      attack: attackOf(character, ability, now, visual.swing),
+      downSecs: down === undefined ? Infinity : (now - down) / 1000,
+    };
+    drawCharacter(this.#ctx, body, loopT, HUD_HEIGHT);
     if (!visual.dead) {
-      this.#drawAbility(e, character, visual, ability, now, loopT);
+      this.#drawAbility(e, character, visual, ability, bodyPoseOf(body, loopT), now, loopT);
       const maxHp = CHARACTER_STATS[character].maxHp;
       this.#drawHealthBar(e, e.y + HUD_HEIGHT - headroom(character), visual.shielded, maxHp);
       if (visual.marked) paintMark(this.#ctx, e.x, e.y + HUD_HEIGHT, loopT);
@@ -560,6 +556,7 @@ export class MatchView {
     character: CharacterKind,
     visual: PlayerVisualState,
     ability: BodyAbility,
+    pose: Pose,
     now: number,
     loopT: number,
   ): void {
@@ -567,12 +564,8 @@ export class MatchView {
     const y = e.y + HUD_HEIGHT;
     if (character === 'archer' && ability.phase === AbilityPhase.WINDING) {
       const draw = clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS));
-      // The shoulder the body's draw pose holds the bow from, so the gathering
-      // sits on the nock the bow painter put there.
-      const pose = selectPose({
-        life: { kind: 'alive' }, hurt: { kind: 'unhurt' }, attack: { stage: 'windup', frac: draw },
-        motion: Motion.STILL, walkPhase: 0, clock: 0,
-      });
+      // The shoulder the drawn body holds the bow from, the very pose it was
+      // drawn in, so the gathering sits on the nock even through a recoil.
       const shoulder = archerWorldShoulder(pose, lookFor('archer'), Math.cos(visual.aim) >= 0 ? 1 : -1);
       paintPowerDraw(ctx, { x: e.x, y, shoulder, aim: visual.aim, draw, recoil: 0, power: 0, t: loopT });
     }

@@ -225,6 +225,21 @@ const FALL_SECS = DEATH_FRAMES * DEATH_FRAME_SECS;
 /** Whether a downed body has finished falling. */
 const fallen = (v: CharacterVisual): boolean => v.downSecs >= FALL_SECS;
 
+/**
+ * The pose `drawCharacter` draws this body in. Exported so a caller that paints
+ * over the body (the archer's power draw) places it on the same pose.
+ */
+export function bodyPoseOf(v: CharacterVisual, loopT: number): BodyPose {
+  return selectPose({
+    life: v.dead ? { kind: 'down', secsDown: v.downSecs } : { kind: 'alive' },
+    hurt: v.hurt,
+    attack: v.attack,
+    motion: v.motion,
+    walkPhase: v.walkPhase,
+    clock: loopT,
+  });
+}
+
 function poseOf(v: CharacterVisual, loopT: number): Pose {
   // Blink at 10 Hz rather than holding the flash: a solid white body for a
   // fifth of a second reads as a graphical fault, a blinking one reads as pain.
@@ -237,14 +252,7 @@ function poseOf(v: CharacterVisual, loopT: number): Pose {
     white: flashing ? FLASH_WASH : 0,
     grey: v.dead ? DOWN_WASH : 0,
     swing: Math.max(0, Math.min(v.swingProgress, 1)),
-    body: selectPose({
-      life: v.dead ? { kind: 'down', secsDown: v.downSecs } : { kind: 'alive' },
-      hurt: v.hurt,
-      attack: v.attack,
-      motion: v.motion,
-      walkPhase: v.walkPhase,
-      clock: loopT,
-    }),
+    body: bodyPoseOf(v, loopT),
     tint: flashing ? { kind: 'flat', colour: WHITE }
       : v.dead && fallen(v) ? { kind: 'flat', colour: CORPSE_GREY }
       : TRUE_COLOURS,
