@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { KNIGHT_ARTS, KNIGHT_KINDS, KNIGHT_ORIGIN_ROW, KNIGHT_SPRITE } from './knight';
 import { MIN_LEG_GAP } from './stride';
+import { paintKnightWeapon } from '../knight-weapon';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 
@@ -153,22 +154,42 @@ describe('the knight, posed', () => {
 });
 
 describe('the knight rig', () => {
-  it('holds the spear in an arm while standing and lets it go lying down', () => {
+  it('holds the spear in an arm while standing and lets it go from the first frame of a fall', () => {
     for (const pose of ALL_POSES) {
       const rig = KNIGHT_ARTS.normal.rig(pose);
-      const lying = pose.kind === 'death' && pose.frame >= 2;
-      expect(rig.hand.kind, poseKey(pose)).toBe(lying ? 'dropped' : 'arm');
-      // A dropped spear lies on the ground, below the origin.
-      if (rig.hand.kind === 'dropped') expect(rig.hand.at.y, poseKey(pose)).toBeGreaterThan(0);
+      const falling = pose.kind === 'death';
+      expect(rig.hand.kind, poseKey(pose)).toBe(falling ? 'dropped' : 'arm');
+      const arm = rig.hand.kind === 'arm' ? rig.hand : rig.hand.arm;
+      // Lying down, the arm is part of the body.
+      expect(arm === null, poseKey(pose)).toBe(falling && pose.frame >= 2);
       // The arm leaves the body above the origin and inside the sprite.
-      if (rig.hand.kind === 'arm') {
-        expect(rig.hand.shoulder.y, poseKey(pose)).toBeLessThan(0);
-        expect(Math.abs(rig.hand.shoulder.x), poseKey(pose)).toBeLessThan(KNIGHT_SPRITE.w / 2);
+      if (arm) {
+        expect(arm.shoulder.y, poseKey(pose)).toBeLessThan(0);
+        expect(Math.abs(arm.shoulder.x), poseKey(pose)).toBeLessThan(KNIGHT_SPRITE.w / 2);
       }
     }
   });
 
-  it('droops the spear through the fall instead of tracking the aim', () => {
+  it('paints nothing of the spear under the ground in any frame of a fall', () => {
+    // The row under his feet, standing.
+    const idle = KNIGHT_ARTS.normal.grid({ kind: 'idle', frame: 0 }, TRIM);
+    const sole = idle.reduce((low, row, y) => (row.some((c) => c !== null) ? y : low), 0) + 1 - KNIGHT_ORIGIN_ROW;
+    for (const frame of [0, 1, 2, 3] as const) {
+      const lows: number[] = [];
+      const ctx = {
+        fillStyle: '', shadowColor: '', shadowBlur: 0, globalAlpha: 1,
+        fillRect: (_x: number, y: number, _w: number, h: number) => { lows.push(y + h); },
+      } as unknown as CanvasRenderingContext2D;
+      paintKnightWeapon(ctx, {
+        aim: 0, push: 0, weapon: { kind: 'spear', reach: 30, tip: 'steel' }, wash: (c) => c,
+        rig: KNIGHT_ARTS.normal.rig({ kind: 'death', frame }),
+      });
+      expect(lows.length).toBeGreaterThan(0);
+      expect(Math.max(...lows), `death${frame}`).toBeLessThanOrEqual(sole + 3);
+    }
+  });
+
+  it('droops the arm through the fall instead of tracking the aim', () => {
     expect(KNIGHT_ARTS.normal.rig({ kind: 'idle', frame: 0 }).aim).toBeNull();
     expect(KNIGHT_ARTS.normal.rig({ kind: 'death', frame: 0 }).aim).not.toBeNull();
   });

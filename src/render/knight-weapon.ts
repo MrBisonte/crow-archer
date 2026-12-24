@@ -206,22 +206,32 @@ function plotFireSword(ctx: CanvasRenderingContext2D, g: Pt, d: Pt, blade: numbe
 export function paintKnightWeapon(ctx: CanvasRenderingContext2D, p: KnightWeaponPose): void {
   const aim = p.rig.aim ?? p.aim;
   const hand = p.rig.hand;
+  const d = { x: Math.cos(aim), y: Math.sin(aim) };
   if (hand.kind === 'dropped') {
-    const d = { x: Math.cos(hand.angle), y: Math.sin(hand.angle) };
-    plotWeapon(ctx, hand.at, d, p);
+    plotWeapon(ctx, hand.at, FLAT, p);
+    if (!hand.arm) return;
+    plotPlateLimb(ctx, hand.arm.shoulder, hand.arm.elbow, p);
+    plotForearm(ctx, hand.arm.elbow, along(hand.arm.elbow, d, FOREARM), d, p);
     return;
   }
-  const d = { x: Math.cos(aim), y: Math.sin(aim) };
   const fist = along(hand.elbow, d, FOREARM + p.push * ARM_SHARE);
   const grip = along(fist, d, p.push * (1 - ARM_SHARE));
   plotPlateLimb(ctx, hand.shoulder, hand.elbow, p);
   plotWeapon(ctx, grip, d, p);
-  plotPlateLimb(ctx, hand.elbow, fist, p);
+  plotForearm(ctx, hand.elbow, fist, d, p);
+}
+
+/** Along the ground, the way a dropped weapon lies. */
+const FLAT: Pt = { x: 1, y: 0 };
+
+/** The forearm from the elbow to the fist, with its elbow plate and the closed hand. */
+function plotForearm(ctx: CanvasRenderingContext2D, elbow: Pt, fist: Pt, d: Pt, p: KnightWeaponPose): void {
+  plotPlateLimb(ctx, elbow, fist, p);
   // The couter, the round plate over the elbow.
   ctx.fillStyle = p.wash(p.rig.steel[2]!);
-  cell(ctx, hand.elbow.x, hand.elbow.y, 3);
+  cell(ctx, elbow.x, elbow.y, 3);
   ctx.fillStyle = p.wash(p.rig.steel[4]!);
-  overlay(ctx, hand.elbow.x - 1, hand.elbow.y - 1);
+  overlay(ctx, elbow.x - 1, elbow.y - 1);
   plotFist(ctx, fist, d, p);
 }
 

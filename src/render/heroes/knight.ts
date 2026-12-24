@@ -32,7 +32,7 @@
 
 import { makePixelGrid, mixHex, pixelRect, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
-import { stamp, type Cell, type Palette } from '../paint-kit';
+import { stamp, withTrim, type Cell, type Palette } from '../paint-kit';
 import { memoGrids, type HeroArt } from './hero-art';
 
 export const KNIGHT_SPRITE = { w: 42, h: 50 } as const;
@@ -75,8 +75,8 @@ const PALETTE: Palette = {
 };
 
 /** The trim, a shade of it and a light of it, so a cross can turn. */
-function withTrim(pal: Palette, trim: string): Palette {
-  return { ...pal, '*': trim, '#': mixHex(trim, '#000000', 0.42), '+': mixHex(trim, '#FFFFFF', 0.45) };
+function withTrimTones(pal: Palette, trim: string): Palette {
+  return { ...withTrim(pal, trim, 0.58), '+': mixHex(trim, '#FFFFFF', 0.45) };
 }
 
 /** What one build paints with: the palette with the trim, and the metal ramp for the kind. */
@@ -673,7 +673,7 @@ function deathDrawing(f: DeathFrame): Drawing {
 const OUTLINE = '#07080E';
 
 function inkFor(kind: KnightKind, trim: string): Ink {
-  return { pal: withTrim(PALETTE, trim), steel: STEEL[kind], light: LIGHT };
+  return { pal: withTrimTones(PALETTE, trim), steel: STEEL[kind], light: LIGHT };
 }
 
 function builderFor(kind: KnightKind): (pose: Pose, trim: string) => PixelGrid {
@@ -695,16 +695,22 @@ export interface RigPoint { readonly x: number; readonly y: number }
 /** Where the spear hand is in a pose. */
 export type KnightHand =
   /** On the live arm: shoulder and elbow given, the forearm runs along the aim from the elbow. */
-  | { readonly kind: 'arm'; readonly shoulder: RigPoint; readonly elbow: RigPoint }
-  /** Let go: the weapon lies at `at`, along `angle`, and no arm is drawn. */
-  | { readonly kind: 'dropped'; readonly at: RigPoint; readonly angle: number };
+  | ({ readonly kind: 'arm' } & KnightArm)
+  /**
+   * Let go: the weapon lies flat on the ground, its grip at `at`. `arm` is the
+   * empty arm hanging along the rig's `aim`, or `null` where the body bakes it.
+   */
+  | { readonly kind: 'dropped'; readonly at: RigPoint; readonly arm: KnightArm | null };
+
+/** The spear arm down to the elbow. */
+export interface KnightArm { readonly shoulder: RigPoint; readonly elbow: RigPoint }
 
 /** What the live arm and weapon need from the body in a pose. */
 export interface KnightRig {
   readonly hand: KnightHand;
   /**
-   * The local angle the weapon hangs at in place of the aim, or `null` to
-   * follow the aim. A falling knight's spear droops; it does not keep tracking.
+   * The local angle the forearm hangs at in place of the aim, or `null` to
+   * follow the aim. A falling knight's arm droops; it does not keep tracking.
    */
   readonly aim: number | null;
   /** The arm's plate, darkest to the spec, so the live arm matches the baked body. */
@@ -715,7 +721,7 @@ export interface KnightRig {
   readonly chest: RigPoint;
 }
 
-/** The angle the spear sags to through the first two death frames. */
+/** The angle the empty arm sags to through the first two death frames. */
 const DROOP: readonly number[] = [0.7, 1.2];
 
 function rigFor(kind: KnightKind): (pose: Pose) => KnightRig {
@@ -724,23 +730,26 @@ function rigFor(kind: KnightKind): (pose: Pose) => KnightRig {
     const brass = PALETTE.g!;
     const o = (c: Cell): RigPoint => ({ x: c.x - KNIGHT_SPRITE.w / 2, y: c.y - KNIGHT_ORIGIN_ROW });
     const d = drawingOf(pose);
+    // The spear is on the ground from the first frame of a fall. It is longer
+    // than he is tall, so a hand that kept it would push it through the floor.
+    const floor = o({ x: 24, y: GROUND - 1 });
     if (d.kind === 'lying') {
       return {
         steel, brass, aim: null, chest: o({ x: 21, y: GROUND - 6 }),
-        hand: { kind: 'dropped', at: o({ x: 24, y: GROUND - (d.settled ? 1 : 3) }), angle: d.settled ? 0 : -0.12 },
+        hand: { kind: 'dropped', at: floor, arm: null },
       };
     }
     const f = d.figure;
     const u = upper(f);
+    const arm: KnightArm = {
+      shoulder: o({ x: SHOULDER.x + u.x, y: SHOULDER.y + u.y }),
+      elbow: o({ x: ELBOW.x + u.x + f.elbow.x, y: ELBOW.y + u.y + f.elbow.y }),
+    };
     return {
       steel, brass,
       aim: pose.kind === 'death' ? DROOP[pose.frame] ?? null : null,
       chest: o({ x: 21 + u.x, y: 23 + u.y }),
-      hand: {
-        kind: 'arm',
-        shoulder: o({ x: SHOULDER.x + u.x, y: SHOULDER.y + u.y }),
-        elbow: o({ x: ELBOW.x + u.x + f.elbow.x, y: ELBOW.y + u.y + f.elbow.y }),
-      },
+      hand: pose.kind === 'death' ? { kind: 'dropped', at: floor, arm } : { kind: 'arm', ...arm },
     };
   };
 }
