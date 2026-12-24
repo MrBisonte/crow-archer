@@ -14266,13 +14266,16 @@ function drawCommander() {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(0, 13, 21, 4, 0, 0, Math.PI * 2); ctx.fill();
 
-  if (b.charge > 0) {
+  // A commander killed mid-charge keeps his charge timer, so the streak is
+  // skipped once he is dead; it restores the death fade rather than writing 1.
+  if (b.charge > 0 && !dead) {
+    ctx.save();
     ctx.globalAlpha = 0.4;
     ctx.fillStyle = COMMANDER_PALETTE.cloth;
     for (let i = 1; i <= 3; i++) {
       ctx.fillRect(-Math.cos(b.chargeAngle) * (10 + i * 9) - 3, -6 + i, 6, 3);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
@@ -17794,6 +17797,17 @@ export const devHooks = {
   crowPoseKey: (c) => poseKey(crowPoseOf(c)),
   /** The pose key the posed boss (dark archer, dark knight, minotaur) is drawn in this frame. */
   bossPoseKey: () => poseKey(posedBossPose()),
+  /**
+   * Runs one draw function into `target` in place of the game's context, so a
+   * test can read the drawing commands. Only the draws a test asks for are
+   * listed, by name.
+   */
+  paintInto(target, name) {
+    const draws = { commander: drawCommander, crowFalls: drawCrowFalls };
+    const held = ctx;
+    ctx = target;
+    try { draws[name](); } finally { ctx = held; }
+  },
   mouse: () => mouse,
   /** Where the reticle is drawn, in canvas pixels. */
   reticleAt: () => reticleAt(),

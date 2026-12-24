@@ -4,10 +4,53 @@
  * cannot dive, and remains that belong to the map they fell on.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { ONE_SECOND, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 import { ARCHER_DRAW_SECS, KNIGHT_WIND_SECS } from '../render/foes/boss-pose';
+
+/** One thing the code did to the context, in order. */
+type Entry =
+  | { kind: 'call'; name: string; args: readonly unknown[] }
+  | { kind: 'set'; name: string; value: unknown };
+
+/** A context that draws nothing and logs every call and property set. */
+function recorder(): { ctx: CanvasRenderingContext2D; log: Entry[] } {
+  const log: Entry[] = [];
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get(obj, prop) {
+      if (prop in obj) return obj[prop];
+      return (...args: unknown[]): unknown => {
+        log.push({ kind: 'call', name: String(prop), args });
+        return { addColorStop: (): void => {}, width: 0 };
+      };
+    },
+    set(obj, prop, value): boolean {
+      log.push({ kind: 'set', name: String(prop), value });
+      obj[prop] = value;
+      return true;
+    },
+  });
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, log };
+}
+
+const callsOf = (log: Entry[], name: string): number =>
+  log.filter((e) => e.kind === 'call' && e.name === name).length;
+const setsOf = (log: Entry[], name: string): unknown[] =>
+  log.flatMap((e) => (e.kind === 'set' && e.name === name ? [e.value] : []));
+
+beforeAll(() => {
+  // Sprites are baked into offscreen canvases through the stamp cache.
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: (): unknown => ({ width: 0, height: 0, getContext: () => recorder().ctx }),
+    },
+  });
+});
+
+afterAll(() => { Reflect.deleteProperty(globalThis, 'document'); });
 
 interface Boss {
   kind: string; bstate: string; x: number; y: number;
@@ -122,5 +165,27 @@ describe('a pinned crow', () => {
     const c = diving();
     c.heldTimer = 2;
     expect(g.crowPoseKey(c)).toMatch(/^idle/);
+  });
+});
+
+describe('the commander killed mid-charge', () => {
+  it('fades with the death sequence and drops the dust streak', () => {
+    const boss = fight(5, 'cavern');
+    expect(boss.kind).toBe('commander');
+    g.killBoss();
+    // Into the fade: it starts 0.7 s into the death sequence.
+    stepPast(Math.ceil(0.85 * ONE_SECOND));
+    // The death sequence does not zero a charge; pinned so the streak is due.
+    boss.charge = 0.5;
+    boss.chargeAngle = 0;
+    const { ctx, log } = recorder();
+    g.paintInto(ctx, 'commander');
+    const alphas = setsOf(log, 'globalAlpha') as number[];
+    expect(alphas[0]).toBeGreaterThan(0);
+    expect(alphas[0]).toBeLessThan(1);
+    // The streak was three cloth rects at 0.4 alpha, then a write of 1 that
+    // undid the death fade for the body drawn after it.
+    expect(callsOf(log, 'fillRect')).toBe(0);
+    expect(alphas).toEqual([alphas[0]]);
   });
 });
