@@ -203,14 +203,12 @@ const ARCHER: Kit = {
 // ── The foot soldier ────────────────────────────────────────────────────────
 
 /**
- * The militia's round shield: planks, the trim as a band three rows deep, the
+ * The militia's round shield: plain wood, the trim as a band three rows deep, the
  * same rows the boss covers, shaded at its far end, an iron rim and boss.
  */
 export function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
   ball(g, c.x, c.y, 4.6, 5.6, tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'v'), tone(pal, 'V'));
   ball(g, c.x, c.y, 3.6, 4.6, tone(pal, 'R'), tone(pal, 'r'), tone(pal, 'r'), tone(pal, 'q'));
-  // Plank seams either side of the band, two cells square each.
-  for (const dy of [-3, 2]) pixelRect(g, c.x - 2, c.y + dy, 2, 2, tone(pal, 'q'));
   pixelRect(g, c.x - 3, c.y - 1, 5, 3, tone(pal, '*'));
   pixelRect(g, c.x + 2, c.y - 1, 2, 3, tone(pal, '#'));
   ball(g, c.x + 0.5, c.y + 0.5, 1.6, 1.6, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));

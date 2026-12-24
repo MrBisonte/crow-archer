@@ -179,12 +179,13 @@ describe('guard details are two cells across at least, in both axes', () => {
     }
   });
 
-  it('the seams of the round shield\'s planks', () => {
-    // The shield's own shade is on its lower right. A dark cell left of the centre is a seam.
+  it('the round shield\'s wood has no seam across it', () => {
+    // Left of the centre and above the band the wood is lit. Its shade is on the lower right.
     const at = { x: 12, y: 12 };
     const g = paintedAlone((h) => paintRoundShield(h, GUARD_PAL, at));
-    const seam = (x: number, y: number): boolean => x < at.x && g[y]?.[x] === GUARD_PAL.q;
-    expect(oneCellWide(g, seam, NOTHING_OVER)).toEqual([]);
+    const lit = g.slice(at.y - 5, at.y - 1).flatMap((r) => r.slice(at.x - 4, at.x));
+    expect(lit).toContain(GUARD_PAL.R);
+    expect(lit).not.toContain(GUARD_PAL.q);
   });
 
   it('the fold in a skirt, at every sway', () => {
