@@ -13448,7 +13448,7 @@ function drawFallenSoldier(f) {
   ctx.translate(f.x, f.y + CONFIG.hudHeight);
   drawSoldierShadow();
   if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', lookFor('soldiers'), TRUE_COLOURS);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', TRUE_COLOURS);
   ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
@@ -13504,7 +13504,7 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', lookFor('soldiers'),
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
   ctx.drawImage(body.canvas, body.dx, body.dy);
@@ -14271,7 +14271,7 @@ function drawCommander() {
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', lookFor('commander'),
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '',
     flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
   ctx.drawImage(body.canvas, body.dx, body.dy);

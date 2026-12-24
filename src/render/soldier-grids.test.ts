@@ -18,11 +18,11 @@ import { LOOKS, type Look } from './heroes/looks';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
 import { unknownLetters } from './enemy-paint';
 import {
-  SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
+  SOLDIER_ART, SOLDIER_ORIGIN_ROW, soldierGrid, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
 } from './soldier-grids';
 import { COMMANDER_PALETTES } from './commander-grids';
 
-const grid = (kind: SoldierKind, pose: Pose, look: Look): PixelGrid => SOLDIER_ART[kind].grid(pose, '', look);
+const grid = (kind: SoldierKind, pose: Pose, look: Look): PixelGrid => soldierGrid(kind, pose, look);
 
 /** The row the soles stand on. */
 const SOLE = SOLDIER_ORIGIN_ROW + 6;
@@ -137,8 +137,8 @@ describe('the soldiers, posed', () => {
 
         it('wears no team trim: the trim argument changes nothing', () => {
           for (const pose of ALL_POSES) {
-            expect(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#39FF14', look)), poseKey(pose))
-              .toBe(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#E0301E', look)));
+            expect(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#39FF14')), poseKey(pose))
+              .toBe(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#E0301E')));
           }
         });
 

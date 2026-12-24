@@ -11,8 +11,8 @@ import type { PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey } from './pose';
 import { LOOKS } from './heroes/looks';
 import { guardGrid } from './guard-grids';
-import { SOLDIER_ART, soldierPalette } from './soldier-grids';
-import { COMMANDER_ART, COMMANDER_PALETTES } from './commander-grids';
+import { soldierGrid, soldierPalette } from './soldier-grids';
+import { commanderGrid, COMMANDER_PALETTES } from './commander-grids';
 
 /** The guards' bowstring colour, painted on nothing else. */
 const GUARD_STRING = '#E2D8BC';
@@ -83,7 +83,7 @@ describe('thin marks', () => {
     for (const look of LOOKS) {
       const string = soldierPalette('archer', look).Y!;
       for (const pose of ALL_POSES) {
-        const g = SOLDIER_ART.archer.grid(pose, '', look);
+        const g = soldierGrid('archer', pose, look);
         expectTwoThick(g, colourAt(g, string), `${look} ${poseKey(pose)}`);
       }
     }
@@ -95,7 +95,7 @@ describe('thin marks', () => {
     for (const look of LOOKS) {
       const leather = COMMANDER_PALETTES[look].b!;
       for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
-        const g = COMMANDER_ART.grid(pose, '', look);
+        const g = commanderGrid(pose, look);
         const reins = (x: number, y: number): boolean => x >= 34 && x <= 41 && y < 30 && g[y]?.[x] === leather;
         expect(g.some((r, y) => r.some((_, x) => reins(x, y))), `${look} ${poseKey(pose)} has reins`).toBe(true);
         expectTwoThick(g, reins, `${look} ${poseKey(pose)}`);
