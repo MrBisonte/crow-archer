@@ -569,13 +569,13 @@ function paintTrunkDetail(g: PixelGrid, kind: SoldierKind, u: Cell, pal: Palette
       return;
     }
     case 'shieldman':
-      // The breastplate's ridge and the light along its curve.
-      for (let y = 15; y <= 20; y++) setPixel(g, 19 + u.x, y + u.y, pal.N!);
+      // The breastplate's ridge, two columns wide, and the light along its curve.
+      pixelRect(g, 18 + u.x, 15 + u.y, 2, 6, pal.N!);
       pixelRect(g, 13 + u.x, 15 + u.y, 3, 2, pal.M!);
       return;
     case 'archer':
-      // Quilting: a stitched line every other row.
-      for (let y = 16; y <= 21; y += 2) pixelRect(g, 12 + u.x, y + u.y, 7, 1, pal.u!);
+      // Quilting: stitched bands two rows deep, two rows apart.
+      for (let y = 16; y <= 20; y += 4) pixelRect(g, 12 + u.x, y + u.y, 7, 2, pal.u!);
   }
 }
 
@@ -586,11 +586,16 @@ function paintSpear(g: PixelGrid, s: Spear, frame: number, pal: Palette): void {
   const tip = along(s.grip, s.angle, s.ahead);
   shaft(g, butt, neck, pal.W!, pal.V!);
   shaft(g, neck, tip, pal.I!, pal.i!);
-  // The head's widest point, a cell either side of the shaft.
+  // The head's widest point: a two-by-two barb either side of the two-cell
+  // shaft, across it the way `shaft` lays its pair of cells.
   const mid = along(s.grip, s.angle, s.ahead - 2);
-  const side = { x: Math.round(-Math.sin(s.angle) * 1.5), y: Math.round(Math.cos(s.angle) * 1.5) };
-  setPixel(g, mid.x + side.x, mid.y + side.y, pal.i!);
-  setPixel(g, mid.x - side.x, mid.y - side.y, pal.I!);
+  if (Math.abs(Math.sin(s.angle)) >= Math.abs(Math.cos(s.angle))) {
+    pixelRect(g, mid.x - 2, mid.y - 1, 2, 2, pal.I!);
+    pixelRect(g, mid.x + 2, mid.y - 1, 2, 2, pal.i!);
+  } else {
+    pixelRect(g, mid.x - 1, mid.y - 2, 2, 2, pal.I!);
+    pixelRect(g, mid.x - 1, mid.y + 2, 2, 2, pal.i!);
+  }
   // The pennon, just under the head. On a raised spear it hangs limp on the
   // forward side of the shaft, clear of the face; on a levelled one it hangs
   // under the shaft and its tail streams back. The tail flutters with the frame.
@@ -662,8 +667,9 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
   shaft(g, back(via), back(bottom), pal.Y!, pal.Y!);
   if (b.arrow && b.nock) {
     shaft(g, { x: b.nock.x, y: b.nock.y }, { x: b.grip.x + 3, y: b.nock.y }, pal.W!, pal.V!);
-    pixelRect(g, b.grip.x + 3, b.nock.y - 1, 2, 3, pal.i!);
-    setPixel(g, b.grip.x + 5, b.nock.y, pal.I!);
+    // The head: two columns by three rows of steel, lit above.
+    pixelRect(g, b.grip.x + 3, b.nock.y - 1, 2, 2, pal.I!);
+    pixelRect(g, b.grip.x + 3, b.nock.y + 1, 2, 1, pal.i!);
     pixelRect(g, b.nock.x, b.nock.y - 1, 2, 1, pal.R!);
   }
 }

@@ -99,3 +99,180 @@ describe('thin marks', () => {
     }
   });
 });
+
+/** What a later part paints over: a cell of it beside a mark is the mark passing behind. */
+type Cover = (x: number, y: number) => boolean;
+
+const NOTHING_OVER: Cover = () => false;
+
+/**
+ * Every cell of a mark that is one cell across, as `x,y`: no mark cell beside
+ * it, or none above or below it. Empty is the pass. The grid form of the rule
+ * `foes/one-cell-marks.test.ts` holds the stamps to. A neighbour under `cover`
+ * counts as the mark, because a later part hides the mark there.
+ */
+function oneCellWide(g: PixelGrid, isMark: (x: number, y: number) => boolean, cover: Cover): string[] {
+  const near = (x: number, y: number): boolean => isMark(x, y) || cover(x, y);
+  const out: string[] = [];
+  g.forEach((row, y) => row.forEach((_, x) => {
+    if (!isMark(x, y)) return;
+    const across = near(x - 1, y) || near(x + 1, y);
+    const down = near(x, y - 1) || near(x, y + 1);
+    if (!across || !down) out.push(`${x},${y}`);
+  }));
+  return out;
+}
+
+/** Cells of the mark with no mark cell beside, above or below them: a pixel on its own. */
+function alone(g: PixelGrid, isMark: (x: number, y: number) => boolean): string[] {
+  const out: string[] = [];
+  g.forEach((row, y) => row.forEach((_, x) => {
+    if (!isMark(x, y)) return;
+    if (!isMark(x - 1, y) && !isMark(x + 1, y) && !isMark(x, y - 1) && !isMark(x, y + 1)) out.push(`${x},${y}`);
+  }));
+  return out;
+}
+
+/** A cover of every painted cell whose colour is not one of `own`: the parts drawn over a layer. */
+const paintedOtherThan = (g: PixelGrid, own: readonly string[]): Cover => (x, y) => {
+  const c = g[y]?.[x];
+  return c !== null && c !== undefined && !own.includes(c);
+};
+
+/** The rows, top first, of a column that hold one of `colours`. */
+const rowsOf = (g: PixelGrid, x: number, colours: readonly string[]): number[] =>
+  g.flatMap((row, y) => (colours.includes(row[x] ?? '') ? [y] : []));
+
+const STANDING = ALL_POSES.filter((p) => p.kind !== 'death' || p.frame < 2);
+
+describe('garrison marks are two cells across at least, in both axes', () => {
+  it('finds a one-cell mark when there is one, and lets a cover stand in for the mark', () => {
+    const g: PixelGrid = [['a', 'a', null], ['a', 'a', null], [null, 'b', 'a']];
+    expect(oneCellWide(g, colourAt(g, 'a'), NOTHING_OVER)).toEqual(['2,2']);
+    expect(oneCellWide(g, colourAt(g, 'a'), colourAt(g, 'b'))).toEqual(['2,2']);
+    const h: PixelGrid = [['a', 'b'], ['a', 'b']];
+    expect(oneCellWide(h, colourAt(h, 'a'), NOTHING_OVER)).toEqual(['0,0', '0,1']);
+    expect(oneCellWide(h, colourAt(h, 'a'), colourAt(h, 'b'))).toEqual([]);
+    expect(alone([['a', null, 'a'], [null, null, 'a']], colourAt([['a', null, 'a'], [null, null, 'a']], 'a'))).toEqual(['0,0']);
+  });
+
+  it('the spear head: no steel cell stands alone', () => {
+    // The shaft runs on the diagonal two cells thick, a staircase the rule
+    // across both axes would fault, so the barbs either side of it are held
+    // to the weaker rule: none is a pixel on its own.
+    const pal = soldierPalette('spearman');
+    for (const pose of ALL_POSES) {
+      const g = SOLDIER_ART.spearman.grid(pose, '');
+      const steel = (x: number, y: number): boolean => g[y]?.[x] === pal.I || g[y]?.[x] === pal.i;
+      expect(alone(g, steel), poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('the shieldman\'s breastplate ridge, where the arm and the shield leave it showing', () => {
+    // Columns 15 to 21 above row 23 hold the ridge and nothing else in the
+    // plate's deep tone: the helm is above it and the shield's rim is right of
+    // it. The arm and the shield are drawn over the ridge, and the shield's
+    // rim shares the plate's light tone, so the light tone is left out of the
+    // trunk's own colours.
+    const pal = soldierPalette('shieldman');
+    for (const pose of STANDING) {
+      const g = SOLDIER_ART.shieldman.grid(pose, '');
+      const ridge = (x: number, y: number): boolean => x >= 15 && x <= 21 && y >= 13 && y <= 22 && g[y]?.[x] === pal.N;
+      const trunk = [pal.T!, pal.t!, pal.u!, pal.U!, pal.N!];
+      expect(oneCellWide(g, ridge, paintedOtherThan(g, trunk)), poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('the bowman\'s quilting', () => {
+    // Columns 12 to 15 between the collar and the belt, where the near arm does
+    // not reach at the walk or at attention.
+    const pal = soldierPalette('archer');
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+      const g = SOLDIER_ART.archer.grid(pose, '');
+      const belt = rowsOf(g, 13, [pal.b!]).find((y) => y > 17)!;
+      const quilt = (x: number, y: number): boolean => x >= 12 && x <= 15 && y >= 14 && y < belt && g[y]?.[x] === pal.u;
+      expect(g.some((r, y) => r.some((_, x) => quilt(x, y))), `${poseKey(pose)} has quilting`).toBe(true);
+      expect(oneCellWide(g, quilt, NOTHING_OVER), poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('the arrow\'s head', () => {
+    const pal = soldierPalette('archer');
+    for (const frame of [0, 1, 2] as const) {
+      const g = SOLDIER_ART.archer.grid({ kind: 'attack', frame }, '');
+      const steel = (x: number, y: number): boolean => g[y]?.[x] === pal.I || g[y]?.[x] === pal.i;
+      expect(g.some((r, y) => r.some((_, x) => steel(x, y))), `attack ${frame} has a head`).toBe(true);
+      expect(oneCellWide(g, steel, NOTHING_OVER), `attack ${frame}`).toEqual([]);
+    }
+  });
+
+  /**
+   * The caparison's cloth and the horse under it. Anything else on the cloth
+   * is drawn over it: the gold, the crown, the rider and the reins.
+   */
+  const underGold = (): readonly string[] => {
+    const pal = COMMANDER_COLOURS;
+    return [pal.P!, pal.p!, pal.o!, pal.O!, pal.A!, pal.a!, pal.c!, pal.C!, pal.V!, pal.v!];
+  };
+  /** The same, with the caparison's gold: over it are the crown, the rider and the reins. */
+  const underRider = (): readonly string[] => [...underGold(), COMMANDER_COLOURS.G!, COMMANDER_COLOURS.g!];
+
+  it('the caparison\'s seams', () => {
+    for (const pose of ALL_POSES) {
+      const g = COMMANDER_ART.grid(pose, '');
+      expect(oneCellWide(g, colourAt(g, COMMANDER_COLOURS.o!), paintedOtherThan(g, underGold())), poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('the caparison\'s gold edge and the gold band over its hem', () => {
+    // Per column: the gold run, two rows at most, directly over the cloth's
+    // first row and directly under its last. The crown on the flank sits
+    // between them and is not judged here, nor are the last two death frames,
+    // where the dropped sword's gold guard lies across the hem.
+    const pal = COMMANDER_COLOURS;
+    const gold = [pal.G!, pal.g!];
+    for (const pose of STANDING) {
+      const g = COMMANDER_ART.grid(pose, '');
+      const bands = new Set<string>();
+      for (let x = 13; x <= 36; x++) {
+        const cloth = rowsOf(g, x, [pal.P!, pal.p!, pal.o!]);
+        if (cloth.length === 0) continue;
+        const first = cloth[0]!, last = cloth[cloth.length - 1]!;
+        for (const run of [[first - 1, first - 2], [last + 1, last + 2]]) {
+          for (const r of run) {
+            if (!gold.includes(g[r]?.[x] ?? '')) break;
+            bands.add(`${x},${r}`);
+          }
+        }
+      }
+      expect(bands.size, `${poseKey(pose)} has gold`).toBeGreaterThan(0);
+      for (const colour of gold) {
+        const mark = (x: number, y: number): boolean => bands.has(`${x},${y}`) && g[y]?.[x] === colour;
+        expect(oneCellWide(g, mark, paintedOtherThan(g, underRider())), `${poseKey(pose)} ${colour}`).toEqual([]);
+      }
+    }
+  });
+
+  it('the gold fringe under the banner', () => {
+    // Per column of the flag: the two rows under its lowest cloth cell. At the
+    // walk and at rest the pole stands upright and the flag is clear of the
+    // rider's gold; on the charge it tips back over his head.
+    const pal = COMMANDER_COLOURS;
+    const gold = [pal.G!, pal.g!];
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+      const g = COMMANDER_ART.grid(pose, '');
+      const fringe = new Set<string>();
+      for (let x = 0; x < g[0]!.length; x++) {
+        const flag = rowsOf(g, x, [pal.F!, pal.f!]).filter((y) => y < 20);
+        const low = flag[flag.length - 1];
+        if (low === undefined) continue;
+        for (const r of [low + 1, low + 2]) if (gold.includes(g[r]?.[x] ?? '')) fringe.add(`${x},${r}`);
+      }
+      expect(fringe.size, `${poseKey(pose)} has a fringe`).toBeGreaterThan(0);
+      for (const colour of gold) {
+        const mark = (x: number, y: number): boolean => fringe.has(`${x},${y}`) && g[y]?.[x] === colour;
+        expect(oneCellWide(g, mark, NOTHING_OVER), `${poseKey(pose)} ${colour}`).toEqual([]);
+      }
+    }
+  });
+});

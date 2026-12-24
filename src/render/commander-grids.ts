@@ -447,20 +447,30 @@ function paintHorseLeg(g: PixelGrid, leg: HorseLeg, r: Ramp, pal: Palette): void
   pixelRect(g, leg.hoof.x - 1, leg.hoof.y, 3, 1, pal.Z!);
 }
 
-/** The caparison over the horse, hanging two rows below the belly. */
+/**
+ * The caparison over the horse, hanging two rows below the belly. It is laid
+ * in two-column steps from column 13, so every step of its edge, every block
+ * of its gold and each seam is two cells wide.
+ */
 function paintCaparison(g: PixelGrid, h: Horse, pal: Palette): void {
   for (let x = 13; x <= 36; x++) {
-    const s = barrelSpan(h, x);
+    const step = x - ((x - 13) % 2);
+    const s = barrelSpan(h, step);
     if (!s) continue;
-    const top = s.top + 4, bottom = Math.min(GROUND - 1, s.bottom + 2 + (x < 22 ? Math.round(h.sway / 2) : 0));
-    for (let y = top; y <= bottom; y++) {
-      const k = (y - top) / Math.max(1, bottom - top);
-      setPixel(g, x, y, k < 0.25 ? pal.P! : k < 0.75 ? pal.p! : pal.o!);
-    }
+    const top = s.top + 4, bottom = Math.min(GROUND - 1, s.bottom + 2 + (step < 22 ? Math.round(h.sway / 2) : 0));
+    // The cloth between the two gold bands: two lit rows at the top, two
+    // shaded rows at the bottom, the shade winning where the cloth is short.
+    const from = top + 2, to = bottom - 3;
+    for (let y = from; y <= to; y++) setPixel(g, x, y, pal.p!);
+    pixelRect(g, x, from, 1, Math.min(2, to - from + 1), pal.P!);
+    pixelRect(g, x, Math.max(from, to - 1), 1, Math.min(2, to - from + 1), pal.o!);
     setPixel(g, x, bottom, pal.O!);
-    setPixel(g, x, top, pal.G!);
-    setPixel(g, x, bottom - 1, x % 2 ? pal.G! : pal.g!);
-    if (x === 20 || x === 29) for (let y = top + 1; y < bottom - 1; y++) setPixel(g, x, y, pal.o!);
+    // A gold edge along the top, and a band of gold over the hem in two-column
+    // blocks of light and shade, each two rows deep.
+    pixelRect(g, x, top, 1, 2, pal.G!);
+    pixelRect(g, x, bottom - 2, 1, 2, ((step - 13) / 2) % 2 ? pal.G! : pal.g!);
+    // Two seams down the cloth, each two columns wide.
+    if (step === 19 || step === 29) for (let y = from; y <= to; y++) setPixel(g, x, y, pal.o!);
   }
   // The levy's crown on the flank.
   const s = barrelSpan(h, 24)!;
@@ -500,13 +510,18 @@ function paintFallenBanner(g: PixelGrid, seat: Cell, pal: Palette): void {
   pixelRect(g, 1, GROUND - 1, 9, 1, pal.G!);
 }
 
-/** The flag off the pole's top, streaming back, each column on its own wave. */
+/**
+ * The flag off the pole's top, streaming back. Columns ride the wave in pairs,
+ * 3 and 4, 5 and 6 and on to the swallowtail's 11 and 12, with 0 to 2 at the
+ * pole as one group, so each step of the wave and each block of the fringe is
+ * at least two columns wide.
+ */
 function paintFlag(g: PixelGrid, top: Cell, flutter: number, pal: Palette): void {
-  // The flag streams back off the pole, each column on its own wave.
   const len = 13;
   for (let i = 0; i < len; i++) {
     const x = top.x - 1 - i;
-    const wave = Math.round(Math.sin(i * 0.55 + flutter * 1.4) * (i / len) * 2);
+    const pair = i % 2 ? i : Math.max(1, i - 1);
+    const wave = Math.round(Math.sin(pair * 0.55 + flutter * 1.4) * (pair / len) * 2);
     const rows = i > len - 3 ? 3 : 9;
     for (let k = 0; k < 9; k++) {
       if (i > len - 3 && k > 2 && k < 6) continue;
@@ -514,7 +529,8 @@ function paintFlag(g: PixelGrid, top: Cell, flutter: number, pal: Palette): void
       setPixel(g, x, y, k === 0 ? pal.F! : k > 6 ? pal.f! : pal.F!);
       if (rows === 3 && k > 5) setPixel(g, x, y, pal.f!);
     }
-    setPixel(g, x, top.y + 10 + wave, i % 2 ? pal.G! : pal.g!);
+    // A gold fringe under the flag, two rows deep, in two-column blocks.
+    pixelRect(g, x, top.y + 10 + wave, 1, 2, ((pair - 1) / 2) % 2 ? pal.g! : pal.G!);
   }
   const mid = top.x - 6;
   const wave = Math.round(Math.sin(5 * 0.55 + flutter * 1.4) * 0.8);
