@@ -55,7 +55,7 @@ afterAll(() => { Reflect.deleteProperty(globalThis, 'document'); });
 interface Boss {
   kind: string; bstate: string; x: number; y: number;
   volleyCD: number; stateTimer: number; hitFlash: number; dazeTimer: number;
-  charge: number; chargeAngle: number;
+  charge: number; chargeAngle: number; chargeCD: number; facing: number;
 }
 
 /** Opens a fight with boss stage `n` on its own map, and hands the boss back unhurt and undazed. */
@@ -181,6 +181,70 @@ describe('a pinned crow', () => {
     const c = diving();
     c.heldTimer = 2;
     expect(g.crowPoseKey(c)).toMatch(/^idle/);
+  });
+});
+
+describe('the commander on the charge', () => {
+  /** Mid-charge along `angle`, the hero a hundred pixels the other way, no next charge due. */
+  const charging = (angle: number): Boss => {
+    const boss = fight(5, 'cavern');
+    expect(boss.kind).toBe('commander');
+    const p = g.player() as { x: number; y: number };
+    p.x = boss.x - Math.cos(angle) * 100;
+    p.y = boss.y;
+    boss.charge = 0.5;
+    boss.chargeAngle = angle;
+    boss.chargeCD = 10;
+    return boss;
+  };
+
+  // The art faces +x and is mirrored when facing is below zero.
+  it('faces right on a charge to the right with the hero behind him on the left', () => {
+    const boss = charging(0);
+    stepPast(1);
+    expect(boss.facing).toBe(1);
+  });
+
+  it('faces left on a charge to the left with the hero behind him on the right', () => {
+    const boss = charging(Math.PI);
+    stepPast(1);
+    expect(boss.facing).toBe(-1);
+  });
+});
+
+describe('the commander struck', () => {
+  /** In the cavern between charges, struck this instant for the shared hit duration. */
+  const struckNow = (): Boss => {
+    const boss = fight(5, 'cavern');
+    expect(boss.kind).toBe('commander');
+    boss.chargeCD = 10;
+    boss.hitFlash = (g.config() as { hitFlashSecs: number }).hitFlashSecs;
+    return boss;
+  };
+
+  it('counts his hit down once a step, at the rate of the clock', () => {
+    const boss = struckNow();
+    const secs = (g.config() as { hitFlashSecs: number }).hitFlashSecs;
+    stepPast(6);
+    expect(boss.hitFlash).toBeCloseTo(secs - 6 / ONE_SECOND, 5);
+    expect(g.commanderPoseKey()).toBe('hit');
+  });
+
+  it('measures the time since the hit from the shared hit duration', () => {
+    // A hit duration longer than the hit pose: the flash outlasts the recoil,
+    // so 0.3 s after the hit he is out of the pose with the flash still on.
+    const c = g.config() as { hitFlashSecs: number };
+    const was = c.hitFlashSecs;
+    c.hitFlashSecs = 0.5;
+    try {
+      const boss = struckNow();
+      expect(g.commanderPoseKey()).toBe('hit');
+      stepPast(Math.round(0.3 * ONE_SECOND));
+      expect(boss.hitFlash).toBeGreaterThan(0);
+      expect(g.commanderPoseKey()).not.toBe('hit');
+    } finally {
+      c.hitFlashSecs = was;
+    }
   });
 });
 

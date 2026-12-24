@@ -1,20 +1,15 @@
 /**
- * The garrison's commander, mounted, in profile facing +x, in every pose and
- * in two looks.
+ * The garrison's commander, mounted, in profile facing +x, in every pose.
  *
  * 52x52 cells. The body is 1.4x the 34x28 horse and rider he shipped as; the
  * frame is wider for a sword levelled on the charge and taller for the banner
  * over his head. The hooves stand on row 50, ten rows under the origin row, as
  * row 26 was ten under row 16. The hitbox is unchanged.
  *
- * - **A, the knight-commander of the levy.** A black warhorse in a crimson
- *   caparison edged in gold; the rider in plate under a crimson surcoat, a
- *   gold circlet on his bascinet, a crimson cape, an arming sword, and the
- *   levy's crimson banner with a gold crown on a pole behind the saddle.
- * - **B, the captain of the free company.** A dark bay in studded leather
- *   barding; the rider in a sallet and a black brigandine with a gold chain and
- *   a red sash, a wolf pelt for a cape, a war axe, and a tattered black banner
- *   with a bone-white skull.
+ * He is the knight-commander of the levy: a black warhorse in a crimson
+ * caparison edged in gold; the rider in plate under a crimson surcoat, a gold
+ * circlet on his bascinet, a crimson cape, an arming sword, and the levy's
+ * crimson banner with a gold crown on a pole behind the saddle.
  *
  * His rank is what sets him apart from the soldiers he leads: the banner, the
  * cape, the gold on him and the horse under him. The attack is a command: the
@@ -26,7 +21,6 @@
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
 import { memoGrids, type HeroArt } from './heroes/hero-art';
-import { lookFor, type Look } from './heroes/looks';
 import { along, limb, lineCells, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const COMMANDER_SPRITE = { w: 52, h: 52 } as const;
@@ -41,96 +35,55 @@ const INK = '#0A0A0C';
 //
 //   S s k K e   skin and eye          H h       hair, beard
 //   M m n N     helm and plate        L l d     mail
-//   T t u U     surcoat or brigandine R r q Q   cape
+//   T t u U     surcoat               R r q Q   cape
 //   G g         gold                  A a c C   horse: lit, base, shade, deep
 //   V v         mane and tail         B b z Z   leather and hoof
-//   P p o O     caparison or barding  F f X x   banner field and device
+//   P p o O     caparison             F f X x   banner field and device
 //   W w         banner pole           I i       blade
 
 const SKIN = { S: '#F2C496', s: '#D69C6C', k: '#A86C46', K: '#5A2E22', e: '#1C1210' };
 
-const PALETTES: Record<Look, Palette> = {
-  a: {
-    ...SKIN,
-    H: '#7A5A3A', h: '#4E3822',
-    M: '#F2F6FA', m: '#C2CCD8', n: '#8894A4', N: '#525C6C',
-    L: '#A6AEB8', l: '#767E8A', d: '#4E5460',
-    T: '#E0545A', t: '#B8303C', u: '#86202E', U: '#54121E',
-    R: '#9A2A3A', r: '#741C2C', q: '#52121E', Q: '#340A12',
-    G: '#F6D060', g: '#B4862A',
-    A: '#6E6272', a: '#4C4254', c: '#342C3C', C: '#201A28',
-    V: '#26202C', v: '#141018',
-    B: '#7A5638', b: '#553A24', z: '#36241A', Z: '#1A1210',
-    P: '#D84A52', p: '#A82836', o: '#781A28', O: '#4A0E18',
-    F: '#D23C46', f: '#9A2432', X: '#F6D060', x: '#B4862A',
-    W: '#CA9C60', w: '#7E5A32',
-    I: '#EEF2F8', i: '#9EA8B6',
-  },
-  b: {
-    ...SKIN,
-    H: '#9A948A', h: '#686258',
-    M: '#CFCBBE', m: '#96928A', n: '#62605A', N: '#3C3A36',
-    L: '#8E9498', l: '#62686E', d: '#40444A',
-    T: '#4A4440', t: '#34302E', u: '#24201E', U: '#161412',
-    R: '#A49C8E', r: '#7A7468', q: '#544E46', Q: '#36322C',
-    G: '#DCB050', g: '#946C24',
-    A: '#8A5A3A', a: '#663E26', c: '#462818', C: '#2C180E',
-    V: '#1C1612', v: '#0E0A08',
-    B: '#6A4C34', b: '#4A3422', z: '#2E2014', Z: '#18100A',
-    P: '#5E4A3A', p: '#443428', o: '#2E221A', O: '#1C140E',
-    F: '#2A2624', f: '#161412', X: '#E6DCC2', x: '#AA9E84',
-    W: '#9A7A52', w: '#5E462C',
-    I: '#D8DCE0', i: '#8A929C',
-  },
+const PALETTE: Palette = {
+  ...SKIN,
+  H: '#7A5A3A', h: '#4E3822',
+  M: '#F2F6FA', m: '#C2CCD8', n: '#8894A4', N: '#525C6C',
+  L: '#A6AEB8', l: '#767E8A', d: '#4E5460',
+  T: '#E0545A', t: '#B8303C', u: '#86202E', U: '#54121E',
+  R: '#9A2A3A', r: '#741C2C', q: '#52121E', Q: '#340A12',
+  G: '#F6D060', g: '#B4862A',
+  A: '#6E6272', a: '#4C4254', c: '#342C3C', C: '#201A28',
+  V: '#26202C', v: '#141018',
+  B: '#7A5638', b: '#553A24', z: '#36241A', Z: '#1A1210',
+  P: '#D84A52', p: '#A82836', o: '#781A28', O: '#4A0E18',
+  F: '#D23C46', f: '#9A2432', X: '#F6D060', x: '#B4862A',
+  W: '#CA9C60', w: '#7E5A32',
+  I: '#EEF2F8', i: '#9EA8B6',
 };
 
-/** The sash across the company captain's chest: his rank, in the one red he wears. */
-const SASH = { lit: '#C83C2C', dark: '#86241A' };
-
-/** Colours a charge streak and other effects are drawn in. Look A's, so the streak reads as his. */
+/** Colours a charge streak and other effects are drawn in. */
 export const COMMANDER_PALETTE = {
-  cloth: PALETTES.a.t!, horse: PALETTES.a.a!, gold: PALETTES.a.G!,
+  cloth: PALETTE.t!, horse: PALETTE.a!, gold: PALETTE.G!,
 } as const;
 
 // ── Stamps ───────────────────────────────────────────────────────────────────
 
-/** The rider's head, 12 by 11, facing +x. */
-const HEADS: Record<Look, readonly string[]> = {
-  // An open bascinet with a gold circlet, its mail curtain, a trimmed beard.
-  a: [
-    '..G..G..G...',
-    '..mGmmGmmG..',
-    '.mMMmmmmmnn.',
-    '.GGGGgGGGGg.',
-    '.mmnNkkkkkN.',
-    '.lLnksSSek..',
-    '.lLlkSSSSSs.',
-    '.lLlkssKs...',
-    '.llLlkHHH...',
-    '..lLlLHH....',
-    '..llllll....',
-  ],
-  // A sallet with its tail over the nape, a grey moustache and beard.
-  b: [
-    '...nnnnn....',
-    '..nmMMmmn...',
-    '.nmMmmmmmn..',
-    'nmmmmmmmmnn.',
-    'nnnnnnnnnNNN',
-    'Nn.hkkSSek..',
-    'Nn.hsSSSSSs.',
-    '...hHHsKs...',
-    '...hHHHHH...',
-    '....hHHh....',
-    '....kkkk....',
-  ],
-};
+/** The rider's head, 12 by 11, facing +x: an open bascinet with a gold circlet, its mail curtain, a trimmed beard. */
+const HEAD = [
+  '..G..G..G...',
+  '..mGmmGmmG..',
+  '.mMMmmmmmnn.',
+  '.GGGGgGGGGg.',
+  '.mmnNkkkkkN.',
+  '.lLnksSSek..',
+  '.lLlkSSSSSs.',
+  '.lLlkssKs...',
+  '.llLlkHHH...',
+  '..lLlLHH....',
+  '..llllll....',
+];
 
 /** Where the eye and the mouth are within the head stamp. */
-const FACE: Record<Look, { readonly eye: Cell; readonly mouth: Cell }> = {
-  a: { eye: { x: 8, y: 5 }, mouth: { x: 7, y: 7 } },
-  b: { eye: { x: 8, y: 5 }, mouth: { x: 7, y: 7 } },
-};
+const FACE: { readonly eye: Cell; readonly mouth: Cell } = { eye: { x: 8, y: 5 }, mouth: { x: 7, y: 7 } };
 
 /**
  * The horse's neck and head, 16 by 19, facing +x: the mane down the crest,
@@ -494,35 +447,42 @@ function paintHorseLeg(g: PixelGrid, leg: HorseLeg, r: Ramp, pal: Palette): void
   pixelRect(g, leg.hoof.x - 1, leg.hoof.y, 3, 1, pal.Z!);
 }
 
-/** The cloth over the horse: look A's caparison to below the belly, look B's barding to it. */
-function paintCaparison(g: PixelGrid, h: Horse, look: Look, pal: Palette): void {
-  const longer = look === 'a' ? 2 : 0;
+/**
+ * The caparison over the horse, hanging two rows below the belly. It is laid
+ * in two-column steps from column 13, so every step of its edge, every block
+ * of its gold and each seam is two cells wide.
+ */
+function paintCaparison(g: PixelGrid, h: Horse, pal: Palette): void {
   for (let x = 13; x <= 36; x++) {
-    const s = barrelSpan(h, x);
+    const step = x - ((x - 13) % 2);
+    const s = barrelSpan(h, step);
     if (!s) continue;
-    const top = s.top + 4, bottom = Math.min(GROUND - 1, s.bottom + longer + (x < 22 ? Math.round(h.sway / 2) : 0));
-    for (let y = top; y <= bottom; y++) {
-      const k = (y - top) / Math.max(1, bottom - top);
-      setPixel(g, x, y, k < 0.25 ? pal.P! : k < 0.75 ? pal.p! : pal.o!);
-    }
+    const top = s.top + 4, bottom = Math.min(GROUND - 1, s.bottom + 2 + (step < 22 ? Math.round(h.sway / 2) : 0));
+    // The cloth between the two gold bands: two lit rows at the top, two
+    // shaded rows at the bottom, the shade winning where the cloth is short.
+    const from = top + 2, to = bottom - 3;
+    for (let y = from; y <= to; y++) setPixel(g, x, y, pal.p!);
+    pixelRect(g, x, from, 1, Math.min(2, to - from + 1), pal.P!);
+    pixelRect(g, x, Math.max(from, to - 1), 1, Math.min(2, to - from + 1), pal.o!);
     setPixel(g, x, bottom, pal.O!);
-    if (look === 'a') {
-      setPixel(g, x, top, pal.G!);
-      setPixel(g, x, bottom - 1, x % 2 ? pal.G! : pal.g!);
-    } else if (x % 3 === 0) {
-      setPixel(g, x, top + 2, pal.m!);
-      setPixel(g, x, bottom - 2, pal.m!);
-    }
-    if (x === 20 || x === 29) for (let y = top + 1; y < bottom - 1; y++) setPixel(g, x, y, pal.o!);
+    // A gold edge along the top, and a band of gold over the hem in two-column
+    // blocks of light and shade, each two rows deep.
+    pixelRect(g, x, top, 1, 2, pal.G!);
+    pixelRect(g, x, bottom - 2, 1, 2, ((step - 13) / 2) % 2 ? pal.G! : pal.g!);
+    // Two seams down the cloth, each two columns wide.
+    if (step === 19 || step === 29) for (let y = from; y <= to; y++) setPixel(g, x, y, pal.o!);
   }
-  if (look === 'a') {
-    // The levy's crown on the flank.
-    const s = barrelSpan(h, 24)!;
-    stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], 22, s.top + 7, pal);
-  }
+  // The levy's crown on the flank.
+  const s = barrelSpan(h, 24)!;
+  stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], 22, s.top + 7, pal);
 }
 
 // ── Painting the rider ─────────────────────────────────────────────────────
+
+/** The plate the rider's arm and greave are drawn in. */
+function plate(pal: Palette): Ramp {
+  return { lit: pal.m!, body: pal.n!, dark: pal.N! };
+}
 
 /** The saddle's seat at the horse's back. */
 function seatOf(h: Horse): Cell {
@@ -530,48 +490,51 @@ function seatOf(h: Horse): Cell {
   return { x: 25, y: s.top - 1 };
 }
 
-function paintBanner(g: PixelGrid, seat: Cell, r: Rider, look: Look, flutter: number, pal: Palette): void {
+function paintBanner(g: PixelGrid, seat: Cell, r: Rider, flutter: number, pal: Palette): void {
   if (r.sits === 'slumped') {
-    paintFallenBanner(g, seat, look, pal);
+    paintFallenBanner(g, seat, pal);
     return;
   }
   const foot = { x: seat.x - 6, y: seat.y + 3 };
   const top = { x: foot.x + Math.round(r.pole * 3), y: Math.max(1, foot.y - 30 + Math.abs(r.pole) * 2) };
   shaft(g, foot, top, pal.W!, pal.w!);
-  paintFlag(g, top, look, flutter, pal);
+  paintFlag(g, top, flutter, pal);
 }
 
 /** The banner dropped behind the horse, the pole along the ground and the cloth in a heap at its end. */
-function paintFallenBanner(g: PixelGrid, seat: Cell, look: Look, pal: Palette): void {
+function paintFallenBanner(g: PixelGrid, seat: Cell, pal: Palette): void {
   shaft(g, { x: seat.x - 4, y: GROUND - 2 }, { x: 4, y: GROUND - 3 }, pal.W!, pal.w!);
   pixelRect(g, 1, GROUND - 5, 9, 4, pal.F!);
   pixelRect(g, 1, GROUND - 2, 9, 1, pal.f!);
   pixelRect(g, 3, GROUND - 4, 3, 2, pal.X!);
-  if (look === 'a') pixelRect(g, 1, GROUND - 1, 9, 1, pal.G!);
+  pixelRect(g, 1, GROUND - 1, 9, 1, pal.G!);
 }
 
-/** The flag off the pole's top, streaming back, each column on its own wave. */
-function paintFlag(g: PixelGrid, top: Cell, look: Look, flutter: number, pal: Palette): void {
-  // The flag streams back off the pole, each column on its own wave.
+/**
+ * The flag off the pole's top, streaming back. Columns ride the wave in pairs,
+ * 3 and 4, 5 and 6 and on to the swallowtail's 11 and 12, with 0 to 2 at the
+ * pole as one group, so each step of the wave and each block of the fringe is
+ * at least two columns wide.
+ */
+function paintFlag(g: PixelGrid, top: Cell, flutter: number, pal: Palette): void {
   const len = 13;
   for (let i = 0; i < len; i++) {
     const x = top.x - 1 - i;
-    const wave = Math.round(Math.sin(i * 0.55 + flutter * 1.4) * (i / len) * 2);
-    const torn = look === 'b' && i > len - 4 && (i + flutter) % 3 === 0;
+    const pair = i % 2 ? i : Math.max(1, i - 1);
+    const wave = Math.round(Math.sin(pair * 0.55 + flutter * 1.4) * (pair / len) * 2);
     const rows = i > len - 3 ? 3 : 9;
     for (let k = 0; k < 9; k++) {
-      if (torn && k > 5) continue;
       if (i > len - 3 && k > 2 && k < 6) continue;
       const y = top.y + 1 + k + wave;
       setPixel(g, x, y, k === 0 ? pal.F! : k > 6 ? pal.f! : pal.F!);
       if (rows === 3 && k > 5) setPixel(g, x, y, pal.f!);
     }
-    if (look === 'a') setPixel(g, x, top.y + 10 + wave, i % 2 ? pal.G! : pal.g!);
+    // A gold fringe under the flag, two rows deep, in two-column blocks.
+    pixelRect(g, x, top.y + 10 + wave, 1, 2, ((pair - 1) / 2) % 2 ? pal.g! : pal.G!);
   }
   const mid = top.x - 6;
   const wave = Math.round(Math.sin(5 * 0.55 + flutter * 1.4) * 0.8);
-  if (look === 'a') stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], mid - 2, top.y + 4 + wave, pal);
-  else stamp(g, ['.XXX.', 'XfXfX', 'XXXXX', '.xXx.'], mid - 2, top.y + 3 + wave, pal);
+  stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], mid - 2, top.y + 4 + wave, pal);
   // A finial on the pole.
   pixelRect(g, top.x, top.y - 1, 2, 2, pal.G!);
 }
@@ -596,21 +559,20 @@ function paintCape(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
 }
 
 /** The rider's near leg: thigh forward along the horse, shin down to the stirrup. */
-function paintRiderLeg(g: PixelGrid, seat: Cell, look: Look, pal: Palette): void {
+function paintRiderLeg(g: PixelGrid, seat: Cell, pal: Palette): void {
   const hip = { x: seat.x, y: seat.y - 1 };
   const knee = { x: seat.x + 4, y: seat.y + 3 };
   const ankle = { x: seat.x + 3, y: seat.y + 9 };
-  const ramp: Ramp = look === 'a' ? { lit: pal.m!, body: pal.n!, dark: pal.N! } : { lit: pal.B!, body: pal.b!, dark: pal.z! };
-  // The thigh under the surcoat's skirt, then the greave or the boot below the knee.
+  // The thigh under the surcoat's skirt, then the greave below the knee.
   limb(g, hip, { x: hip.x + 2, y: hip.y + 2 }, knee, 4, { lit: pal.T!, body: pal.t!, dark: pal.u! });
-  limb(g, knee, { x: knee.x, y: knee.y + 3 }, ankle, 3, ramp);
-  pixelRect(g, ankle.x - 1, ankle.y, 5, 2, look === 'a' ? pal.n! : pal.z!);
-  setPixel(g, ankle.x - 1, ankle.y, look === 'a' ? pal.m! : pal.b!);
+  limb(g, knee, { x: knee.x, y: knee.y + 3 }, ankle, 3, plate(pal));
+  pixelRect(g, ankle.x - 1, ankle.y, 5, 2, pal.n!);
+  setPixel(g, ankle.x - 1, ankle.y, pal.m!);
   // The stirrup.
   pixelRect(g, ankle.x, ankle.y + 2, 3, 1, pal.G!);
 }
 
-function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Palette): Cell {
+function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): Cell {
   const lean = r.lean;
   const bottom = seat.y - 1;
   const top = bottom - 11 + r.slump;
@@ -623,16 +585,8 @@ function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Pal
     pixelRect(g, front - 1, y, 2, 1, pal.u!);
   }
   const chest = { x: seat.x - 1 + lean, y: top + 3 };
-  if (look === 'a') {
-    stamp(g, ['.X.', 'XXX', '.x.'], chest.x - 1, chest.y, pal);
-    pixelRect(g, seat.x - 4 + Math.round(lean * 0.1), bottom - 2, 8, 1, pal.G!);
-  } else {
-    for (let i = 0; i < 7; i++) {
-      setPixel(g, chest.x - 2 + i, top + 1 + i, SASH.lit);
-      setPixel(g, chest.x - 2 + i, top + 2 + i, SASH.dark);
-    }
-    for (let i = 0; i < 6; i++) setPixel(g, chest.x + 2 - i, top + 1 + Math.round(i * 0.5), i % 2 ? pal.G! : pal.g!);
-  }
+  stamp(g, ['.X.', 'XXX', '.x.'], chest.x - 1, chest.y, pal);
+  pixelRect(g, seat.x - 4 + Math.round(lean * 0.1), bottom - 2, 8, 1, pal.G!);
   // The pauldron: a plate over the near shoulder.
   const sh = { x: seat.x + 1 + lean, y: top + 1 };
   pixelRect(g, sh.x - 2, sh.y, 4, 3, pal.m!);
@@ -641,70 +595,52 @@ function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Pal
   return sh;
 }
 
-/** The blade from the hand: look A's arming sword, look B's war axe. */
-function paintWeapon(g: PixelGrid, hand: Cell, angle: number, look: Look, pal: Palette): void {
-  if (look === 'a') {
-    const guard = along(hand, angle, 1);
-    shaft(g, guard, along(hand, angle, 14), pal.I!, pal.i!);
-    const across = { x: Math.round(-Math.sin(angle) * 2), y: Math.round(Math.cos(angle) * 2) };
-    for (const k of [-1, 0, 1]) pixelRect(g, guard.x + across.x * k, guard.y + across.y * k, 2, 1, pal.G!);
-    const pommel = along(hand, angle + Math.PI, 2);
-    pixelRect(g, pommel.x, pommel.y, 2, 2, pal.G!);
-    return;
-  }
-  shaft(g, along(hand, angle + Math.PI, 2), along(hand, angle, 12), pal.W!, pal.w!);
-  // The axe head: a bearded blade on the near side of the haft's end.
-  const end = along(hand, angle, 10);
-  const across = { x: -Math.sin(angle), y: Math.cos(angle) };
-  for (let k = 1; k <= 4; k++) {
-    for (let j = -2; j <= 1 + Math.floor(k / 2); j++) {
-      const c = along({ x: end.x + Math.round(across.x * k), y: end.y + Math.round(across.y * k) }, angle, j);
-      setPixel(g, c.x, c.y, k === 4 ? pal.I! : pal.i!);
-    }
-  }
+/** The arming sword from the hand: the blade, a gold guard across it, a gold pommel. */
+function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
+  const guard = along(hand, angle, 1);
+  shaft(g, guard, along(hand, angle, 14), pal.I!, pal.i!);
+  const across = { x: Math.round(-Math.sin(angle) * 2), y: Math.round(Math.cos(angle) * 2) };
+  for (const k of [-1, 0, 1]) pixelRect(g, guard.x + across.x * k, guard.y + across.y * k, 2, 1, pal.G!);
+  const pommel = along(hand, angle + Math.PI, 2);
+  pixelRect(g, pommel.x, pommel.y, 2, 2, pal.G!);
 }
 
 /** The rider dead in the saddle: folded forward over the horse's neck, the blade on the ground. */
-function paintSlumped(g: PixelGrid, seat: Cell, look: Look, pal: Palette): void {
-  paintWeapon(g, { x: seat.x - 4, y: GROUND - 1 }, -0.03, look, pal);
+function paintSlumped(g: PixelGrid, seat: Cell, pal: Palette): void {
+  paintSword(g, { x: seat.x - 4, y: GROUND - 1 }, -0.03, pal);
   const hip = { x: seat.x - 1, y: seat.y - 2 };
   const shoulder = { x: seat.x + 7, y: seat.y };
   brush(g, hip, shoulder, 6, pal.t!);
   brush(g, { x: hip.x, y: hip.y - 2 }, { x: shoulder.x, y: shoulder.y - 2 }, 2, pal.T!);
   brush(g, { x: hip.x + 1, y: hip.y + 2 }, { x: shoulder.x, y: shoulder.y + 2 }, 2, pal.u!);
-  if (look === 'b') for (let i = 0; i < 6; i++) setPixel(g, seat.x + i, seat.y - 3 + Math.round(i * 0.3), SASH.lit);
   // The head bowed past the shoulder, the face toward the ground.
   const head = { x: shoulder.x - 1, y: shoulder.y - 7 };
-  stamp(g, HEADS[look], head.x, head.y, pal);
-  pixelRect(g, head.x + FACE[look].eye.x - 1, head.y + FACE[look].eye.y, 2, 1, pal.k!);
+  stamp(g, HEAD, head.x, head.y, pal);
+  pixelRect(g, head.x + FACE.eye.x - 1, head.y + FACE.eye.y, 2, 1, pal.k!);
   // The arm hanging down the horse's shoulder.
-  limb(g, { x: shoulder.x, y: shoulder.y + 1 }, { x: shoulder.x + 2, y: shoulder.y + 4 }, { x: shoulder.x + 2, y: shoulder.y + 7 }, 3,
-    look === 'a' ? { lit: pal.m!, body: pal.n!, dark: pal.N! } : { lit: pal.L!, body: pal.l!, dark: pal.d! });
+  limb(g, { x: shoulder.x, y: shoulder.y + 1 }, { x: shoulder.x + 2, y: shoulder.y + 4 }, { x: shoulder.x + 2, y: shoulder.y + 7 }, 3, plate(pal));
   pixelRect(g, shoulder.x + 1, shoulder.y + 8, 2, 2, pal.s!);
 }
 
-function paintRider(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Palette): void {
+function paintRider(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
   if (r.sits === 'slumped') {
-    paintSlumped(g, seat, look, pal);
+    paintSlumped(g, seat, pal);
     return;
   }
-  const sh = paintRiderBody(g, seat, r, look, pal);
+  const sh = paintRiderBody(g, seat, r, pal);
   const head = { x: seat.x - 7 + r.lean + (r.eye === 'wince' ? -1 : 0), y: seat.y - 23 + r.slump };
-  stamp(g, HEADS[look], head.x, head.y, pal);
-  const face = FACE[look];
-  if (r.eye !== 'open') pixelRect(g, head.x + face.eye.x - 1, head.y + face.eye.y, 2, 1, r.eye === 'shut' ? pal.k! : pal.K!);
-  if (r.mouth === 'open') pixelRect(g, head.x + face.mouth.x, head.y + face.mouth.y, 2, 2, pal.K!);
-  if (look === 'a') {
-    // The plume, rising off the back of the crown and swept by the ride.
-    for (let i = 0; i < 6; i++) pixelRect(g, head.x + 2 - i - Math.round(r.cape / 2), head.y - 1 + Math.round(i * 0.6), 2, 1, i < 3 ? pal.R! : pal.r!);
-  }
+  stamp(g, HEAD, head.x, head.y, pal);
+  if (r.eye !== 'open') pixelRect(g, head.x + FACE.eye.x - 1, head.y + FACE.eye.y, 2, 1, r.eye === 'shut' ? pal.k! : pal.K!);
+  if (r.mouth === 'open') pixelRect(g, head.x + FACE.mouth.x, head.y + FACE.mouth.y, 2, 2, pal.K!);
+  // The plume, rising off the back of the crown and swept by the ride.
+  for (let i = 0; i < 6; i++) pixelRect(g, head.x + 2 - i - Math.round(r.cape / 2), head.y - 1 + Math.round(i * 0.6), 2, 1, i < 3 ? pal.R! : pal.r!);
   // The sword arm: from the shoulder to the hand, which closes on the grip.
   const hand = { x: r.hand.x - 25 + seat.x, y: r.hand.y - 34 + seat.y + r.slump };
   const elbow = { x: Math.round((sh.x + hand.x) / 2) + 1, y: Math.max(sh.y + 2, Math.round((sh.y + hand.y) / 2) + 1) };
-  paintWeapon(g, hand, r.blade, look, pal);
-  limb(g, { x: sh.x, y: sh.y + 1 }, elbow, hand, 3, look === 'a' ? { lit: pal.m!, body: pal.n!, dark: pal.N! } : { lit: pal.L!, body: pal.l!, dark: pal.d! });
-  pixelRect(g, hand.x - 1, hand.y - 1, 3, 3, look === 'a' ? pal.n! : pal.b!);
-  setPixel(g, hand.x - 1, hand.y - 1, look === 'a' ? pal.m! : pal.B!);
+  paintSword(g, hand, r.blade, pal);
+  limb(g, { x: sh.x, y: sh.y + 1 }, elbow, hand, 3, plate(pal));
+  pixelRect(g, hand.x - 1, hand.y - 1, 3, 3, pal.n!);
+  setPixel(g, hand.x - 1, hand.y - 1, pal.m!);
 }
 
 function paintSaddle(g: PixelGrid, seat: Cell, pal: Palette): void {
@@ -717,15 +653,15 @@ function paintSaddle(g: PixelGrid, seat: Cell, pal: Palette): void {
 
 // ── The builder ─────────────────────────────────────────────────────────────
 
-function buildCommander(pose: Pose, look: Look): PixelGrid {
-  const pal = PALETTES[look];
+function buildCommander(pose: Pose): PixelGrid {
+  const pal = PALETTE;
   const g = makePixelGrid(COMMANDER_SPRITE.w, COMMANDER_SPRITE.h);
   const { horse: h, rider: r, flutter } = figureOf(pose);
   const seat = seatOf(h);
   const far: Ramp = { lit: pal.a!, body: pal.c!, dark: pal.C! };
   const near: Ramp = { lit: pal.A!, body: pal.a!, dark: pal.c! };
 
-  paintBanner(g, seat, r, look, flutter, pal);
+  paintBanner(g, seat, r, flutter, pal);
   paintTail(g, h, pal);
   paintHorseLeg(g, h.legs.farHind, far, pal);
   paintHorseLeg(g, h.legs.farFore, far, pal);
@@ -733,36 +669,25 @@ function buildCommander(pose: Pose, look: Look): PixelGrid {
   const bit = paintNeckAndHead(g, h, pal);
   paintHorseLeg(g, h.legs.nearHind, near, pal);
   paintHorseLeg(g, h.legs.nearFore, near, pal);
-  paintCaparison(g, h, look, pal);
+  paintCaparison(g, h, pal);
   if (r.sits === 'upright') paintCape(g, seat, r, pal);
   paintSaddle(g, seat, pal);
-  paintRider(g, seat, r, look, pal);
-  if (r.sits === 'upright') paintRiderLeg(g, seat, look, pal);
+  paintRider(g, seat, r, pal);
+  if (r.sits === 'upright') paintRiderLeg(g, seat, pal);
   // The reins, from the bit back to the bridle hand under the sword arm.
   shaft(g, bit, { x: seat.x + 3 + r.lean, y: seat.y - 4 + r.slump }, pal.b!, pal.b!);
   return selectiveOutline(g, INK);
 }
 
-/** One memoized builder per look, so no cache key needs the look. */
-const GRIDS: Record<Look, (pose: Pose, trim: string) => PixelGrid> = {
-  a: memoGrids((pose) => buildCommander(pose, 'a')),
-  b: memoGrids((pose) => buildCommander(pose, 'b')),
-};
-
-/** The commander in one look. He carries no team trim. */
-export function commanderGrid(pose: Pose, look: Look): PixelGrid {
-  return GRIDS[look](pose, '');
-}
-
-/** The commander, as posed art, in the look the page was opened with. The trim is not read. */
+/** The commander, as posed art. He carries no team trim: the argument is not read. */
 export const COMMANDER_ART: HeroArt<null> = {
   name: 'commander',
   sprite: COMMANDER_SPRITE,
   originRow: COMMANDER_ORIGIN_ROW,
-  grid: (pose) => commanderGrid(pose, lookFor('commander')),
+  grid: memoGrids((pose) => buildCommander(pose)),
   rig: () => null,
 };
 
-/** Every stamp and palette this module paints with, for the test that every letter has a colour. */
-export const COMMANDER_STAMPS: readonly (readonly string[])[] = [...Object.values(HEADS), NECK, HORSE_HEAD_DOWN];
-export const COMMANDER_PALETTES: Record<Look, Palette> = PALETTES;
+/** Every stamp and the palette this module paints with, for the test that every letter has a colour. */
+export const COMMANDER_STAMPS: readonly (readonly string[])[] = [HEAD, NECK, HORSE_HEAD_DOWN];
+export const COMMANDER_COLOURS: Palette = PALETTE;
