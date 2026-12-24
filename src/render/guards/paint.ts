@@ -85,14 +85,6 @@ export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): 
   segment(g, a, b, 2, { lit, body: dark, dark });
 }
 
-/** A rectangle with its top row and left column lit and its right column shaded. */
-export function slab(g: PixelGrid, x: number, y: number, w: number, h: number, r: Ramp): void {
-  pixelRect(g, x, y, w, h, r.body);
-  pixelRect(g, x, y, w, 1, r.lit);
-  pixelRect(g, x, y, 1, h, r.lit);
-  pixelRect(g, x + w - 1, y + 1, 1, h - 1, r.dark);
-}
-
 /**
  * A filled ellipse in four tones, lit from the upper left: `hi` on the cap of
  * the light, `body` across the middle, `mid` and `dark` turning away from it.

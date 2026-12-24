@@ -903,16 +903,19 @@ function paintHoodTail(g: PixelGrid, head: Cell, sway: number, pal: Palette): vo
 
 // ── The builder ──────────────────────────────────────────────────────────────
 
+/** How a fallen body lies: still settling a row off the ground, or still on it. */
+type Settled = 'falling' | 'still';
+
 /** A standing figure: the body's numbers and the kind's arms and weapon. */
 type Standing = { readonly body: Body; readonly pose: Pose };
 
-function bodyOf(pose: Pose): Body | 'lying' | 'settled' {
+function bodyOf(pose: Pose): Body | Settled {
   switch (pose.kind) {
     case 'walk': return walkBody(pose.frame);
     case 'idle': return idleBody(pose.frame);
     case 'attack': return attackBody(pose.frame);
     case 'hit': return HIT_BODY;
-    case 'death': return pose.frame === 0 ? BUCKLE_BODY : pose.frame === 1 ? KNEEL_BODY : pose.frame === 2 ? 'lying' : 'settled';
+    case 'death': return pose.frame === 0 ? BUCKLE_BODY : pose.frame === 1 ? KNEEL_BODY : pose.frame === 2 ? 'falling' : 'still';
   }
 }
 
@@ -1010,13 +1013,14 @@ function paintStanding(g: PixelGrid, kind: SoldierKind, look: Look, s: Standing,
  * from the same parts it stood in, with its weapon on the ground beside it.
  * The third frame lies a row off the ground, still settling.
  */
-function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, settled: boolean): void {
-  const floor = GROUND - (settled ? 0 : 1);
+function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, settled: Settled): void {
+  const still = settled === 'still';
+  const floor = GROUND - (still ? 0 : 1);
   const corpse = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
   const body: Body = {
     drop: 0, lean: 0, breath: 0, eye: 'shut', headBack: 0, sway: 0,
-    back: legOf({ x: HIP_BACK + 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, settled ? 0 : 2),
-    front: legOf({ x: HIP_FRONT - 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, settled ? 0 : 2),
+    back: legOf({ x: HIP_BACK + 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
+    front: legOf({ x: HIP_FRONT - 1, y: HIP_Y }, { x: 16, y: ANKLE_Y }, still ? 0 : 2),
   };
   const sleeve = ramps(pal, SLEEVES[look][kind]);
   const leg = ramps(pal, ['P', 'p', 'o', 'O']);
@@ -1032,8 +1036,8 @@ function paintLying(g: PixelGrid, kind: SoldierKind, look: Look, pal: Palette, s
   layDown(g, corpse, 2, GROUND, 11, 0, floor);
   // The near arm: flung up as he lands, then fallen across him.
   const shoulder = { x: 14, y: floor - 8 };
-  const elbow = settled ? { x: 17, y: floor - 6 } : { x: 15, y: floor - 12 };
-  const hand = settled ? { x: 20, y: floor - 4 } : { x: 17, y: floor - 15 };
+  const elbow = still ? { x: 17, y: floor - 6 } : { x: 15, y: floor - 12 };
+  const hand = still ? { x: 20, y: floor - 4 } : { x: 17, y: floor - 15 };
   limb(g, shoulder, elbow, hand, 3, sleeve.near);
   pixelRect(g, hand.x - 1, hand.y, 2, 2, pal.s!);
 }
@@ -1069,7 +1073,7 @@ function buildSoldier(kind: SoldierKind, pose: Pose, look: Look): PixelGrid {
   const pal = paletteOf(kind, look);
   const g = makePixelGrid(SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
   const body = bodyOf(pose);
-  if (body === 'lying' || body === 'settled') paintLying(g, kind, look, pal, body === 'settled');
+  if (body === 'falling' || body === 'still') paintLying(g, kind, look, pal, body);
   else paintStanding(g, kind, look, { body, pose }, pal);
   return selectiveOutline(g, INK);
 }

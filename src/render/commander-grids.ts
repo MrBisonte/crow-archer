@@ -236,10 +236,14 @@ const PAIR_TOP = 2;
 const PAIR_HOOF = 3;
 const HOOF_Y = GROUND;
 
-/** A standing leg whose hoof is `lift` rows off the ground and `reach` columns forward of its top. */
-function legAt(x: number, topY: number, reach: number, lift: number, hind: boolean): HorseLeg {
+/**
+ * A standing leg whose hoof is `lift` rows off the ground and `reach` columns
+ * forward of its top. A lifted hind leg bends back at the hock, a fore leg
+ * forward at the knee.
+ */
+function legAt(x: number, topY: number, reach: number, lift: number, end: 'fore' | 'hind'): HorseLeg {
   const hoof = { x: x + reach, y: HOOF_Y - lift };
-  const bend = lift > 0 ? (hind ? -1 : 2) : 0;
+  const bend = lift > 0 ? (end === 'hind' ? -1 : 2) : 0;
   return { top: { x, y: topY }, joint: { x: Math.round(x + reach / 2) + bend, y: Math.round((topY + hoof.y) / 2) + 1 }, hoof };
 }
 
@@ -251,10 +255,10 @@ function stride(fore: number, hind: number, liftFore: number, liftHind: number, 
   const top = 36 + drop;
   const reach = PAIR_HOOF - PAIR_TOP;
   return {
-    farHind: legAt(HIND - PAIR_TOP, top, -(reach + hind), 0, true),
-    nearHind: legAt(HIND + PAIR_TOP, top, reach + hind, liftHind, true),
-    farFore: legAt(FORE - PAIR_TOP, top, -(reach + fore), 0, false),
-    nearFore: legAt(FORE + PAIR_TOP, top, reach + fore, liftFore, false),
+    farHind: legAt(HIND - PAIR_TOP, top, -(reach + hind), 0, 'hind'),
+    nearHind: legAt(HIND + PAIR_TOP, top, reach + hind, liftHind, 'hind'),
+    farFore: legAt(FORE - PAIR_TOP, top, -(reach + fore), 0, 'fore'),
+    nearFore: legAt(FORE + PAIR_TOP, top, reach + fore, liftFore, 'fore'),
   };
 }
 
@@ -304,7 +308,7 @@ function attackFigure(f: AttackFrame): Figure {
       horse: {
         drop: 0, lift: 4, neck: raised(-1, -1, -0.15),
         legs: {
-          farHind: legAt(HIND - 3, 36, 1, 0, true), nearHind: legAt(HIND + 3, 36, 3, 0, true),
+          farHind: legAt(HIND - 3, 36, 1, 0, 'hind'), nearHind: legAt(HIND + 3, 36, 3, 0, 'hind'),
           farFore: { top: { x: 33, y: 31 }, joint: { x: 39, y: 35 }, hoof: { x: 37, y: 41 } },
           nearFore: { top: { x: 39, y: 31 }, joint: { x: 45, y: 34 }, hoof: { x: 44, y: 40 } },
         },
@@ -322,8 +326,8 @@ function attackFigure(f: AttackFrame): Figure {
       horse: {
         drop: 0, lift: 2, neck: raised(-1, -1, -0.2),
         legs: {
-          farHind: legAt(HIND - 1, 36, 3, 0, true), nearHind: legAt(HIND + 5, 36, 3, 0, true),
-          farFore: legAt(FORE - 3, 36, -2, 0, false), nearFore: legAt(FORE + 4, 36, 1, 2, false),
+          farHind: legAt(HIND - 1, 36, 3, 0, 'hind'), nearHind: legAt(HIND + 5, 36, 3, 0, 'hind'),
+          farFore: legAt(FORE - 3, 36, -2, 0, 'fore'), nearFore: legAt(FORE + 4, 36, 1, 2, 'fore'),
         },
         sway: 3,
       },
@@ -374,7 +378,7 @@ function deathFigure(f: DeathFrame): Figure {
       horse: {
         drop: 1, lift: -3, neck: raised(1, 4, 0.35),
         legs: {
-          farHind: legAt(HIND - 3, 37, 0, 0, true), nearHind: legAt(HIND + 3, 37, 2, 0, true),
+          farHind: legAt(HIND - 3, 37, 0, 0, 'hind'), nearHind: legAt(HIND + 3, 37, 2, 0, 'hind'),
           farFore: { top: { x: 32, y: 40 }, joint: { x: 37, y: 45 }, hoof: { x: 32, y: 50 } },
           nearFore: { top: { x: 38, y: 40 }, joint: { x: 42, y: 45 }, hoof: { x: 38, y: 50 } },
         },
@@ -388,7 +392,7 @@ function deathFigure(f: DeathFrame): Figure {
       horse: {
         drop: 3, lift: -6, neck: raised(2, 8, 0.35),
         legs: {
-          farHind: legAt(HIND - 2, 38, 1, 0, true), nearHind: legAt(HIND + 3, 38, 3, 0, true),
+          farHind: legAt(HIND - 2, 38, 1, 0, 'hind'), nearHind: legAt(HIND + 3, 38, 3, 0, 'hind'),
           farFore: { top: { x: 32, y: 43 }, joint: { x: 37, y: 49 }, hoof: { x: 27, y: 50 } },
           nearFore: { top: { x: 38, y: 43 }, joint: { x: 42, y: 49 }, hoof: { x: 33, y: 50 } },
         },
@@ -592,7 +596,7 @@ function paintCape(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
 }
 
 /** The rider's near leg: thigh forward along the horse, shin down to the stirrup. */
-function paintRiderLeg(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Palette): void {
+function paintRiderLeg(g: PixelGrid, seat: Cell, look: Look, pal: Palette): void {
   const hip = { x: seat.x, y: seat.y - 1 };
   const knee = { x: seat.x + 4, y: seat.y + 3 };
   const ankle = { x: seat.x + 3, y: seat.y + 9 };
@@ -604,7 +608,6 @@ function paintRiderLeg(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Pale
   setPixel(g, ankle.x - 1, ankle.y, look === 'a' ? pal.m! : pal.b!);
   // The stirrup.
   pixelRect(g, ankle.x, ankle.y + 2, 3, 1, pal.G!);
-  void r;
 }
 
 function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, look: Look, pal: Palette): Cell {
@@ -734,7 +737,7 @@ function buildCommander(pose: Pose, look: Look): PixelGrid {
   if (r.sits === 'upright') paintCape(g, seat, r, pal);
   paintSaddle(g, seat, pal);
   paintRider(g, seat, r, look, pal);
-  if (r.sits === 'upright') paintRiderLeg(g, seat, r, look, pal);
+  if (r.sits === 'upright') paintRiderLeg(g, seat, look, pal);
   // The reins, from the bit back to the bridle hand under the sword arm.
   shaft(g, bit, { x: seat.x + 3 + r.lean, y: seat.y - 4 + r.slump }, pal.b!, pal.b!);
   return selectiveOutline(g, INK);

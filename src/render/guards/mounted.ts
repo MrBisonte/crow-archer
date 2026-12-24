@@ -365,7 +365,7 @@ function riderOf(pose: Pose): Rider {
     case 'attack': return ATTACK_RIDER[pose.frame]!;
     case 'hit': return { ...REST_RIDER, lean: -2, eye: 'wince', tip: { x: 35, y: 2 } };
     case 'death': return { lean: 2, drop: 2 + pose.frame * 2, eye: 'shut', hand: { x: 31, y: 23 }, tip: { x: 46, y: 14 + pose.frame * 6 } };
-    case 'idle': return { ...REST_RIDER, eye: pose.frame === 3 ? 'shut' : 'open', drop: pose.frame === 1 || pose.frame === 2 ? 0 : 0 };
+    case 'idle': return { ...REST_RIDER, eye: pose.frame === 3 ? 'shut' : 'open' };
     case 'walk': return { ...REST_RIDER, drop: pose.frame % 3 === 0 ? 1 : 0 };
   }
 }
