@@ -19,10 +19,9 @@
 import { makePixelGrid, setPixel, selectiveOutline, type PixelGrid } from '../pixel-grid';
 import { poseKey, type Pose } from '../pose';
 import { posedCanvas, type Placed, type Tint } from '../posed-canvas';
-import { memoBy } from '../paint-kit';
+import { memoBy, type Cell } from '../paint-kit';
 
-/** A point in grid cells. */
-export interface Cell { readonly x: number; readonly y: number }
+export type { Cell };
 
 /** Four tones of one material: highlight, lit, mid, shadow. */
 export type Tone4 = readonly [string, string, string, string];
