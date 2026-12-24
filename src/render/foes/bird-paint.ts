@@ -198,7 +198,6 @@ export interface WingInk {
 interface WingLayout {
   readonly feathers: readonly { readonly base: Pt; readonly tip: Pt; readonly primary: boolean; readonly k: number }[];
   readonly coverts: readonly Pt[];
-  readonly wrist: Pt;
 }
 
 /**
@@ -241,7 +240,7 @@ function wingLayout(f: Frame, b: WingBuild, w: WingPose): WingLayout {
     map(0, -1), map(wristA, -1), map(b.span * 0.72, -0.5), map(b.span * 0.7, covertC * 0.7),
     map(wristA, covertC), map(b.span * 0.1, covertC), map(0, covertC * 0.6),
   ];
-  return { feathers, coverts, wrist: map(wristA, 0) };
+  return { feathers, coverts };
 }
 
 /**
@@ -269,11 +268,6 @@ export function paintWing(g: PixelGrid, f: Frame, b: WingBuild, w: WingPose, ink
     const t = best / span;
     return t < 0.28 ? ink.coverts.lit : t < 0.62 ? ink.coverts.mid : ink.coverts.shade;
   });
-}
-
-/** Where a wing's wrist lands, for anything that hangs off it. */
-export function wristOf(f: Frame, b: WingBuild, w: WingPose): Pt {
-  return wingLayout(f, b, w).wrist;
 }
 
 function segDist(p: Pt, a: Pt, b: Pt): number {

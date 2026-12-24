@@ -38,8 +38,8 @@ import {
 import type { Look } from '../heroes/looks';
 import { CROW_WINGS, type WingPosition } from './crow-wings';
 import {
-  despeckle, fillPoly, paintWing, place, rimOutline, shadedEllipse, stroke, turn,
-  type Edge3, type Frame, type Pt, type Ramp, type Rim, type WingBuild, type WingInk, type WingPose,
+  despeckle, fillPoly, paintWing, place, rimOutline, shadedEllipse, stroke,
+  type Edge3, type Frame, type Pt, type Ramp, type Rim, type WingBuild, type WingInk,
 } from './bird-paint';
 
 // ── Kinds and frames ─────────────────────────────────────────────────────────
