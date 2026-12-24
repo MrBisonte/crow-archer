@@ -2,7 +2,7 @@
  * The heroes still on the three-frame stride, checked as data (see
  * grid-testkit.ts for why). A hero rebuilt on the pose contract leaves this
  * table for a test file of its own beside its module; the archer's is
- * `heroes/archer.test.ts`.
+ * `heroes/archer.test.ts`, the knight's `heroes/knight.test.ts`.
  *
  * The `before` counts are the filled-cell totals measured on the commit this
  * detail pass was cut from. They are what makes "the sprite got more detailed"
@@ -15,9 +15,7 @@ import { describe, expect, it } from 'vitest';
 import {
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
-  KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
-  type KnightKind,
 } from './character-grids';
 import { ANIM_FRAMES, type AnimFrame, type PixelGrid } from './pixel-grid';
 import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
@@ -29,9 +27,6 @@ installStubCanvas();
 
 /** A caller-supplied trim colour, standing in for a team or a theme colour. */
 const TRIM = '#39FF14';
-
-/** Every palette the knight's grid is built against. */
-const KNIGHT_KINDS: readonly KnightKind[] = ['normal', 'fireSword'];
 
 /** One hero, one frame, one palette: exactly what a renderer asks a builder for. */
 interface HeroCase {
@@ -73,12 +68,6 @@ const HEROES: readonly HeroCase[] = ([
   { name: 'wizard', sprite: WIZARD_SPRITE, build: (f) => buildWizardGrid(f, TRIM), before: 320 },
   { name: 'ranger', sprite: RANGER_SPRITE, build: (f) => buildRangerGrid(f, TRIM), before: 350 },
   { name: 'sapper', sprite: SAPPER_SPRITE, build: (f) => buildSapperGrid(f, TRIM), before: 380 },
-  ...KNIGHT_KINDS.map((kind) => ({
-    name: `knight|${kind}`,
-    sprite: KNIGHT_SPRITE,
-    build: (f: AnimFrame) => buildKnightGrid(kind, f, TRIM),
-    before: 440,
-  })),
 ] satisfies readonly HeroSpec[]).flatMap((h) =>
   ANIM_FRAMES.map((frame) => ({
     name: `${h.name}|${frame}`,
@@ -96,9 +85,6 @@ describe('hero pixel grids', () => {
     const expected = new Set<string>();
     for (const hero of ['wizard', 'ranger', 'sapper']) {
       for (const frame of ANIM_FRAMES) expected.add(`${hero}|${frame}`);
-    }
-    for (const kind of KNIGHT_KINDS) {
-      for (const frame of ANIM_FRAMES) expected.add(`knight|${kind}|${frame}`);
     }
     expect(new Set(HEROES.map((h) => h.name))).toEqual(expected);
   });

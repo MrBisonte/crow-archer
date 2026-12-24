@@ -32,6 +32,7 @@ import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
 import { drawCharacter, headroom } from '../render/characters';
 import { Motion, selectPose, type Attack } from '../render/pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
+import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { lookFor } from '../render/heroes/looks';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
@@ -505,7 +506,7 @@ export class MatchView {
         hitFlash: 0,
         motion: moved > 0 ? Motion.MOVING : Motion.STILL,
         hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
-        attack: attackOf(character, ability, now),
+        attack: attackOf(character, ability, now, visual.swing),
         downSecs: down === undefined ? Infinity : (now - down) / 1000,
       },
       loopT,
@@ -915,19 +916,30 @@ export function rawInputFrom(keys: Record<string, boolean>, aim: AimInput, gate:
 
 /**
  * Where a body is in its attack, read off the third-ability phase the wire
- * carries.
+ * carries and, for the knight, the swing progress.
  *
- * Only the archer's power draw crosses the wire. An ordinary shot carries no
+ * The archer's power draw crosses the wire; an ordinary shot carries no
  * state, so a networked archer shows the release of a power shot and not the
- * release of a plain one.
+ * release of a plain one. The knight's charge crosses as its wind-up and its
+ * dash, and his thrust as `swing`, 0 when not swinging.
  */
-export function attackOf(character: CharacterKind, ability: BodyAbility, now: number): Attack {
+export function attackOf(character: CharacterKind, ability: BodyAbility, now: number, swing: number): Attack {
+  if (character === 'knight') return knightAttack(knightChargeOf(ability, now), swing);
   if (character !== 'archer') return { stage: 'none' };
   if (ability.phase === AbilityPhase.WINDING) {
     return { stage: 'windup', frac: clamp01(phaseAge(ability, now, FIGURES.ARCHER_DRAW_MAX_SECS)) };
   }
   if (ability.previous === AbilityPhase.WINDING) return { stage: 'release', secsAgo: (now - ability.since) / 1000 };
   return { stage: 'none' };
+}
+
+/** The knight's charge, from his third-ability phase: held, dashing, or neither. */
+function knightChargeOf(ability: BodyAbility, now: number): KnightCharge {
+  if (ability.phase === AbilityPhase.WINDING) {
+    return holdingCharge(clamp01(phaseAge(ability, now, FIGURES.KNIGHT_CHARGE_MAX_HOLD_SECS)));
+  }
+  if (ability.phase === AbilityPhase.SURGING) return DASHING;
+  return CHARGE_READY;
 }
 
 function blankInput(): RawInput {

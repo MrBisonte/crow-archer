@@ -82,10 +82,13 @@ import {
   ARCHER_SPRITE,
   WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
-  KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
   SPRITE_ORIGIN_ROW,
 } from '../render/character-grids';
+import { KNIGHT_ARTS, KNIGHT_ORIGIN_ROW, KNIGHT_SPRITE } from '../render/heroes/knight';
+import { knightAttack, CHARGE_READY, DASHING, holdingCharge } from '../render/heroes/knight-attack';
+import { paintKnightWeapon } from '../render/knight-weapon';
+import { SPEAR_THRUST } from '../sim/weapons';
 import { paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
@@ -1723,7 +1726,18 @@ const CHAR_PANELS = [
               passive: 'Focus: 3 points buy your bolts and blinks' } },
   { char:'knight', key:'K', color:'#C8C8E8', bg:'rgba(150,160,200,0.10)',dim:'#2a2a4a',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.hard,
-    preview: (frame) => ({ grid: buildKnightGrid('normal', frame, SP_TRIM.knightNormal), sprite: KNIGHT_SPRITE, key: `knight|normal|${frame}` }),
+    // Posed (see src/render/pose.ts). The spear is held behind the shield, so
+    // the panel paints it under the body.
+    preview: (frame, pose) => ({
+      grid: KNIGHT_ARTS.normal.grid(pose, SP_TRIM.knightNormal, lookFor('knight')), sprite: KNIGHT_SPRITE,
+      key: `knight|${lookFor('knight')}|${poseKey(pose)}`, originRow: KNIGHT_ORIGIN_ROW,
+    }),
+    weaponLayer: 'under',
+    paintWeapon: (c, v) => paintKnightWeapon(c, {
+      aim: v.aim, push: v.act ? Math.sin(v.act.thrust * Math.PI) * KNIGHT_PREVIEW_THRUST : 0,
+      weapon: { kind: 'spear', reach: KNIGHT_PREVIEW_REACH, tip: 'steel' },
+      rig: KNIGHT_ARTS.normal.rig(v.pose, lookFor('knight')), wash: (colour) => colour,
+    }),
     hook: 'Armoured brawler', range: 1, damage: 3,
     skills: { main: 'Long spear at melee reach, hits twice',
               secondary: 'Whirlwind that breaks the tiles around you',
@@ -12310,7 +12324,9 @@ function drawKnight() {
   const telegraph = knightChargeTelegraph();
   if (telegraph) drawKnightChargeTelegraph(ctx, telegraph);
 
-  ctx.save(); ctx.translate(px, py - leapLiftPx()); ctx.scale(f, 1);
+  // Whole pixels: the body and the spear are plotted on one cell lattice, and a
+  // fractional origin would blur every cell edge of the spear.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py - leapLiftPx())); ctx.scale(f, 1);
 
   // Ground shadow. Drawn at the ground rather than at the body: the leap
   // lifts the whole transform, and a shadow that rises with him is the exact
@@ -12323,91 +12339,66 @@ function drawKnight() {
               4 - 1.6 * (lift / CONFIG.knightLeapArcPx), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bob      = Math.sin(player.walkPhase || 0) * 1.2;
   const fsActive = inv.knightFireSwordTimer > 0;
   const swing    = knightSpearSwing > 0 ? 1 - knightSpearSwing / CONFIG.knightSpearSwingDuration : -1;
+  const flashOn  = playerHitFlash > 0 && Math.floor(playerHitFlash * 20) % 2 === 0;
+  const wash     = (c) => (flashOn ? '#ffffff' : c);
 
-  // Pixel-art body (see buildKnightGrid). bob is rounded to a whole pixel so
-  // the sprite blit stays on-grid instead of a blurred sub-pixel position.
+  // The body in this frame's pose (see src/render/heroes/knight.ts): a walk,
+  // an idle breath, the charge's wind-up and lunge, the thrust, or a recoil
+  // behind the shield, picked by the one rule a match uses too.
   const kKind = fsActive ? 'fireSword' : 'normal';
   const kTrim = fsActive ? SP_TRIM.knightFireSword : SP_TRIM.knightNormal;
-  const kFrame = animFrame3(player.walkPhase || 0);
-  const kgrid = buildKnightGrid(kKind, kFrame, kTrim);
-  const kSpriteDx = -(KNIGHT_SPRITE.w) / 2, kSpriteDy = -22 + Math.round(bob);
-  const kCanvas = spriteCanvas(`knight|${kKind}|${kTrim}|${kFrame}`, kgrid, KNIGHT_SPRITE.w, KNIGHT_SPRITE.h);
-  ctx.drawImage(kCanvas, kSpriteDx, kSpriteDy);
+  const kArt  = KNIGHT_ARTS[kKind];
+  const kPose = knightPose();
+  const kLook = lookFor('knight');
+  const kRig  = kArt.rig(kPose, kLook);
+
+  // ── Weapon ───────────────────────────────────────────────────────────────
+  // Held in the far hand and out from behind the shield, so it goes down
+  // before the body. One painter, shared with a match and the select screen.
+  const spearAng = mirrorAngle(player.aimAngle, f);
+  paintKnightWeapon(ctx, {
+    aim: spearAng,
+    // The thrust's reach, the curve the swing has always run along.
+    push: swing >= 0 ? Math.sin(Math.min(swing, 1) * Math.PI) * SPEAR_THRUST : 0,
+    weapon: fsActive
+      ? { kind: 'fireSword', blade: TALENTS.stat('longReach') * CONFIG.knightFireSwordRangeMult * 0.55, t: loopT }
+      : { kind: 'spear', reach: TALENTS.stat('longReach'), tip: swing >= 0.2 && swing < 0.72 ? 'flash' : 'steel' },
+    rig: kRig,
+    wash,
+  });
+
+  const body = heroCanvas(kArt, kPose, kTrim, kLook, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Bloodlust, over the helm. Painted inside the mirrored transform, which is
   // safe only because the badge is symmetric about the body's centre — an
   // asymmetric tell here would flip with his heading and read as part of the
-  // aim rather than as a status.
+  // aim rather than as a status. Raised by the rows the posed body stands taller.
+  ctx.save();
+  ctx.translate(0, -KNIGHT_HEADROOM);
   paintBloodlust(ctx, {
     stacks: bloodlustStacks(knightBloodlust),
     t: loopT,
     wash: (c) => c,
   });
-
-  // ── Weapon ───────────────────────────────────────────────────────────────
-  const spearAng = mirrorAngle(player.aimAngle, f);
-  // Thrust extension: peak offset = 22px forward, covers the full swing duration
-  const thrustOffset = swing >= 0
-    ? Math.sin(Math.min(swing, 1) * Math.PI) * 22 : 0;
-
-  ctx.save();
-  ctx.translate(Math.cos(spearAng) * thrustOffset, Math.sin(spearAng) * thrustOffset);
-  ctx.rotate(spearAng);
-
-  if (fsActive) {
-    // Fire sword — broad blade, short, glowing
-    const sLen = TALENTS.stat('longReach') * CONFIG.knightFireSwordRangeMult * 0.55;
-    ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 14 + 5 * Math.sin(loopT * 10);
-    ctx.fillStyle = '#FF3300';
-    ctx.fillRect(4, -4, sLen, 8);                // blade
-    ctx.fillStyle = '#FFB400';
-    ctx.fillRect(4, -1.5, sLen * 0.85, 3);       // hot inner edge
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#888';
-    ctx.fillRect(0, -6, 5, 12);                  // crossguard
-    ctx.fillStyle = '#5a3a10';
-    ctx.fillRect(-10, -2, 12, 4);                // grip
-  } else {
-    // Spear — long shaft + leaf-tip
-    const sLen = TALENTS.stat('longReach') * 0.92;
-    ctx.strokeStyle = '#5a3a10'; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(sLen, 0); ctx.stroke();
-    // Cross-binding wraps
-    ctx.strokeStyle = '#3a2008'; ctx.lineWidth = 1.5;
-    [-4, 4, 12].forEach(x => {
-      ctx.beginPath(); ctx.moveTo(x, -3); ctx.lineTo(x, 3); ctx.stroke();
-    });
-    // Tip — leaf spearhead
-    const tipGlow = swing >= 0.2 && swing < 0.72;
-    ctx.fillStyle = tipGlow ? '#FFFFFF' : '#D0D0D8';
-    if (tipGlow) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-    ctx.beginPath();
-    ctx.moveTo(sLen - 2, -5);
-    ctx.lineTo(sLen + 16, 0);
-    ctx.lineTo(sLen - 2, 5);
-    ctx.closePath(); ctx.fill();
-    // Spear ferrule (butt end cap)
-    ctx.fillStyle = '#B0B0B8'; ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.moveTo(-10, -3); ctx.lineTo(-16, 0); ctx.lineTo(-10, 3);
-    ctx.closePath(); ctx.fill();
-  }
   ctx.restore();
+
+  // Rings and the guard sit round the chest the pose puts the body at.
+  const chestY = kRig.chest.y;
 
   // ── Cooldown/whirlwind ring ───────────────────────────────────────────────
   if (knightWhirlwindCD > 0 && knightWhirlwindTimer <= 0) {
     const fill = 1 - knightWhirlwindCD / CONFIG.knightWhirlwindCooldown;
     ctx.globalAlpha = 0.5;
     ctx.strokeStyle = '#6080A0'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, bob, 15, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   } else if (knightWhirlwindCD <= 0 && knightWhirlwindTimer <= 0) {
     ctx.globalAlpha = 0.4 + 0.2 * Math.sin(loopT * 4);
     ctx.strokeStyle = '#6080FF'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(0, bob, 15, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, 0, Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
@@ -12420,7 +12411,7 @@ function drawKnight() {
     const fill = 1 - knightBlockCD / TALENTS.stat('towerGuard');
     ctx.globalAlpha = 0.5;
     ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, bob, 19, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   } else if (playerShield) {
     const shP = loopT * 4;
@@ -12428,14 +12419,41 @@ function drawKnight() {
     ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
     ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, bob, 19 + Math.sin(shP * 1.3), spearAng - halfArc, spearAng + halfArc); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R + Math.sin(shP * 1.3), spearAng - halfArc, spearAng + halfArc); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
   ctx.restore();
 
-  // Outside the mirrored transform, so the bar never draws backwards.
-  if (knightCharge.on) drawChargeBar(px, py, knightChargeFrac());
+  // Outside the mirrored transform, so the bar never draws backwards. Above
+  // the posed body's head, which stands fourteen rows taller than before.
+  if (knightCharge.on) drawChargeBar(px, py, knightChargeFrac(), -34 - KNIGHT_HEADROOM);
+}
+
+/** Rows the posed knight stands taller than the old 30x36 frame, for anything drawn over his head. */
+const KNIGHT_HEADROOM = KNIGHT_ORIGIN_ROW - SPRITE_ORIGIN_ROW;
+/** The whirlwind cooldown ring and the block guard round the posed body, 1.4x the old radii. */
+const KNIGHT_RING_R = 21;
+const KNIGHT_GUARD_R = 27;
+
+/**
+ * The pose the knight is drawn in this frame, from the state the run keeps.
+ *
+ * Single player has no fall to draw: a run that loses its last hit point goes
+ * straight to the game-over screen, so the knight here is always alive.
+ */
+function knightPose() {
+  const charge = knightCharge.on ? holdingCharge(knightChargeFrac())
+    : knightDash.timer > 0 ? DASHING : CHARGE_READY;
+  const swing = knightSpearSwing > 0 ? 1 - knightSpearSwing / CONFIG.knightSpearSwingDuration : 0;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack: knightAttack(charge, swing),
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /**
@@ -15386,8 +15404,38 @@ function _archerPreviewAct(t) {
   return { walking: true, draw: 0, recoil: 0, aim: 0 };
 }
 
+/**
+ * The knight's shop window: walk in, a quick thrust, then hold the charge
+ * behind the shield and lunge out of it, before walking on. Each step is a
+ * pose the game computes through `knightAttack`, the same rule play uses.
+ */
+function _knightPreviewAct(t) {
+  const u = t % 6.0;
+  const act = (walking, attack, thrust) => ({ walking, draw: 0, recoil: 0, aim: 0, attack, thrust });
+  if (u < 1.6) return act(true, NO_ATTACK, 0);
+  if (u < 2.0) return act(false, NO_ATTACK, 0);
+  // A thrust over the swing's own duration.
+  if (u < 2.35) {
+    const thrust = (u - 2.0) / 0.35;
+    return act(false, knightAttack(CHARGE_READY, thrust), thrust);
+  }
+  if (u < 2.8) return act(false, NO_ATTACK, 0);
+  // The charge held for a second and a half, then the lunge it lets go.
+  if (u < 4.3) return act(false, knightAttack(holdingCharge((u - 2.8) / 1.5), 0), 0);
+  if (u < 4.9) return act(false, knightAttack(DASHING, 0), 0);
+  return act(true, NO_ATTACK, 0);
+}
+
+/**
+ * The knight's spear in the panel, shortened from the 80 px it reaches in play:
+ * the panel draws at several times the game's scale, and a full spear runs
+ * out of the card and across the next one.
+ */
+const KNIGHT_PREVIEW_REACH = 38;
+const KNIGHT_PREVIEW_THRUST = 8;
+
 /** What each panel is doing in its window. Absent means "just walk". */
-const PREVIEW_ACTS = { archer: _archerPreviewAct };
+const PREVIEW_ACTS = { archer: _archerPreviewAct, knight: _knightPreviewAct };
 
 function _drawCharPreview(cx, cy, panel, t, scale) {
   const act = PREVIEW_ACTS[panel.char] ? PREVIEW_ACTS[panel.char](t) : null;
@@ -15398,13 +15446,18 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // Posed heroes read the routine as a pose; the rest read the stride frame.
   const pose = selectPose({
     life: ALIVE, hurt: UNHURT,
-    attack: !act ? NO_ATTACK : act.draw > 0 ? windup(act.draw) : act.recoil > 0 ? release(0) : NO_ATTACK,
+    // A routine that knows its own attack says so; the archer's is read off its draw.
+    attack: !act ? NO_ATTACK : act.attack ? act.attack
+      : act.draw > 0 ? windup(act.draw) : act.recoil > 0 ? release(0) : NO_ATTACK,
     motion: walking ? Motion.MOVING : Motion.STILL,
     walkPhase: t * 10, clock: t,
   });
   const { grid, sprite, key, originRow = SPRITE_ORIGIN_ROW } = panel.preview(walking ? animFrame3(t * 10) : 'mid', pose);
   const bob = Math.round(1.5 * Math.sin(t * 2));
   ctx.save(); ctx.translate(cx, cy + bob);
+  // A weapon held behind the body (the knight's spear, out from behind his
+  // shield) goes down first; every other weapon is painted over the body.
+  if (panel.weaponLayer === 'under') _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose);
   ctx.drawImage(
     spriteCanvas(`preview|${key}`, grid, sprite.w, sprite.h, scale),
     -(sprite.w * scale) / 2, -(sprite.h * scale) / 2,
@@ -15417,16 +15470,20 @@ function _drawCharPreview(cx, cy, panel, t, scale) {
   // The panel carries its own painter rather than this function branching on
   // the character: a hero whose weapon comes out of the grid is a new row in
   // CHAR_PANELS, not another arm on a chain here.
-  if (panel.paintWeapon) {
-    ctx.save();
-    ctx.translate(0, -(sprite.h * scale) / 2 + originRow * scale);
-    ctx.scale(scale, scale);
-    // No routine means no aim to follow, and forward is the only safe default:
-    // a hero must face the side he is aiming at, and this surface does not
-    // mirror the body. See docs/character-rebuild-playbook.md.
-    panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0, pose });
-    ctx.restore();
-  }
+  if (panel.weaponLayer !== 'under') _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose);
+  ctx.restore();
+}
+
+/** The panel's live weapon, at the body's origin and the panel's scale. */
+function _paintPreviewWeapon(panel, sprite, originRow, scale, act, t, pose) {
+  if (!panel.paintWeapon) return;
+  ctx.save();
+  ctx.translate(0, -(sprite.h * scale) / 2 + originRow * scale);
+  ctx.scale(scale, scale);
+  // No routine means no aim to follow, and forward is the only safe default:
+  // a hero must face the side he is aiming at, and this surface does not
+  // mirror the body. See docs/character-rebuild-playbook.md.
+  panel.paintWeapon(ctx, { act, t, aim: act ? act.aim : 0, pose });
   ctx.restore();
 }
 
