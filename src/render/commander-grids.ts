@@ -19,8 +19,8 @@
  */
 
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
-import { poseKey, type Pose, type WalkFrame, type IdleFrame, type AttackFrame, type DeathFrame } from './pose';
-import type { HeroArt } from './heroes/hero-art';
+import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
+import { memoGrids, type HeroArt } from './heroes/hero-art';
 import { along, limb, lineCells, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const COMMANDER_SPRITE = { w: 52, h: 52 } as const;
@@ -663,30 +663,12 @@ function buildCommander(pose: Pose): PixelGrid {
   return selectiveOutline(g, INK);
 }
 
-/**
- * Every commander grid built so far, keyed by the pose, which is everything
- * that varies. `stamps.get` returns a cached canvas without calling its
- * painter, so an unmemoized grid is built and thrown away every frame.
- */
-const _commanderGrids = new Map<string, PixelGrid>();
-
-/** The commander in a pose, built once and then reused. */
-export function commanderGrid(pose: Pose): PixelGrid {
-  const key = poseKey(pose);
-  let grid = _commanderGrids.get(key);
-  if (!grid) {
-    grid = buildCommander(pose);
-    _commanderGrids.set(key, grid);
-  }
-  return grid;
-}
-
-/** The commander, as posed art. He carries no team trim: the grid reads the pose alone. */
+/** The commander, as posed art. He carries no team trim: the argument is not read. */
 export const COMMANDER_ART: HeroArt<null> = {
   name: 'commander',
   sprite: COMMANDER_SPRITE,
   originRow: COMMANDER_ORIGIN_ROW,
-  grid: commanderGrid,
+  grid: memoGrids((pose) => buildCommander(pose)),
   rig: () => null,
 };
 

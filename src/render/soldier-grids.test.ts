@@ -17,11 +17,11 @@ import { ALL_POSES, poseKey, type Pose } from './pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
 import { unknownLetters } from './enemy-paint';
 import {
-  SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierGrid, soldierPalette,
+  SOLDIER_ART, SOLDIER_ORIGIN_ROW, SOLDIER_PALETTES, SOLDIER_SPRITE, SOLDIER_STAMPS, soldierPalette,
 } from './soldier-grids';
 import { COMMANDER_COLOURS } from './commander-grids';
 
-const grid = (kind: SoldierKind, pose: Pose): PixelGrid => soldierGrid(kind, pose);
+const grid = (kind: SoldierKind, pose: Pose): PixelGrid => SOLDIER_ART[kind].grid(pose, '');
 
 /** The row the soles stand on. */
 const SOLE = SOLDIER_ORIGIN_ROW + 6;
@@ -128,6 +128,13 @@ describe('the soldiers, posed', () => {
         const last = grid(kind, { kind: 'death', frame: 3 });
         expect(topRow(last)).toBeGreaterThanOrEqual(18);
         expect(last[SOLE]!.some((c) => c !== null)).toBe(true);
+      });
+
+      it('wears no team trim: the trim argument changes nothing', () => {
+        for (const pose of ALL_POSES) {
+          expect(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#39FF14')), poseKey(pose))
+            .toBe(JSON.stringify(SOLDIER_ART[kind].grid(pose, '#E0301E')));
+        }
       });
 
       it('is built once per pose, then reused', () => {

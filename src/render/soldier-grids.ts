@@ -25,8 +25,8 @@
 
 import { SOLDIER_KINDS, type SoldierKind } from '../sim/soldiers';
 import { makePixelGrid, pixelRect, setPixel, selectiveOutline, type PixelGrid } from './pixel-grid';
-import { poseKey, type Pose, type WalkFrame, type IdleFrame, type AttackFrame, type DeathFrame } from './pose';
-import type { HeroArt } from './heroes/hero-art';
+import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from './pose';
+import { memoGrids, type HeroArt } from './heroes/hero-art';
 import { along, layDown, limb, shaft, stamp, type Cell, type Palette, type Ramp } from './enemy-paint';
 
 export const SOLDIER_SPRITE = { w: 32, h: 36 } as const;
@@ -855,31 +855,13 @@ function buildSoldier(kind: SoldierKind, pose: Pose): PixelGrid {
   return selectiveOutline(g, INK);
 }
 
-/**
- * Every soldier grid built so far, keyed by kind and pose, which is everything
- * that varies. `stamps.get` returns a cached canvas without calling its
- * painter, so an unmemoized grid is built and thrown away every frame.
- */
-const _soldierGrids = new Map<string, PixelGrid>();
-
-/** A soldier kind in a pose, built once and then reused. */
-export function soldierGrid(kind: SoldierKind, pose: Pose): PixelGrid {
-  const key = `${kind}|${poseKey(pose)}`;
-  let grid = _soldierGrids.get(key);
-  if (!grid) {
-    grid = buildSoldier(kind, pose);
-    _soldierGrids.set(key, grid);
-  }
-  return grid;
-}
-
-/** One soldier kind as posed art. Soldiers carry no team trim: the grid reads the pose alone. */
+/** One soldier kind as posed art, one cache per kind. Soldiers carry no team trim: the argument is not read. */
 function soldierArt(kind: SoldierKind): HeroArt<null> {
   return {
     name: `soldier-${kind}`,
     sprite: SOLDIER_SPRITE,
     originRow: SOLDIER_ORIGIN_ROW,
-    grid: (pose) => soldierGrid(kind, pose),
+    grid: memoGrids((pose) => buildSoldier(kind, pose)),
     rig: () => null,
   };
 }

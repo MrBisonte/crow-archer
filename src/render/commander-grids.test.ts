@@ -11,11 +11,11 @@ import { ALL_POSES, poseKey, type Pose } from './pose';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
 import { unknownLetters } from './enemy-paint';
 import {
-  COMMANDER_COLOURS, COMMANDER_ORIGIN_ROW, COMMANDER_SPRITE, COMMANDER_STAMPS, commanderGrid,
+  COMMANDER_ART, COMMANDER_COLOURS, COMMANDER_ORIGIN_ROW, COMMANDER_SPRITE, COMMANDER_STAMPS,
 } from './commander-grids';
 import { SOLDIER_SPRITE } from './soldier-grids';
 
-const grid = (pose: Pose): PixelGrid => commanderGrid(pose);
+const grid = (pose: Pose): PixelGrid => COMMANDER_ART.grid(pose, '');
 
 /** The row the hooves stand on. */
 const HOOF = COMMANDER_ORIGIN_ROW + 10;
@@ -113,6 +113,12 @@ describe('the commander, posed', () => {
   it('goes down: the last death frame is low on the ground', () => {
     expect(topRow(grid({ kind: 'death', frame: 0 }))).toBeLessThan(12);
     expect(topRow(grid({ kind: 'death', frame: 3 }))).toBeGreaterThanOrEqual(24);
+  });
+
+  it('wears no team trim: the trim argument changes nothing', () => {
+    const pose = ALL_POSES[0]!;
+    expect(JSON.stringify(COMMANDER_ART.grid(pose, '#39FF14')))
+      .toBe(JSON.stringify(COMMANDER_ART.grid(pose, '#E0301E')));
   });
 
   it('is built once per pose, then reused', () => {
