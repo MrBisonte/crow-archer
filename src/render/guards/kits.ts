@@ -7,18 +7,18 @@
  *
  * ```
  * kind          the militia
- * archer        hood, padded jack, back quiver
+ * archer        hood, linen jack, back quiver
  * foot_soldier  iron cap, spear, round shield
- * priest        hood, brown habit, lantern staff
+ * priest        hood, undyed habit, lantern staff
  * ```
  */
 
 import { setPixel, pixelRect, type PixelGrid } from '../pixel-grid';
 import type { Pose } from '../pose';
 import type { AttackStance, Body } from './figure';
-import { ball, rod } from './paint';
-import { limb, ramp, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
-import { CROSS_RED, CROSS_SHADE } from './palettes';
+import { ball } from './paint';
+import { limb, ramp, rod, segment, tone, type Cell, type Palette, type Ramp } from '../paint-kit';
+import { BOWSTRING, CROSS_RED, CROSS_SHADE } from './palettes';
 import { HABIT, HOOD, IRON_CAP, JACK, paintHand, type Head } from './parts';
 
 /** Everything a kit's painters read. Shoulders are already moved by the pose. */
@@ -73,8 +73,6 @@ const swungArm = (from: Cell, swing: number): Arm => ({
 
 // ── The bow ─────────────────────────────────────────────────────────────────
 
-const STRING = '#E2D8BC';
-
 /**
  * A bow gripped at `grip`, `half` rows each side, its tips bent `bend`
  * columns back toward the archer. The string runs tip to tip, or to `nock`
@@ -83,7 +81,7 @@ const STRING = '#E2D8BC';
 function paintBow(g: PixelGrid, pal: Palette, grip: Cell, half: number, bend: number, nock: Cell | null): void {
   const at = (k: number): Cell => ({ x: grip.x - Math.round(bend * (k / half) ** 2), y: grip.y + k });
   const top = at(-half), bottom = at(half);
-  const string: Ramp = { lit: STRING, body: STRING, dark: STRING };
+  const string: Ramp = { lit: BOWSTRING, body: BOWSTRING, dark: BOWSTRING };
   if (nock) {
     segment(g, top, nock, 2, string);
     segment(g, nock, bottom, 2, string);
@@ -114,9 +112,11 @@ export function paintArrow(g: PixelGrid, pal: Palette, nock: Cell, length: numbe
 }
 
 /**
- * A quiver from its mouth to its base, three cells across, with two
- * fletchings standing out of the mouth: one in the trim and a longer one in
- * the cream cloth, each two columns wide.
+ * A quiver from its mouth to its base, three cells across, bound in dark
+ * leather at both ends, each band two rows deep. It has no brass on it: it
+ * hangs beside the rank studs, and gold there would be miscounted. Two
+ * fletchings stand out of the mouth side by side, one in the trim and a longer
+ * one in the pale cloth, each two columns wide on a shaft two rows long.
  */
 export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell): void {
   const n = Math.max(Math.abs(base.x - mouth.x), Math.abs(base.y - mouth.y), 1);
@@ -124,11 +124,9 @@ export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell)
     x: Math.round(mouth.x + ((base.x - mouth.x) * k) / n),
     y: Math.round(mouth.y + ((base.y - mouth.y) * k) / n),
   });
-  for (const [dx, len, fl] of [[0, 5, 'C'], [-1, 4, '*']] as const) {
-    for (let k = 1; k <= len; k++) {
-      const c = at(-k);
-      pixelRect(g, c.x + dx, c.y, 2, 1, tone(pal, k > 1 ? fl : 'R'));
-    }
+  for (const [dx, len, fl] of [[-1, 7, 'C'], [-3, 5, '*']] as const) {
+    pixelRect(g, mouth.x + dx, mouth.y - 2, 2, 2, tone(pal, 'R'));
+    pixelRect(g, mouth.x + dx, mouth.y - len, 2, len - 2, tone(pal, fl));
   }
   for (let k = 0; k <= n; k++) {
     const c = at(k);
@@ -136,10 +134,7 @@ export function paintQuiver(g: PixelGrid, pal: Palette, mouth: Cell, base: Cell)
     setPixel(g, c.x, c.y, tone(pal, 'l'));
     setPixel(g, c.x + 1, c.y, tone(pal, 'm'));
   }
-  pixelRect(g, at(0).x - 1, at(0).y, 3, 1, tone(pal, 'M'));
-  const band = at(Math.round(n * 0.6));
-  pixelRect(g, band.x - 1, band.y, 3, 1, tone(pal, 'g'));
-  pixelRect(g, at(n).x - 1, at(n).y, 3, 1, tone(pal, 'M'));
+  for (const c of [at(0), at(1), at(n - 1), at(n)]) pixelRect(g, c.x - 1, c.y, 3, 1, tone(pal, 'M'));
 }
 
 /** The archer's bow hand and draw hand on each attack frame, from the shoulders. */
@@ -196,7 +191,7 @@ const ARCHER: Kit = {
     // the moment before it lands. The string is two rows thick under the
     // stave, and goes down first so the stave's tips close over its ends.
     const lift = falling === 'falling' ? 3 : 0;
-    pixelRect(g, 14, floor - lift - 1, 17, 2, STRING);
+    pixelRect(g, 14, floor - lift - 1, 17, 2, BOWSTRING);
     for (let x = 14; x <= 30; x++) {
       const bow = Math.round(Math.sin(((x - 14) / 16) * Math.PI) * 2);
       setPixel(g, x, floor - lift - 2 - bow, tone(pal, 'R'));
@@ -208,22 +203,20 @@ const ARCHER: Kit = {
 // ── The foot soldier ────────────────────────────────────────────────────────
 
 /**
- * The militia's round shield: planks, the trim as a band three rows deep, the
+ * The militia's round shield: plain wood, the trim as a band three rows deep, the
  * same rows the boss covers, shaded at its far end, an iron rim and boss.
  */
 export function paintRoundShield(g: PixelGrid, pal: Palette, c: Cell): void {
   ball(g, c.x, c.y, 4.6, 5.6, tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'v'), tone(pal, 'V'));
   ball(g, c.x, c.y, 3.6, 4.6, tone(pal, 'R'), tone(pal, 'r'), tone(pal, 'r'), tone(pal, 'q'));
-  // Plank seams, two cells long each, so they survive the scale.
-  for (const dy of [-2, 2]) pixelRect(g, c.x - 3, c.y + dy, 2, 1, tone(pal, 'q'));
   pixelRect(g, c.x - 3, c.y - 1, 5, 3, tone(pal, '*'));
   pixelRect(g, c.x + 2, c.y - 1, 2, 3, tone(pal, '#'));
   ball(g, c.x + 0.5, c.y + 0.5, 1.6, 1.6, tone(pal, 'Z'), tone(pal, 'z'), tone(pal, 'v'), tone(pal, 'V'));
 }
 
 /** A spear whose head is at `tip`, its shaft running back through `hand` to `butt`. */
-function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
-  rod(g, butt, tip, tone(pal, 'R'), tone(pal, 'q'));
+export function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
+  rod(g, butt, tip, [tone(pal, 'R'), tone(pal, 'q')], 1);
   const dx = tip.x - butt.x, dy = tip.y - butt.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
@@ -236,7 +229,9 @@ function paintSpear(g: PixelGrid, pal: Palette, butt: Cell, tip: Cell): void {
       setPixel(g, Math.round(cx + ox * (j - 1)), Math.round(cy + oy * (j - 1)), tone(pal, j === 0 ? 'Z' : 'z'));
     }
   }
-  setPixel(g, Math.round(tip.x - ux * 1), Math.round(tip.y - uy * 1), tone(pal, 'v'));
+  // The socket, two cells of darker steel back down the shaft.
+  const back = (k: number): Cell => ({ x: Math.round(tip.x - ux * k), y: Math.round(tip.y - uy * k) });
+  rod(g, back(1), back(2), [tone(pal, 'v'), tone(pal, 'V')], 1);
 }
 
 /** The spear on each attack frame: the hand from the far shoulder, levelled. */
@@ -313,15 +308,18 @@ const STAFF_LENGTH = 23;
 /** The lowest row the staff's top may sit on: the rows the lantern hook rises above it. */
 const STAFF_HEADROOM = 2;
 
-/** The staff head: a hook and a lantern hanging off it, lit. */
-function paintLantern(g: PixelGrid, pal: Palette, top: Cell, lit: 'dim' | 'bright'): void {
+/**
+ * The staff head: a hook and a lantern hanging off it, lit. The brass caps are
+ * two rows deep and the glass between them runs the lantern's full width, so
+ * no part of it is one cell across.
+ */
+export function paintLantern(g: PixelGrid, pal: Palette, top: Cell, lit: 'dim' | 'bright'): void {
   pixelRect(g, top.x, top.y - 2, 4, 2, tone(pal, 'q'));
   const at = add(top, 3, 0);
-  pixelRect(g, at.x - 1, at.y, 4, 1, tone(pal, 'g'));
-  pixelRect(g, at.x - 1, at.y + 1, 4, 4, tone(pal, 'm'));
-  pixelRect(g, at.x, at.y + 1, 2, 3, tone(pal, lit === 'bright' ? '!' : '?'));
-  pixelRect(g, at.x - 1, at.y + 5, 4, 1, tone(pal, 'g'));
-  if (lit === 'bright') paintGlow(g, pal, add(at, 1, 2), 2);
+  pixelRect(g, at.x - 1, at.y, 4, 2, tone(pal, 'g'));
+  pixelRect(g, at.x - 1, at.y + 2, 4, 3, tone(pal, '!'));
+  pixelRect(g, at.x - 1, at.y + 5, 4, 2, tone(pal, 'g'));
+  if (lit === 'bright') paintGlow(g, pal, add(at, 1, 3), 2);
 }
 
 /**
@@ -379,13 +377,13 @@ const PRIEST: Kit = {
     // side of the body, so the body painter has drawn it behind the torso and
     // the chest cross stays whole.
     if (cast && cast.glow !== 'none') paintGlow(s.g, s.pal, add(s.far, cast.hand.x, cast.hand.y - 2), 1);
-    rod(s.g, top, add(top, 0, STAFF_LENGTH), tone(s.pal, 'R'), tone(s.pal, 'q'));
+    rod(s.g, top, add(top, 0, STAFF_LENGTH), [tone(s.pal, 'R'), tone(s.pal, 'q')], 1);
     paintLantern(s.g, s.pal, top, cast?.glow === 'staff' ? 'bright' : 'dim');
     nearArm(s, arm);
   },
   dropped(g, pal, floor, falling) {
     const y = falling === 'falling' ? floor - 3 : floor;
-    rod(g, { x: 12, y }, { x: 30, y: y - 1 }, tone(pal, 'R'), tone(pal, 'q'));
+    rod(g, { x: 12, y }, { x: 30, y: y - 1 }, [tone(pal, 'R'), tone(pal, 'q')], 1);
     paintLantern(g, pal, { x: 26, y: y - 6 }, 'dim');
   },
 };

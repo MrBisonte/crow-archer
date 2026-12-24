@@ -1,6 +1,6 @@
 /**
- * The drawing primitives only the guards use: rods and shaded balls. Stamps,
- * limbs, ramps and the quarter turn for a fallen body are `../paint-kit.ts`'s.
+ * The drawing primitive only the guards use: a shaded ball. Stamps, limbs,
+ * rods, ramps and the quarter turn for a fallen body are `../paint-kit.ts`'s.
  *
  * Everything is in grid cells, lit from the upper left. A palette is a map
  * from one letter to one `#rrggbb` colour; a part is drawn once in letters and
@@ -8,15 +8,6 @@
  */
 
 import { setPixel, type PixelGrid } from '../pixel-grid';
-import { segment, type Cell } from '../paint-kit';
-
-/**
- * A shaft two cells thick: a spear, a lance, a staff. One cell would be
- * deleted by the canvas scaling down, so the floor is two, lit and dark.
- */
-export function rod(g: PixelGrid, a: Cell, b: Cell, lit: string, dark: string): void {
-  segment(g, a, b, 2, { lit, body: dark, dark });
-}
 
 /**
  * A filled ellipse in four tones, lit from the upper left: `hi` on the cap of

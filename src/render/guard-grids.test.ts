@@ -13,7 +13,8 @@ import { describe, expect, it } from 'vitest';
 
 import { GUARD_KINDS, MAX_RANK, type GuardKind } from '../sim/guards';
 import { countFilled, gridSize, invalidColours, raggedRows } from './grid-testkit';
-import type { PixelGrid } from './pixel-grid';
+import { BASTION_TILE_GRID, paintBastionGround } from './bastion-tiles';
+import { luma, makePixelGrid, type PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey, type Pose } from './pose';
 import {
   CROSS_RED, GUARD_ORIGIN_ROWS, GUARD_SPRITES, RANK_GOLD, clampRank, guardGrid, guardKey,
@@ -257,6 +258,46 @@ describe('guard grids', () => {
       }
       expect(rows, `${poseKey(pose)} spearhead rows`).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  describe('on the bastion floor', () => {
+    /** Every seed the ground painter tells apart: its moduli 3 to 8 repeat after 840. */
+    const FLOOR_SEEDS = 840;
+    /** Brightness steps, of 255, between the cloth and the floor. */
+    const CLEAR_OF_FLOOR = 80;
+    const mean = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+    /** The mean brightness of the floor the game paints. */
+    const floor = mean(Array.from({ length: FLOOR_SEEDS }, (_, seed) => {
+      const tile = makePixelGrid(BASTION_TILE_GRID, BASTION_TILE_GRID);
+      paintBastionGround(tile, seed);
+      return mean(tile.flatMap((r) => r.flatMap((c) => (c ? [luma(c)] : []))));
+    }));
+
+    it.each(KINDS)('dresses %s in cloth far brighter than the floor, in every pose', (kind) => {
+      const pal = paletteFor(kind, TRIM);
+      const cloth = new Set([pal.C!, pal.c!, pal.d!, pal.D!]);
+      for (const pose of ALL_POSES) {
+        const cells = guardGrid(kind, pose, 0, TRIM).flatMap((r) => r.flatMap((c) => (c !== null && cloth.has(c) ? [luma(c)] : [])));
+        expect(cells.length, `${poseKey(pose)} shows cloth`).toBeGreaterThan(20);
+        expect(mean(cells) - floor, poseKey(pose)).toBeGreaterThan(CLEAR_OF_FLOOR);
+      }
+    });
+
+    /** The heroes' trims, which the retinue wears (`SP_TRIM` in `legacy/game.js`). */
+    const HERO_TRIMS = ['#39FF14', '#FFB400', '#FFCC00', '#FF7A1A', '#3A5CC8', '#CC3300'];
+
+    it.each(KINDS)('keeps the cloth of %s apart from steel, skin, the rank gold and every trim', (kind) => {
+      // Straight distance between two colours, channel by channel.
+      const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      const apart = (a: string, b: string): number => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]!));
+      for (const trim of HERO_TRIMS) {
+        const pal = paletteFor(kind, trim);
+        for (const cloth of ['C', 'c', 'd', 'D'])
+          for (const other of ['Z', 'z', 'v', 'V', 'S', 's', 'k', '+', '*', '#'])
+            expect(apart(pal[cloth]!, pal[other]!), `${cloth} ${pal[cloth]} beside ${other} ${pal[other]}`).toBeGreaterThanOrEqual(28);
+      }
+    });
   });
 
   it('shares no colour with the garrison: the soldiers and the commander', () => {

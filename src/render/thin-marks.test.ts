@@ -11,16 +11,19 @@ import { describe, expect, it } from 'vitest';
 import { makePixelGrid, type PixelGrid } from './pixel-grid';
 import { ALL_POSES, poseKey } from './pose';
 import { CROSS_RED, guardGrid } from './guard-grids';
-import { paintArrow, paintChestCross, paintQuiver, paintRoundShield } from './guards/kits';
-import { paintLance, paintSaddleCloth } from './guards/mounted';
-import { CROSS_SHADE, paletteFor } from './guards/palettes';
-import { HABIT, HOOD, IRON_CAP, JACK } from './guards/parts';
-import { SOLDIER_ART, soldierPalette } from './soldier-grids';
-import { COMMANDER_ART, COMMANDER_COLOURS } from './commander-grids';
-import { stamp } from './paint-kit';
+import { paintArrow, paintChestCross, paintLantern, paintQuiver, paintRoundShield, paintSpear } from './guards/kits';
+import { paintLance, paintSaddleCloth, paintStirrup } from './guards/mounted';
+import { BOWSTRING, CROSS_SHADE, paletteFor } from './guards/palettes';
+import { HABIT, HOOD, IRON_CAP, JACK, paintSkirt } from './guards/parts';
+import {
+  SOLDIER_ART, SOLDIER_STAMPS, paintBow, paintDropped, paintQuiver as paintBowmanQuiver, paintSword, paintTrunk, soldierPalette,
+} from './soldier-grids';
+import {
+  COMMANDER_ART, COMMANDER_COLOURS, COMMANDER_STAMPS, paintCape, paintFallenBanner, paintRiderBody, paintSaddle,
+  paintStirrup as paintGoldStirrup, paintSword as paintArmingSword,
+} from './commander-grids';
+import { stamp, type Palette } from './paint-kit';
 
-/** The guards' bowstring colour, painted on nothing else. */
-const GUARD_STRING = '#E2D8BC';
 const TRIM = '#39FF14';
 
 /**
@@ -91,8 +94,8 @@ const GUARD_PAL = paletteFor('foot_soldier', TRIM);
 const MARK_COLOURS = [TRIM, GUARD_PAL['#']!, CROSS_RED, CROSS_SHADE] as const;
 
 /** One guard part painted alone on an empty grid, so nothing drawn later hides a cell of it. */
-const paintedAlone = (paint: (g: PixelGrid) => void): PixelGrid => {
-  const g = makePixelGrid(48, 41);
+const paintedAlone = (paint: (g: PixelGrid) => void, rows = 41): PixelGrid => {
+  const g = makePixelGrid(48, rows);
   paint(g);
   return g;
 };
@@ -117,8 +120,8 @@ describe('thin marks', () => {
   it('draws the guard archer\'s bowstring two cells thick in every pose, the dropped bow\'s too', () => {
     for (const pose of ALL_POSES) {
       const g = guardGrid('archer', pose, 0, TRIM);
-      expect(g.flat().includes(GUARD_STRING), `${poseKey(pose)} has a string`).toBe(true);
-      expectTwoThick(g, colourAt(g, GUARD_STRING), poseKey(pose));
+      expect(g.flat().includes(BOWSTRING), `${poseKey(pose)} has a string`).toBe(true);
+      expectTwoThick(g, colourAt(g, BOWSTRING), poseKey(pose));
     }
   });
 
@@ -149,6 +152,74 @@ describe('thin marks', () => {
       const reins = (x: number, y: number): boolean => x >= 34 && x <= 41 && y < 30 && g[y]?.[x] === leather;
       expect(g.some((r, y) => r.some((_, x) => reins(x, y))), `${poseKey(pose)} has reins`).toBe(true);
       expectTwoThick(g, reins, poseKey(pose));
+    }
+  });
+});
+
+/**
+ * The guards' details that are not in the trim, painted alone: the part, and
+ * the letters of the marks on it.
+ */
+const GUARD_DETAILS: Readonly<Record<string, { readonly grid: PixelGrid; readonly letters: string }>> = {
+  'jack: quilting, belt and buckle': { grid: paintedAlone((g) => stamp(g, JACK, 2, 2, GUARD_PAL)), letters: 'Ccdmg' },
+  'habit: cowl, folds and cord': { grid: paintedAlone((g) => stamp(g, HABIT, 2, 2, GUARD_PAL)), letters: 'HhCcd' },
+  'iron cap: lit pads of the coif': { grid: paintedAlone((g) => stamp(g, IRON_CAP.rows, 2, 2, GUARD_PAL)), letters: 'C' },
+  'lantern: hook, caps and glass': { grid: paintedAlone((g) => paintLantern(g, GUARD_PAL, { x: 10, y: 10 }, 'dim')), letters: 'qg!' },
+  'quiver: mouth, base and arrows': { grid: paintedAlone((g) => paintQuiver(g, GUARD_PAL, { x: 8, y: 12 }, { x: 11, y: 23 })), letters: 'MRC' },
+  'spear upright: socket': { grid: paintedAlone((g) => paintSpear(g, GUARD_PAL, { x: 8, y: 27 }, { x: 8, y: 5 })), letters: 'vV' },
+  'spear level: socket': { grid: paintedAlone((g) => paintSpear(g, GUARD_PAL, { x: 4, y: 20 }, { x: 24, y: 18 })), letters: 'vV' },
+  'stirrup': { grid: paintedAlone((g) => paintStirrup(g, GUARD_PAL, { x: 24, y: 29 })), letters: 'V' },
+};
+
+describe('guard details are two cells across at least, in both axes', () => {
+  it.each(Object.keys(GUARD_DETAILS))('%s', (part) => {
+    const { grid: g, letters } = GUARD_DETAILS[part]!;
+    // A pair of socket tones is one mark in two tones, lit and shaded, so it is judged as one.
+    const marks = letters === 'vV' ? ['vV'] : [...letters];
+    for (const mark of marks) {
+      const colours = [...mark].map((ch) => GUARD_PAL[ch]!);
+      const is = (x: number, y: number): boolean => colours.includes(g[y]?.[x] ?? '');
+      expect(g.some((r, y) => r.some((_, x) => is(x, y))), `${mark} is painted`).toBe(true);
+      expect(oneCellWide(g, is, NOTHING_OVER), mark).toEqual([]);
+    }
+  });
+
+  it('the round shield\'s wood has no seam across it', () => {
+    // Left of the centre and above the band the wood is lit. Its shade is on the lower right.
+    const at = { x: 12, y: 12 };
+    const g = paintedAlone((h) => paintRoundShield(h, GUARD_PAL, at));
+    const lit = g.slice(at.y - 5, at.y - 1).flatMap((r) => r.slice(at.x - 4, at.x));
+    expect(lit).toContain(GUARD_PAL.R);
+    expect(lit).not.toContain(GUARD_PAL.q);
+  });
+
+  it('the fold in a skirt, at every sway', () => {
+    // A jack hangs its skirt two rows and a habit six. The fold follows the
+    // sway down in steps, so it is measured across: two columns on each of its
+    // rows, and two rows or none.
+    for (const hem of [2, 6])
+      for (let sway = -2; sway <= 3; sway++) {
+        const g = paintedAlone((h) => paintSkirt(h, GUARD_PAL, { x: 14, y: 10 }, 10 + hem, sway));
+        // The front edge is shaded two cells deep from column 22 on. Left of it the shade is the fold.
+        const widths = g.map((r) => r.filter((c, x) => x < 22 && c === GUARD_PAL.d).length).filter((n) => n > 0);
+        expect(widths.length, `hem ${hem} sway ${sway} rows`).not.toBe(1);
+        expect(widths.every((n) => n === 2), `hem ${hem} sway ${sway} widths ${widths.join()}`).toBe(true);
+      }
+  });
+
+  it('the horse\'s bridle and hooves', () => {
+    const pal = paletteFor('knight', TRIM);
+    const coat = ['1', '2', '3', '4', '5', '6'].map((ch) => pal[ch]!);
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'walk' || p.kind === 'idle')) {
+      const g = guardGrid('knight', pose, 0, TRIM);
+      // The bridle is ahead of column 34. The lance and its pennon pass over it.
+      const bridle = (x: number, y: number): boolean => x >= 34 && g[y]?.[x] === pal.m;
+      expect(g.some((r, y) => r.some((_, x) => bridle(x, y))), `${poseKey(pose)} has a bridle`).toBe(true);
+      expect(oneCellWide(g, bridle, paintedOtherThan(g, coat)), `${poseKey(pose)} bridle`).toEqual([]);
+    }
+    // At rest no near leg passes over a far hoof.
+    for (const pose of ALL_POSES.filter((p) => p.kind === 'idle')) {
+      expect(oneAcross(guardGrid('knight', pose, 0, TRIM), pal['7']!), `${poseKey(pose)} hooves`).toEqual([]);
     }
   });
 });
@@ -270,7 +341,7 @@ describe('garrison marks are two cells across at least, in both axes', () => {
   /** The same, with the caparison's gold: over it are the crown, the rider and the reins. */
   const underRider = (): readonly string[] => [...underGold(), COMMANDER_COLOURS.G!, COMMANDER_COLOURS.g!];
 
-  it('the caparison\'s seams', () => {
+  it('the caparison\'s seam', () => {
     for (const pose of ALL_POSES) {
       const g = COMMANDER_ART.grid(pose, '');
       expect(oneCellWide(g, colourAt(g, COMMANDER_COLOURS.o!), paintedOtherThan(g, underGold())), poseKey(pose)).toEqual([]);
@@ -326,6 +397,110 @@ describe('garrison marks are two cells across at least, in both axes', () => {
         const mark = (x: number, y: number): boolean => fringe.has(`${x},${y}`) && g[y]?.[x] === colour;
         expect(oneCellWide(g, mark, NOTHING_OVER), `${poseKey(pose)} ${colour}`).toEqual([]);
       }
+    }
+  });
+});
+
+/** A mark of a garrison part: the letters of its palette it is painted in, judged as one mark. */
+interface PartMark { readonly grid: PixelGrid; readonly pal: Palette; readonly letters: string }
+
+const SPEARMAN = soldierPalette('spearman');
+const BOWMAN = soldierPalette('archer');
+const SKIRT = ['T', 't', 'u', 'U'] as const;
+const SEAT = { x: 25, y: 26 };
+/** The commander's rider at rest, for the parts that read how he sits. */
+const RIDER = {
+  lean: 0, slump: 0, hand: { x: 31, y: 26 }, blade: -1.35, mouth: 'shut', eye: 'open', cape: 2, pole: 0, sits: 'upright',
+} as const;
+/** The blade angles the garrison's swords are held at, over a half turn. */
+const BLADES = [-2.6, -2.1, -1.75, -1.35, -0.8, -0.25, 0, 0.55, 0.9, 1.5, 2.4] as const;
+
+/** Every small mark on the soldiers and the commander, its part painted alone. */
+const GARRISON_PARTS: Readonly<Record<string, PartMark>> = {
+  'soldier\'s belt': { grid: paintedAlone((g) => paintTrunk(g, { x: 0, y: 0 }, 0, 0, SPEARMAN, SKIRT)), pal: SPEARMAN, letters: 'Bb' },
+  'soldier\'s buckle': { grid: paintedAlone((g) => paintTrunk(g, { x: 0, y: 0 }, 0, 0, SPEARMAN, SKIRT)), pal: SPEARMAN, letters: 'G' },
+  'bowman\'s grip': { grid: paintedAlone((g) => paintBow(g, { grip: { x: 20, y: 18 }, nock: null, tilt: 0, arrow: false }, BOWMAN)), pal: BOWMAN, letters: 'b' },
+  'bowman\'s arrow fletching': { grid: paintedAlone((g) => paintBow(g, { grip: { x: 24, y: 17 }, nock: { x: 18, y: 16 }, tilt: 0, arrow: true }, BOWMAN)), pal: BOWMAN, letters: 'R' },
+  'bowman\'s quiver, red fletching': { grid: paintedAlone((g) => paintBowmanQuiver(g, { x: 0, y: 0 }, BOWMAN)), pal: BOWMAN, letters: 'Rr' },
+  'shieldman\'s dropped shield': { grid: paintedAlone((g) => paintDropped(g, 'shieldman', 34, SPEARMAN)), pal: SPEARMAN, letters: 'F' },
+  'commander\'s belt': { grid: paintedAlone((g) => { paintRiderBody(g, SEAT, RIDER, COMMANDER_COLOURS); }), pal: COMMANDER_COLOURS, letters: 'G' },
+  'commander\'s cape hem': { grid: paintedAlone((g) => paintCape(g, SEAT, RIDER, COMMANDER_COLOURS)), pal: COMMANDER_COLOURS, letters: 'G' },
+  'commander\'s stirrup': { grid: paintedAlone((g) => paintGoldStirrup(g, { x: 28, y: 35 }, COMMANDER_COLOURS)), pal: COMMANDER_COLOURS, letters: 'g' },
+  'commander\'s saddle edge': { grid: paintedAlone((g) => paintSaddle(g, SEAT, COMMANDER_COLOURS)), pal: COMMANDER_COLOURS, letters: 'g' },
+  'commander\'s saddle leather': { grid: paintedAlone((g) => paintSaddle(g, SEAT, COMMANDER_COLOURS)), pal: COMMANDER_COLOURS, letters: 'Bb' },
+  'fallen banner\'s gold edge': { grid: paintedAlone((g) => paintFallenBanner(g, { x: 25, y: 26 }, COMMANDER_COLOURS), 54), pal: COMMANDER_COLOURS, letters: 'G' },
+};
+
+/** The stamps that carry a mark, by the letters the mark is painted in. */
+const STAMP_MARKS: Readonly<Record<string, { readonly stamps: readonly (readonly string[])[]; readonly letters: string }>> = {
+  'soldiers\' mail': { stamps: SOLDIER_STAMPS, letters: 'L' },
+  'shield\'s chevron': { stamps: SOLDIER_STAMPS, letters: 'X' },
+  'commander\'s crown and bit': { stamps: COMMANDER_STAMPS, letters: 'Gg' },
+  'commander\'s mail': { stamps: COMMANDER_STAMPS, letters: 'L' },
+  'crown device on the banner and the caparison': { stamps: COMMANDER_STAMPS, letters: 'X' },
+  'horse\'s bridle': { stamps: COMMANDER_STAMPS, letters: 'B' },
+};
+
+describe('garrison details, each part painted alone, are two cells across at least', () => {
+  const inLetters = (g: PixelGrid, pal: Palette, letters: string) => (x: number, y: number): boolean =>
+    [...letters].some((ch) => g[y]?.[x] === pal[ch]);
+
+  it.each(Object.keys(GARRISON_PARTS))('%s', (part) => {
+    const { grid: g, pal, letters } = GARRISON_PARTS[part]!;
+    const is = inLetters(g, pal, letters);
+    expect(g.some((r, y) => r.some((_, x) => is(x, y))), 'is painted').toBe(true);
+    expect(oneCellWide(g, is, NOTHING_OVER)).toEqual([]);
+  });
+
+  it.each(Object.keys(STAMP_MARKS))('%s', (mark) => {
+    const { stamps, letters } = STAMP_MARKS[mark]!;
+    const thin = stamps.flatMap((rows, i) => {
+      const g: PixelGrid = rows.map((row) => [...row]);
+      return oneCellWide(g, (x, y) => letters.includes(g[y]?.[x] ?? '.'), NOTHING_OVER).map((at) => `stamp ${i} ${at}`);
+    });
+    expect(stamps.some((rows) => rows.some((row) => [...row].some((ch) => letters.includes(ch)))), 'is painted').toBe(true);
+    expect(thin).toEqual([]);
+  });
+
+  it('the points of the crown and of the crown device stand two columns apart', () => {
+    // A one-column gap is deleted like a one-column point, and the points close into a bar.
+    // The second row of each stamp crosses all three points.
+    const crowns = COMMANDER_STAMPS.map((rows) => rows[1]!).filter((points) => /[GX]/.test(points));
+    expect(crowns).toHaveLength(2);
+    for (const points of crowns) expect(points.replace(/^\.+|\.+$/g, ''), points).toMatch(/^(GG\.\.GG\.\.GG|XX\.\.XX\.\.XX)$/);
+  });
+
+  it('the folds in a soldier\'s skirt, at every sway', () => {
+    for (let sway = -2; sway <= 3; sway++) {
+      const g = paintedAlone((h) => paintTrunk(h, { x: 0, y: 0 }, 0, sway, SPEARMAN, SKIRT));
+      // Rows 24 to 26 are the skirt over its hem. Two shades cross it: the lit
+      // fold, and the deep one beside the shaded front edge.
+      for (let y = 24; y <= 26; y++) {
+        const runs = (ch: string): number[] => (g[y]!.map((c) => (c === SPEARMAN[ch] ? '#' : '.')).join('').match(/#+/g) ?? []).map((r) => r.length);
+        expect(runs('u'), `sway ${sway} row ${y} shade`).toEqual([2, 2]);
+        expect(runs('U'), `sway ${sway} row ${y} deep`).toEqual([2]);
+      }
+    }
+  });
+
+  it('the fold in the commander\'s cape', () => {
+    const g = paintedAlone((h) => paintCape(h, SEAT, RIDER, COMMANDER_COLOURS));
+    // The first rows are too narrow for a fold: it opens as the cape widens.
+    const rows = g.map((r) => r.map((c) => (c === COMMANDER_COLOURS.q ? 'q' : c === null ? '.' : 'o')).join('').replace(/\./g, ''));
+    for (const row of rows.filter((r) => r.length >= 8 && !r.includes('G'))) {
+      const folds = row.slice(0, -1).match(/q+/g) ?? [];
+      expect(folds.every((f) => f.length === 2), row).toBe(true);
+    }
+  });
+
+  it.each([
+    ['soldier\'s', paintSword, SPEARMAN], ['commander\'s', paintArmingSword, COMMANDER_COLOURS],
+  ] as const)('the %s sword guard and pommel, at every angle', (_, paint, pal) => {
+    for (const angle of BLADES) {
+      const g = paintedAlone((h) => paint(h, { x: 24, y: 22 }, angle, pal));
+      // The guard may cross the blade on a slant, in steps of whole two by two
+      // blocks: no gold cell is without one beside it and one above or below.
+      expect(oneCellWide(g, inLetters(g, pal, 'Gg'), NOTHING_OVER), `angle ${angle}`).toEqual([]);
     }
   });
 });

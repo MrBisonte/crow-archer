@@ -120,11 +120,11 @@ const HEADS: Record<SoldierKind, readonly string[]> = {
     '.mMmmmmmmnn.',
     'mmmmmmmmmnnN',
     'NnnnnnnnnnNN',
-    '.lLlkkkkkk..',
-    '.lLlksSSek..',
-    '.lLlssSSSSs.',
-    '.llLksssKs..',
-    '..lLlksss...',
+    '.LLlkkkkkk..',
+    '.LLlksSSek..',
+    '.LLlssSSSSs.',
+    '.LLlksssKs..',
+    '..lllksss...',
     '..lllllll...',
   ],
   // A bascinet, round and drawn back to a point, with its mail curtain.
@@ -134,11 +134,11 @@ const HEADS: Record<SoldierKind, readonly string[]> = {
     '.mMMmmmmn...',
     '.mMmmmmmnn..',
     '.mmmmmmnnNN.',
-    '.lLnNkkkkk..',
-    '.lLlksSSek..',
-    '.lLlksSSSSs.',
-    '.llLlssKs...',
-    '..lLlLss....',
+    '.LLnNkkkkk..',
+    '.LLlksSSek..',
+    '.LLlksSSSSs.',
+    '.LLllssKs...',
+    '..llllss....',
     '..llllll....',
   ],
   // A crimson chaperon: a hood with a short cape over the shoulders.
@@ -529,32 +529,36 @@ const SKIRTS: Record<SoldierKind, Tones> = {
 
 /**
  * The trunk: a garment from the shoulders to a skirt over the hips, lit down
- * the back, with a belt and a hem that trails the step.
+ * the back, with a belt two rows deep, a buckle two cells square and a hem
+ * that trails the step.
  */
-function paintTrunk(g: PixelGrid, u: Cell, hipDrop: number, sway: number, pal: Palette, skirt: Tones): void {
+export function paintTrunk(g: PixelGrid, u: Cell, hipDrop: number, sway: number, pal: Palette, skirt: Tones): void {
   const top = 14 + u.y;
   const belt = 22 + Math.round((u.y + hipDrop) / 2);
+  /** The belt's lower row. The skirt hangs from under it. */
+  const waist = belt + 1;
   const hem = 27 + hipDrop;
   for (let y = top; y <= hem; y++) {
-    const below = y > belt ? (y - belt) / Math.max(1, hem - belt) : 0;
-    const shift = y <= belt ? u.x : Math.round(u.x * (1 - below));
-    const back = (y === top ? 12 : 11) + shift - (y > belt ? Math.round(sway * below) + 1 : 0);
-    const front = (y === top ? 19 : 20) + shift + (y > belt ? Math.round(below) : 0);
-    const [lit, base, shade, deep] = (y > belt ? skirt : COAT).map((k) => pal[k]!);
+    const below = y > waist ? (y - waist) / Math.max(1, hem - waist) : 0;
+    const shift = y <= waist ? u.x : Math.round(u.x * (1 - below));
+    const back = (y === top ? 12 : 11) + shift - (y > waist ? Math.round(sway * below) + 1 : 0);
+    const front = (y === top ? 19 : 20) + shift + (y > waist ? Math.round(below) : 0);
+    const [lit, base, shade, deep] = (y > waist ? skirt : COAT).map((k) => pal[k]!);
     pixelRect(g, back, y, front - back + 1, 1, base!);
     setPixel(g, back, y, lit!);
     if (y < belt) setPixel(g, back + 1, y, lit!);
     pixelRect(g, front - 1, y, 2, 1, shade!);
-    if (y > belt) {
-      // Two folds in the skirt, carried by the sway so they move with the cloth.
-      setPixel(g, Math.round(back + (front - back) * 0.35), y, shade!);
-      setPixel(g, Math.round(back + (front - back) * 0.7), y, deep!);
+    if (y > waist) {
+      // Two folds in the skirt, two columns wide each, carried by the sway so
+      // they move with the cloth. The deep one lies beside the shaded front.
+      pixelRect(g, Math.round(back + (front - back) * 0.3), y, 2, 1, shade!);
+      pixelRect(g, front - 3, y, 2, 1, deep!);
     }
     if (y === hem) pixelRect(g, back, y, front - back + 1, 1, deep!);
   }
-  pixelRect(g, 11 + u.x, belt, 10, 1, pal.b!);
-  setPixel(g, 11 + u.x, belt, pal.B!);
-  pixelRect(g, 18 + u.x, belt, 2, 1, pal.G!);
+  pixelRect(g, 11 + u.x, belt, 10, 2, pal.b!);
+  pixelRect(g, 11 + u.x, belt, 1, 2, pal.B!);
+  pixelRect(g, 19 + u.x, belt, 2, 2, pal.G!);
 }
 
 /** What each kind adds over the trunk: a device, plate, quilting. */
@@ -613,28 +617,28 @@ function paintSpear(g: PixelGrid, s: Spear, frame: number, pal: Palette): void {
   pixelRect(g, p.x - 4, p.y + 3 - flutter, 2, 2, pal.q!);
 }
 
-/** A sword from the hand: a two-cell grip and guard, then the blade. */
-function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
+/** A sword from the hand: the blade, then a gold guard across it in blocks two cells square, lit above. */
+export function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
   const guard = along(hand, angle, 1);
   const tip = along(hand, angle, 9);
   shaft(g, guard, tip, pal.I!, pal.i!);
   const across = { x: Math.round(-Math.sin(angle) * 2), y: Math.round(Math.cos(angle) * 2) };
   for (const c of [guard, { x: guard.x + across.x, y: guard.y + across.y }, { x: guard.x - across.x, y: guard.y - across.y }]) {
-    setPixel(g, c.x, c.y, pal.g!);
-    setPixel(g, c.x + 1, c.y, pal.G!);
+    pixelRect(g, c.x, c.y, 2, 1, pal.G!);
+    pixelRect(g, c.x, c.y + 1, 2, 1, pal.g!);
   }
 }
 
-/** A heater shield, 8 by 13, painted face-on toward +x: steel rim, crimson field, a gold chevron. */
+/** A heater shield, 8 by 13, painted face-on toward +x: steel rim, crimson field, a gold chevron two cells thick. */
 const HEATER = [
   'mMMMMMMn',
   'MFFFFFFn',
   'MFFFFFfn',
-  'MFFXFFfn',
-  'MFXXXFfn',
-  'MXXfXXfn',
-  'MXffFXxn',
-  'mFFFFFfn',
+  'MFFXXFfn',
+  'MFXXXXfn',
+  'MXXXXXXn',
+  'MXXffXXn',
+  'mXXFFXXn',
   'mFFFFFfn',
   '.mFFFFnN',
   '.mFFFfnN',
@@ -646,7 +650,7 @@ const HEATER = [
  * A bow from its grip: a stave bowed toward +x, tips `half` cells above and
  * below, and the string pulled back to `nock` or lying straight.
  */
-function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
+export function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
   const half = 12;
   const bend = b.nock ? 3 : 2;
   const ends: Cell[] = [];
@@ -657,7 +661,8 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
     const y = b.grip.y + Math.round(i * Math.cos(b.tilt));
     setPixel(g, x, y, pal.V!);
     setPixel(g, x + 1, y, pal.v!);
-    if (Math.abs(i) < 3) setPixel(g, x, y, pal.b!);
+    // The leather grip, the stave's full width.
+    if (Math.abs(i) < 3) pixelRect(g, x, y, 2, 1, pal.b!);
     if (i === -half || i === half) ends.push({ x, y });
   }
   const [top, bottom] = ends as [Cell, Cell];
@@ -671,12 +676,12 @@ function paintBow(g: PixelGrid, b: BowKit, pal: Palette): void {
     // The head: two columns by three rows of steel, lit above.
     pixelRect(g, b.grip.x + 3, b.nock.y - 1, 2, 2, pal.I!);
     pixelRect(g, b.grip.x + 3, b.nock.y + 1, 2, 1, pal.i!);
-    pixelRect(g, b.nock.x, b.nock.y - 1, 2, 1, pal.R!);
+    pixelRect(g, b.nock.x, b.nock.y - 2, 2, 2, pal.R!);
   }
 }
 
 /** The quiver on the bowman's back, the fletching out of its mouth. */
-function paintQuiver(g: PixelGrid, u: Cell, pal: Palette): void {
+export function paintQuiver(g: PixelGrid, u: Cell, pal: Palette): void {
   for (let i = 0; i < 10; i++) {
     const x = 9 + Math.round(i * 0.3) + u.x, y = 15 + i + u.y;
     pixelRect(g, x, y, 3, 1, pal.V!);
@@ -833,15 +838,16 @@ function paintLying(g: PixelGrid, kind: SoldierKind, pal: Palette, settled: Sett
 }
 
 /** The weapon on the ground beside a body that has fallen. */
-function paintDropped(g: PixelGrid, kind: SoldierKind, floor: number, pal: Palette): void {
+export function paintDropped(g: PixelGrid, kind: SoldierKind, floor: number, pal: Palette): void {
   switch (kind) {
     case 'spearman':
       paintSpear(g, { grip: { x: 14, y: floor }, angle: 0, ahead: 17, behind: 13 }, 0, pal);
       return;
     case 'shieldman':
       paintSword(g, { x: 24, y: floor }, -0.1, pal);
-      pixelRect(g, 20, floor - 2, 11, 3, pal.F!);
-      pixelRect(g, 20, floor - 2, 11, 1, pal.m!);
+      // The shield flat on the ground, seen on edge: two rows of its field between the rims.
+      pixelRect(g, 20, floor - 3, 11, 4, pal.F!);
+      pixelRect(g, 20, floor - 3, 11, 1, pal.m!);
       pixelRect(g, 20, floor, 11, 1, pal.N!);
       return;
     case 'archer':

@@ -97,7 +97,7 @@ describe('the commander, posed', () => {
     expect(highest(shout)).toBeGreaterThan(0);
   });
 
-  it('keeps the whole head on the grid with the eyes open: the circlet is never cut', () => {
+  it('keeps the whole head on the grid with the eyes open: the crown is never cut', () => {
     // The eye is on the head stamp's sixth row, so the head's top row is
     // five above it. The rider's eye is the leftmost eye: the horse's is
     // on its head, ahead of him.

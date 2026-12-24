@@ -8,7 +8,7 @@
  *
  * He is the knight-commander of the levy: a black warhorse in a crimson
  * caparison edged in gold; the rider in plate under a crimson surcoat, a gold
- * circlet on his bascinet, a crimson cape, an arming sword, and the levy's
+ * crown on his bascinet, a crimson cape, an arming sword, and the levy's
  * crimson banner with a gold crown on a pole behind the saddle.
  *
  * His rank is what sets him apart from the soldiers he leads: the banner, the
@@ -39,7 +39,7 @@ const INK = '#0A0A0C';
 //   T t u U     surcoat               R r q Q   cape
 //   G g         gold                  A a c C   horse: lit, base, shade, deep
 //   V v         mane and tail         B b z Z   leather and hoof
-//   P p o O     caparison             F f X x   banner field and device
+//   P p o O     caparison             F f X     banner field and device
 //   W w         banner pole           I i       blade
 
 const SKIN = { S: '#F2C496', s: '#D69C6C', k: '#A86C46', K: '#5A2E22', e: '#1C1210' };
@@ -56,7 +56,7 @@ const PALETTE: Palette = {
   V: '#26202C', v: '#141018',
   B: '#7A5638', b: '#553A24', z: '#36241A', Z: '#1A1210',
   P: '#D84A52', p: '#A82836', o: '#781A28', O: '#4A0E18',
-  F: '#D23C46', f: '#9A2432', X: '#F6D060', x: '#B4862A',
+  F: '#D23C46', f: '#9A2432', X: '#F6D060',
   W: '#CA9C60', w: '#7E5A32',
   I: '#EEF2F8', i: '#9EA8B6',
 };
@@ -68,18 +68,22 @@ export const COMMANDER_PALETTE = {
 
 // ── Stamps ───────────────────────────────────────────────────────────────────
 
-/** The rider's head, 12 by 11, facing +x: an open bascinet with a gold circlet, its mail curtain, a trimmed beard. */
+/**
+ * The rider's head, 12 by 11, facing +x: a gold crown on the brow of an open
+ * bascinet, its mail curtain, a trimmed beard. The crown's points are two
+ * columns wide, two apart and two rows tall, over a band two rows deep.
+ */
 const HEAD = [
-  '..G..G..G...',
-  '..mGmmGmmG..',
-  '.mMMmmmmmnn.',
-  '.GGGGgGGGGg.',
+  '.GG..GG..GG.',
+  '.GG..GG..GG.',
+  '.GGGGGGGGGg.',
+  '.Ggggggggg..',
   '.mmnNkkkkkN.',
-  '.lLnksSSek..',
-  '.lLlkSSSSSs.',
-  '.lLlkssKs...',
-  '.llLlkHHH...',
-  '..lLlLHH....',
+  '.LLnksSSek..',
+  '.LLlkSSSSSs.',
+  '.LLlkssKs...',
+  '.LLllkHHH...',
+  '..llllHH....',
   '..llllll....',
 ];
 
@@ -88,7 +92,8 @@ const FACE: { readonly eye: Cell; readonly mouth: Cell } = { eye: { x: 8, y: 5 }
 
 /**
  * The horse's neck and head, 16 by 19, facing +x: the mane down the crest,
- * the ear, the eye, the bridle across the cheek and the muzzle low. Its
+ * the ear, the eye, the bridle across the cheek down to a gold bit, two cells
+ * across each, and the muzzle low. Its
  * bottom-left sits on the front of the barrel. Sheared forward for the gallop
  * and the stumble rather than redrawn, so the head keeps one shape.
  */
@@ -98,10 +103,10 @@ const NECK = [
   '......VVAAa.....',
   '.....VVAAaaa....',
   '....VVAAaeaaa...',
-  '....VAAaaaBaaa..',
-  '...VVAaaaaBaaaa.',
-  '...VAaaaacBaaaac',
-  '..VVAaaaccBGaacC',
+  '....VAAaaaBBaa..',
+  '...VVAaaaaBBaaa.',
+  '...VAaaaacGGaaac',
+  '..VVAaaaccGGaacC',
   '..VAaaacc.ccacC.',
   '.VVAaaac...cCC..',
   '.VAaaaac........',
@@ -122,9 +127,21 @@ const HORSE_HEAD_DOWN = [
   '.AAa.......',
   'VAaaaaa....',
   'VAaeaaaaa..',
-  'VaaaaBaaaac',
+  'VaaaaBBaaac',
   '.caaaBBaacC',
   '..cCCCCCCC.',
+];
+
+/**
+ * The levy's gold crown, on the banner and on the caparison's flank, its
+ * points two columns wide and two apart, the middle one a row taller.
+ */
+const CROWN = [
+  '....XX....',
+  'XX..XX..XX',
+  'XX..XX..XX',
+  'XXXXXXXXXX',
+  'XXXXXXXXXX',
 ];
 
 // ── The figure ──────────────────────────────────────────────────────────────
@@ -269,7 +286,7 @@ function attackFigure(f: AttackFrame): Figure {
         sway: 2,
       },
       // The rear lifts the seat two rows: the rider does not rise in the
-      // stirrups and the hand stays at the shoulder, so the circlet and the
+      // stirrups and the hand stays at the shoulder, so the crown and the
       // whole blade stay on the grid.
       rider: { lean: -1, slump: 0, hand: { x: 30, y: 26 }, blade: -1.45, mouth: 'open', eye: 'open', cape: 2, pole: 1, sits: 'upright' },
     };
@@ -403,8 +420,8 @@ function paintBarrel(g: PixelGrid, h: Horse, pal: Palette): void {
       setPixel(g, x, y, k < 0.2 ? pal.A! : k < 0.7 ? pal.a! : k < 0.9 ? pal.c! : pal.C!);
     }
   }
-  // The rump's highlight, where the light lands first.
-  pixelRect(g, 11, BARREL.y + h.drop - 5 + Math.round(h.lift * 0.1), 4, 1, pal.A!);
+  // The rump's highlight, two rows deep, where the light lands first.
+  pixelRect(g, 11, BARREL.y + h.drop - 5 + Math.round(h.lift * 0.1), 4, 2, pal.A!);
 }
 
 /** A thick stroke from `a` to `b`: a `w`-cell square brush at every step, for necks and haunches. */
@@ -451,7 +468,7 @@ function paintHorseLeg(g: PixelGrid, leg: HorseLeg, r: Ramp, pal: Palette): void
 /**
  * The caparison over the horse, hanging two rows below the belly. It is laid
  * in two-column steps from column 13, so every step of its edge, every block
- * of its gold and each seam is two cells wide.
+ * of its gold and its seam are two cells wide.
  */
 function paintCaparison(g: PixelGrid, h: Horse, pal: Palette): void {
   for (let x = 13; x <= 36; x++) {
@@ -470,12 +487,15 @@ function paintCaparison(g: PixelGrid, h: Horse, pal: Palette): void {
     // blocks of light and shade, each two rows deep.
     pixelRect(g, x, top, 1, 2, pal.G!);
     pixelRect(g, x, bottom - 2, 1, 2, ((step - 13) / 2) % 2 ? pal.G! : pal.g!);
-    // Two seams down the cloth, each two columns wide.
-    if (step === 19 || step === 29) for (let y = from; y <= to; y++) setPixel(g, x, y, pal.o!);
+    // A seam down the cloth ahead of the rider's leg, two columns wide.
+    if (step === 31) for (let y = from; y <= to; y++) setPixel(g, x, y, pal.o!);
   }
-  // The levy's crown on the flank.
-  const s = barrelSpan(h, 24)!;
-  stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], 22, s.top + 7, pal);
+  // The levy's crown on the flank, behind the rider's leg. It hangs from the
+  // lower of its two ends, so it stays clear of the gold edge when the horse
+  // rears or pitches.
+  const at = 16;
+  const top = Math.max(barrelSpan(h, at)!.top, barrelSpan(h, at + CROWN[0]!.length - 1)!.top);
+  stamp(g, CROWN, at, top + 7, pal);
 }
 
 // ── Painting the rider ─────────────────────────────────────────────────────
@@ -503,12 +523,12 @@ function paintBanner(g: PixelGrid, seat: Cell, r: Rider, flutter: number, pal: P
 }
 
 /** The banner dropped behind the horse, the pole along the ground and the cloth in a heap at its end. */
-function paintFallenBanner(g: PixelGrid, seat: Cell, pal: Palette): void {
+export function paintFallenBanner(g: PixelGrid, seat: Cell, pal: Palette): void {
   shaft(g, { x: seat.x - 4, y: GROUND - 2 }, { x: 4, y: GROUND - 3 }, pal.W!, pal.w!);
-  pixelRect(g, 1, GROUND - 5, 9, 4, pal.F!);
-  pixelRect(g, 1, GROUND - 2, 9, 1, pal.f!);
-  pixelRect(g, 3, GROUND - 4, 3, 2, pal.X!);
-  pixelRect(g, 1, GROUND - 1, 9, 1, pal.G!);
+  pixelRect(g, 1, GROUND - 6, 9, 4, pal.F!);
+  pixelRect(g, 1, GROUND - 3, 9, 1, pal.f!);
+  pixelRect(g, 3, GROUND - 5, 3, 2, pal.X!);
+  pixelRect(g, 1, GROUND - 2, 9, 2, pal.G!);
 }
 
 /**
@@ -533,14 +553,13 @@ function paintFlag(g: PixelGrid, top: Cell, flutter: number, pal: Palette): void
     // A gold fringe under the flag, two rows deep, in two-column blocks.
     pixelRect(g, x, top.y + 10 + wave, 1, 2, ((pair - 1) / 2) % 2 ? pal.g! : pal.G!);
   }
-  const mid = top.x - 6;
   const wave = Math.round(Math.sin(5 * 0.55 + flutter * 1.4) * 0.8);
-  stamp(g, ['X.X.X', 'XXXXX', 'xXXXx'], mid - 2, top.y + 4 + wave, pal);
-  // A finial on the pole.
-  pixelRect(g, top.x, top.y - 1, 2, 2, pal.G!);
+  stamp(g, CROWN, top.x - 11, top.y + 3 + wave, pal);
+  // A finial on the pole, in the shaded gold: the crown stands right in front of it.
+  pixelRect(g, top.x, top.y - 1, 2, 2, pal.g!);
 }
 
-function paintCape(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
+export function paintCape(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
   const top = seat.y - 12 + r.slump;
   const shoulder = seat.x - 3 + r.lean;
   for (let y = top; y <= seat.y + 4 && y < GROUND; y++) {
@@ -550,13 +569,14 @@ function paintCape(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
     if (front < back) continue;
     pixelRect(g, back, y, front - back + 1, 1, pal.r!);
     setPixel(g, back, y, pal.R!);
-    setPixel(g, Math.round(back + (front - back) * 0.5), y, pal.q!);
+    // A fold two columns wide down the middle, once the cape is wide enough to hold one.
+    if (front - back >= 6) pixelRect(g, Math.round(back + (front - back) * 0.4), y, 2, 1, pal.q!);
     setPixel(g, front, y, pal.q!);
   }
   const hemY = Math.min(GROUND - 1, seat.y + 4);
   const hemBack = Math.round(shoulder - 2 - (6 + r.cape));
   pixelRect(g, hemBack, hemY, 6, 1, pal.Q!);
-  pixelRect(g, hemBack, hemY - 1, 6, 1, pal.G!);
+  pixelRect(g, hemBack, hemY - 2, 6, 2, pal.G!);
 }
 
 /** The rider's near leg: thigh forward along the horse, shin down to the stirrup. */
@@ -569,11 +589,15 @@ function paintRiderLeg(g: PixelGrid, seat: Cell, pal: Palette): void {
   limb(g, knee, { x: knee.x, y: knee.y + 3 }, ankle, 3, plate(pal));
   pixelRect(g, ankle.x - 1, ankle.y, 5, 2, pal.n!);
   setPixel(g, ankle.x - 1, ankle.y, pal.m!);
-  // The stirrup.
-  pixelRect(g, ankle.x, ankle.y + 2, 3, 1, pal.G!);
+  paintStirrup(g, ankle, pal);
 }
 
-function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): Cell {
+/** The stirrup under the greave, from the ankle, in the shaded gold: the crown on the flank is beside it. */
+export function paintStirrup(g: PixelGrid, ankle: Cell, pal: Palette): void {
+  pixelRect(g, ankle.x, ankle.y + 2, 3, 2, pal.g!);
+}
+
+export function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): Cell {
   const lean = r.lean;
   const bottom = seat.y - 1;
   const top = bottom - 11 + r.slump;
@@ -585,9 +609,9 @@ function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): Cell 
     setPixel(g, back, y, pal.T!);
     pixelRect(g, front - 1, y, 2, 1, pal.u!);
   }
-  const chest = { x: seat.x - 1 + lean, y: top + 3 };
-  stamp(g, ['.X.', 'XXX', '.x.'], chest.x - 1, chest.y, pal);
-  pixelRect(g, seat.x - 4 + Math.round(lean * 0.1), bottom - 2, 8, 1, pal.G!);
+  // A gold belt, two rows deep. The pauldron and the sword arm cover the chest,
+  // so the surcoat carries no device.
+  pixelRect(g, seat.x - 4 + Math.round(lean * 0.1), bottom - 3, 8, 2, pal.G!);
   // The pauldron: a plate over the near shoulder.
   const sh = { x: seat.x + 1 + lean, y: top + 1 };
   pixelRect(g, sh.x - 2, sh.y, 4, 3, pal.m!);
@@ -596,12 +620,12 @@ function paintRiderBody(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): Cell 
   return sh;
 }
 
-/** The arming sword from the hand: the blade, a gold guard across it, a gold pommel. */
-function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
+/** The arming sword from the hand: the blade, a gold guard across it in blocks two cells square, a gold pommel. */
+export function paintSword(g: PixelGrid, hand: Cell, angle: number, pal: Palette): void {
   const guard = along(hand, angle, 1);
   shaft(g, guard, along(hand, angle, 14), pal.I!, pal.i!);
   const across = { x: Math.round(-Math.sin(angle) * 2), y: Math.round(Math.cos(angle) * 2) };
-  for (const k of [-1, 0, 1]) pixelRect(g, guard.x + across.x * k, guard.y + across.y * k, 2, 1, pal.G!);
+  for (const k of [-1, 0, 1]) pixelRect(g, guard.x + across.x * k, guard.y + across.y * k, 2, 2, pal.G!);
   const pommel = along(hand, angle + Math.PI, 2);
   pixelRect(g, pommel.x, pommel.y, 2, 2, pal.G!);
 }
@@ -633,8 +657,6 @@ function paintRider(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
   stamp(g, HEAD, head.x, head.y, pal);
   if (r.eye !== 'open') pixelRect(g, head.x + FACE.eye.x - 1, head.y + FACE.eye.y, 2, 1, r.eye === 'shut' ? pal.k! : pal.K!);
   if (r.mouth === 'open') pixelRect(g, head.x + FACE.mouth.x, head.y + FACE.mouth.y, 2, 2, pal.K!);
-  // The plume, rising off the back of the crown and swept by the ride.
-  for (let i = 0; i < 6; i++) pixelRect(g, head.x + 2 - i - Math.round(r.cape / 2), head.y - 1 + Math.round(i * 0.6), 2, 1, i < 3 ? pal.R! : pal.r!);
   // The sword arm: from the shoulder to the hand, which closes on the grip.
   const hand = { x: r.hand.x - 25 + seat.x, y: r.hand.y - 34 + seat.y + r.slump };
   const elbow = { x: Math.round((sh.x + hand.x) / 2) + 1, y: Math.max(sh.y + 2, Math.round((sh.y + hand.y) / 2) + 1) };
@@ -644,12 +666,14 @@ function paintRider(g: PixelGrid, seat: Cell, r: Rider, pal: Palette): void {
   setPixel(g, hand.x - 1, hand.y - 1, pal.m!);
 }
 
-function paintSaddle(g: PixelGrid, seat: Cell, pal: Palette): void {
+export function paintSaddle(g: PixelGrid, seat: Cell, pal: Palette): void {
   pixelRect(g, seat.x - 6, seat.y, 12, 2, pal.b!);
   pixelRect(g, seat.x - 6, seat.y, 12, 1, pal.B!);
+  // The cantle behind the rider and the pommel in front of him.
   pixelRect(g, seat.x - 6, seat.y - 2, 2, 2, pal.b!);
-  pixelRect(g, seat.x + 4, seat.y - 1, 2, 1, pal.b!);
-  pixelRect(g, seat.x - 6, seat.y + 1, 12, 1, pal.g!);
+  pixelRect(g, seat.x + 4, seat.y - 2, 2, 2, pal.b!);
+  // The gold edge, two rows deep.
+  pixelRect(g, seat.x - 6, seat.y + 2, 12, 2, pal.g!);
 }
 
 // ── The builder ─────────────────────────────────────────────────────────────
@@ -690,5 +714,5 @@ export const COMMANDER_ART: HeroArt<null> = {
 };
 
 /** Every stamp and the palette this module paints with, for the test that every letter has a colour. */
-export const COMMANDER_STAMPS: readonly (readonly string[])[] = [HEAD, NECK, HORSE_HEAD_DOWN];
+export const COMMANDER_STAMPS: readonly (readonly string[])[] = [HEAD, NECK, HORSE_HEAD_DOWN, CROWN];
 export const COMMANDER_COLOURS: Palette = PALETTE;

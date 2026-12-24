@@ -6,7 +6,7 @@
  * share live here, so a fix to one is a fix to all of them.
  */
 
-import { pixelRect, setPixel, shadeHex, type PixelGrid } from './pixel-grid';
+import { setPixel, shadeHex, type PixelGrid } from './pixel-grid';
 import { poseKey, type Pose } from './pose';
 
 /** One letter per tone. `.` in a stamp is transparent. */
@@ -90,26 +90,30 @@ export function along(from: Cell, angle: number, len: number): Cell {
 }
 
 /**
- * A segment `w` cells thick, lit down its left edge and shaded down its right;
- * a run flatter than 45 degrees is lit on its top edge and shaded on its
- * bottom. Walks the long axis and lays the brush across it, so it never comes
- * out thinner than `w` at any angle.
+ * A straight rod from `a` to `b`: the tones of `across` laid side by side
+ * across the line, the first of them `before` cells to its upper left.
+ *
+ * Across is left to right on a run of 45 degrees or steeper and top to bottom
+ * on a flatter one, so a rod turned through any angle keeps its first tone,
+ * the lit one, toward the light. It walks the long axis, so it is as many
+ * cells thick as it has tones at every angle. Two tones is the least a rod
+ * that stands alone may have: the canvas deletes a one-cell line on the way to
+ * the screen (`CLAUDE.md`, Sprites).
  */
-export function segment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
+export function rod(g: PixelGrid, a: Cell, b: Cell, across: readonly string[], before: number): void {
   const steep = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
   for (const { x, y } of lineCells(a, b)) {
-    if (steep) {
-      const x0 = x - Math.floor(w / 2);
-      pixelRect(g, x0, y, w, 1, r.body);
-      setPixel(g, x0, y, r.lit);
-      if (w > 2) setPixel(g, x0 + w - 1, y, r.dark);
-    } else {
-      const y0 = y - Math.floor(w / 2);
-      pixelRect(g, x, y0, 1, w, r.body);
-      setPixel(g, x, y0, r.lit);
-      if (w > 2) setPixel(g, x, y0 + w - 1, r.dark);
-    }
+    across.forEach((colour, i) => {
+      const off = i - before;
+      setPixel(g, steep ? x + off : x, steep ? y : y + off, colour);
+    });
   }
+}
+
+/** A rod `w` cells thick centred on its line: the ramp's lit edge, its body, and past two cells its shaded edge. */
+export function segment(g: PixelGrid, a: Cell, b: Cell, w: number, r: Ramp): void {
+  const across = Array.from({ length: w }, (_, i) => (i === 0 ? r.lit : i === w - 1 && w > 2 ? r.dark : r.body));
+  rod(g, a, b, across, Math.floor(w / 2));
 }
 
 /** A limb from `from` to `to` bending through `mid`: two segments, one ramp. */
