@@ -23,13 +23,13 @@ import { animFrame3, type PixelGrid } from './pixel-grid';
 import { paintArcherBow } from './archer-bow';
 import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
 import { ARCHER_ART } from './heroes/archer';
+import { WIZARD_ART } from './heroes/wizard';
 import { heroCanvas, TRUE_COLOURS, type HeroArt, type Tint } from './heroes/hero-art';
 import { lookFor } from './heroes/looks';
 import { paintWizardStaff } from './wizard-staff';
 import { spriteCanvas, spriteFlashCanvas } from './pixel-sprite';
 import {
   SPRITE_ORIGIN_ROW,
-  WIZARD_SPRITE, buildWizardGrid,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
@@ -159,7 +159,7 @@ const SILHOUETTES: Record<CharacterKind, Silhouette> = {
   // 1.4x taller since the pose rebuild, on the same feet: the halo centres on
   // the taller body and grows with it, the shadow does not move.
   archer: { shadowY: 9, shadowRX: 10, shadowRY: 2.5, haloY: -12, haloR: 24 },
-  wizard: { shadowY: 11, shadowRX: 9, shadowRY: 2.5, haloY: 0, haloR: 16 },
+  wizard: { shadowY: 9, shadowRX: 11, shadowRY: 2.5, haloY: -12, haloR: 24 },
   knight: { shadowY: 14, shadowRX: 13, shadowRY: 4, haloY: -6, haloR: 23 },
   // Same build as the archer: both are light, ranged fighters, and nothing
   // asked the ranger to stand taller or cast a wider shadow.
@@ -205,7 +205,7 @@ interface Pose {
  * keep their three-frame stride until their art is rebuilt on it; a rebuilt
  * hero adds its row here.
  */
-const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART };
+const POSED_ART: Partial<Record<CharacterKind, HeroArt<unknown>>> = { archer: ARCHER_ART, wizard: WIZARD_ART };
 const POSED: ReadonlySet<CharacterKind> = new Set(Object.keys(POSED_ART) as CharacterKind[]);
 
 /**
@@ -506,10 +506,15 @@ function paintHeldCharge(ctx: CanvasRenderingContext2D, p: Pose): void {
 // ---------------------------------------------------------------------------
 
 function paintWizard(ctx: CanvasRenderingContext2D, p: Pose): void {
-  const frame = animFrame3(p.walk);
-  paintBakedBody(ctx, p, `wizard|${frame}`, WIZARD_SPRITE, buildWizardGrid(frame, p.trim), walkBob(p.walk));
+  // Posed: the body is one of the wizard's drawn poses (see heroes/wizard.ts),
+  // and the staff arm leaves the shoulder that pose puts it at.
+  const look = lookFor('wizard');
+  const { canvas, dx, dy } = heroCanvas(WIZARD_ART, p.body, p.trim, look, p.tint);
+  ctx.drawImage(canvas, dx, dy);
   // No cooldown crosses the wire, so a networked wizard shows no charge ring.
-  paintWizardStaff(ctx, { aim: p.aim, t: p.t, cooldown: null, wash: (c) => shade(p, c) });
+  paintWizardStaff(ctx, {
+    aim: p.aim, t: p.t, cooldown: null, wash: (c) => shade(p, c), rig: WIZARD_ART.rig(p.body, look),
+  });
 }
 
 /** Staff arm out to the aim, with the orb pulsing on the end of it. */

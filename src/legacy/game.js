@@ -80,7 +80,7 @@ import {
 } from '../render/pixel-grid';
 import {
   ARCHER_SPRITE,
-  WIZARD_SPRITE, buildWizardGrid,
+  WIZARD_SPRITE,
   RANGER_SPRITE, buildRangerGrid,
   KNIGHT_SPRITE, buildKnightGrid,
   SAPPER_SPRITE, buildSapperGrid,
@@ -88,13 +88,14 @@ import {
 } from '../render/character-grids';
 import { paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
+import { WIZARD_ART, WIZARD_ORIGIN_ROW } from '../render/heroes/wizard';
 import { heroCanvas, TRUE_COLOURS } from '../render/heroes/hero-art';
 import { lookFor } from '../render/heroes/looks';
 import {
   selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release,
 } from '../render/pose';
 import { paintWizardStaff } from '../render/wizard-staff';
-import { paintWizardBroom } from '../render/wizard-broom';
+import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
 import { BLAST_SECS, paintExplosion } from '../render/explosion';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
@@ -127,7 +128,7 @@ const TEAM_RIM = {
 // Single-player has no team concept, so each hero gets one fixed trim
 // colour instead of the multiplayer per-team one. Archer's was already its
 // tunic accent; the others are new, small, low-stakes additions in the same
-// spirit (see buildWizardGrid/buildRangerGrid's hem/hood-brim trim).
+// spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
 
@@ -1712,9 +1713,14 @@ const CHAR_PANELS = [
               passive: 'Brace: stand still, boss hits land 1.8x' } },
   { char:'wizard', key:'W', color:'#8888FF', bg:'rgba(100,80,255,0.10)', dim:'#1a1a6a',  dimBg:'rgba(255,255,255,0.025)', newBadge:false,
     difficulty: DIFFICULTY.extraHard,
-    preview: (frame) => ({ grid: buildWizardGrid(frame, SP_TRIM.wizard), sprite: WIZARD_SPRITE, key: `wizard|${frame}` }),
+    // Posed (see src/render/pose.ts), like the archer: the staff arm leaves
+    // the shoulder the routine's pose puts it at.
+    preview: (frame, pose) => ({
+      grid: WIZARD_ART.grid(pose, SP_TRIM.wizard, lookFor('wizard')), sprite: WIZARD_SPRITE,
+      key: `wizard|${lookFor('wizard')}|${poseKey(pose)}`, originRow: WIZARD_ORIGIN_ROW,
+    }),
     paintWeapon: (c, v) => paintWizardStaff(c, {
-      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour,
+      aim: v.aim, t: v.t, cooldown: null, wash: (colour) => colour, rig: WIZARD_ART.rig(v.pose, lookFor('wizard')),
     }),
     hook: 'Homing glass cannon', range: 4, damage: 5,
     skills: { main: 'Homing bolts that seek the nearest target',
@@ -11666,23 +11672,24 @@ function drawWizard() {
     ctx.restore();
   }
 
-  ctx.save(); ctx.translate(px, py); ctx.scale(f, 1);
+  // Whole pixels: the body and the staff are plotted on one cell lattice, and
+  // a fractional origin would blur every cell edge of the staff.
+  ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(f, 1);
   const wLocalAngle = f === 1 ? player.aimAngle : Math.PI - player.aimAngle;
   const flashOn = playerHitFlash > 0 && Math.floor(playerHitFlash*20)%2===0;
 
   // Ground shadow
   ctx.fillStyle='rgba(0,0,0,0.40)';
-  ctx.beginPath(); ctx.ellipse(0,10,10,2.5,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0,10,11,2.5,0,0,Math.PI*2); ctx.fill();
 
-  // Pixel-art body (see buildWizardGrid), three stride frames off walk phase.
-  const wFrame = animFrame3(player.walkPhase || 0);
-  const wgrid = buildWizardGrid(wFrame, SP_TRIM.wizard);
-  const wBob = Math.abs(Math.sin(player.walkPhase || 0)) > 0.5 ? 0 : -1;
-  const wSpriteDx = -(WIZARD_SPRITE.w) / 2, wSpriteDy = -22 + wBob;
-  const wCanvas = flashOn
-    ? spriteFlashCanvas(`wizard|${wFrame}`, wgrid, WIZARD_SPRITE.w, WIZARD_SPRITE.h, '#ffffff')
-    : spriteCanvas(`wizard|${SP_TRIM.wizard}|${wFrame}`, wgrid, WIZARD_SPRITE.w, WIZARD_SPRITE.h);
-  ctx.drawImage(wCanvas, wSpriteDx, wSpriteDy);
+  // The body in this frame's pose (see src/render/heroes/wizard.ts): a walk,
+  // an idle breath, a cast or a recoil, picked by the one rule a match uses too.
+  const wPose = wizardPose();
+  const wLook = lookFor('wizard');
+  const wBody = heroCanvas(WIZARD_ART, wPose, SP_TRIM.wizard, wLook,
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  ctx.drawImage(wBody.canvas, wBody.dx, wBody.dy);
+  const wRig = WIZARD_ART.rig(wPose, wLook);
 
   // The staff is not part of the body grid: it turns to the aim, and the orb
   // on its end is where the bolt cooldown is reported. One painter, shared
@@ -11695,39 +11702,67 @@ function drawWizard() {
       aim: wLocalAngle,
       swing: pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1,
       readiness: pfCooldown > 0 ? 'recharging' : 'ready',
-      wash: (c) => c,
+      wash: (c) => (flashOn ? '#ffffff' : c),
+      rig: wRig,
     });
   } else {
     paintWizardStaff(ctx, {
       aim: wLocalAngle,
       t: loopT,
       cooldown: wizBoltCD > 0 ? 1 - wizBoltCD / CONFIG.wizBoltCooldown : null,
-      wash: (c) => c,
+      wash: (c) => (flashOn ? '#ffffff' : c),
+      rig: wRig,
     });
   }
 
-  // Shield halo
+  // Shield halo, round the taller body.
   if (playerShield) {
     const shP = loopT*4;
     ctx.shadowColor='#FFB400'; ctx.shadowBlur=14+5*Math.sin(shP);
     ctx.strokeStyle=`rgba(255,180,0,${(0.6+0.3*Math.sin(shP)).toFixed(2)})`; ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(0,-6,19+Math.sin(shP*1.3),0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,-12,25+Math.sin(shP*1.3),0,Math.PI*2); ctx.stroke();
     ctx.shadowBlur=0;
   }
   ctx.restore();
 
-  // Storm cooldown bar (world-space, above wizard)
+  // Storm cooldown bar (world-space, above the posed body's hat, which stands
+  // twelve rows taller than the three-frame heroes).
+  const wHeadroom = WIZARD_ORIGIN_ROW - SPRITE_ORIGIN_ROW;
   if (stormCD > 0) {
-    const frac = 1 - stormCD / TALENTS.stormCooldown(), bw=34, bh=4, bx=px-bw/2, by2=py-38;
+    const frac = 1 - stormCD / TALENTS.stormCooldown(), bw=34, bh=4, bx=px-bw/2, by2=py-38-wHeadroom;
     ctx.fillStyle='#0a0a2a'; ctx.fillRect(bx,by2,bw,bh);
     ctx.fillStyle='#4444ff'; ctx.fillRect(bx,by2,bw*frac,bh);
     ctx.strokeStyle='#8888ff'; ctx.lineWidth=0.5; ctx.strokeRect(bx,by2,bw,bh);
   } else {
     ctx.save(); ctx.globalAlpha=0.55+0.25*Math.sin(loopT*3);
     ctx.font='10px "Courier New",monospace'; ctx.textAlign='center';
-    ctx.fillStyle='#8888FF'; ctx.fillText('STORM',px,py-35);
+    ctx.fillStyle='#8888FF'; ctx.fillText('STORM',px,py-35-wHeadroom);
     ctx.restore();
   }
+}
+
+/**
+ * The pose the wizard is drawn in this frame, from the state the run keeps.
+ *
+ * A bolt has no wind-up: it leaves on the press, so a cast shows as its
+ * release, timed off the cooldown it just set. A broom swing does wind up,
+ * so its wind-up phase poses the anticipation and the strike its release.
+ * Single player has no fall to draw, as for the archer.
+ */
+function wizardPose() {
+  const boltAgo = CONFIG.wizBoltCooldown - wizBoltCD;
+  const swing = pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : -1;
+  const attack = swing >= 0 && swing < BROOM_WIND_END ? windup(swing / BROOM_WIND_END)
+    : swing >= BROOM_WIND_END ? release((swing - BROOM_WIND_END) * CONFIG.pitchforkSwingDuration)
+    : wizBoltCD > 0 ? release(boltAgo) : NO_ATTACK;
+  return selectPose({
+    life: ALIVE,
+    hurt: playerHitFlash > 0 ? struck(CONFIG.playerHitFlashSecs - playerHitFlash) : UNHURT,
+    attack,
+    motion: playerMotion,
+    walkPhase: player.walkPhase || 0,
+    clock: loopT,
+  });
 }
 
 /**

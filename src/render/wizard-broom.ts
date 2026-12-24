@@ -16,18 +16,14 @@
  * `src/render/archer-bow.ts` for the full version of that argument.
  */
 
-/**
- * Where the broom hand sits, as an offset up from the sprite's origin.
- *
- * The origin is on the ground between the feet and the body runs from -22 to
- * +10 around it, so a weapon anchored at 0 hangs at ankle height — the archer's
- * bow shipped that way once. -7 is chest height, and every other length here is
- * measured from it.
- */
-const HAND_Y = -7;
+import type { WizardRig } from './heroes/wizard';
+import { paintWizardArm } from './wizard-staff';
 
-/** How far the grip sits from the body, along the aim. Matches the pitchfork. */
-const GRIP = 8;
+/**
+ * The broom is held in the staff hand: the arm leaves the shoulder the pose's
+ * rig gives (`WIZARD_ART.rig`), the forearm reaches along the aim from the
+ * elbow, and every length below is measured from the grip at its end.
+ */
 
 /** Butt of the handle behind the grip. */
 const BUTT = 5;
@@ -52,6 +48,8 @@ const THROAT = 2.2;
 
 /** Phase boundaries, shared with the pitchfork so both weapons swing alike. */
 const WIND_END = 0.28;
+/** Where the wind-up ends, for a body that poses its own anticipation over it. */
+export const BROOM_WIND_END = WIND_END;
 const STRIKE_END = 0.62;
 
 /** Radians back over the shoulder at the top of the wind-up. */
@@ -164,6 +162,8 @@ export interface BroomPose {
   readonly readiness: BroomReadiness;
   /** The pose's own colour wash — hit flash, corpse grey, team shade. */
   readonly wash: (c: string) => string;
+  /** Where the body this frame holds the broom from. See `WIZARD_ART.rig`. */
+  readonly rig: WizardRig;
 }
 
 /** How far the broom has rotated off the aim, and which phase says so. */
@@ -307,13 +307,16 @@ function paintHead(
  * save/restore pair.
  */
 export function paintWizardBroom(ctx: CanvasRenderingContext2D, p: BroomPose): void {
+  const { shoulder, elbow } = p.rig;
+  if (!shoulder || !elbow) return;
   const { phase, offset } = swingState(p.swing);
   const pal = PALETTE[p.readiness];
 
   // The hand rides the aim; the broom rotates about the hand. Swinging the hand
   // as well would drag the grip out of the wizard's sleeve.
-  const handX = Math.cos(p.aim) * GRIP;
-  const handY = HAND_Y + Math.sin(p.aim) * GRIP;
+  const aim = p.rig.staffAim ?? p.aim;
+  const handX = Math.round(elbow.x + Math.cos(aim) * p.rig.reach);
+  const handY = Math.round(elbow.y + Math.sin(aim) * p.rig.reach);
 
   ctx.save();
   ctx.translate(handX, handY);
@@ -322,11 +325,13 @@ export function paintWizardBroom(ctx: CanvasRenderingContext2D, p: BroomPose): v
     const strikeT = (p.swing - WIND_END) / (STRIKE_END - WIND_END);
     // The sweep keeps its own colour under the wash, the way the staff's orb
     // does: it is airborne dust, not part of the body being flashed or greyed.
-    paintSweep(ctx, p.aim + offset, strikeT);
+    paintSweep(ctx, aim + offset, strikeT);
   }
 
-  ctx.rotate(p.aim + offset);
+  ctx.rotate(aim + offset);
   paintHandle(ctx, pal, p.wash);
   paintHead(ctx, pal, p.wash, phase);
   ctx.restore();
+  // The arm over the handle, the hand closed on the grip.
+  paintWizardArm(ctx, shoulder, elbow, { x: handX, y: handY }, p.rig, p.wash);
 }
