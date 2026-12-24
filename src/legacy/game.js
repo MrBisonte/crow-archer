@@ -32,10 +32,11 @@ import { Regrowth } from '../sim/regrowth';
 import {
   COMMANDER_WAVE, SOLDIER_STATS, shieldFacing, shieldStops, waveComposition,
 } from '../sim/soldiers';
+import { SOLDIER_ART, SOLDIER_PALETTES } from '../render/soldier-grids';
+import { COMMANDER_ART, COMMANDER_PALETTE } from '../render/commander-grids';
 import {
-  COMMANDER_PALETTE, COMMANDER_SPRITE, SOLDIER_GRID_BUILDERS, SOLDIER_PALETTES,
-  SOLDIER_SPRITE, buildCommanderGrid,
-} from '../render/soldier-grids';
+  Engagement, REIN_SECS, commanderPose, fallenPose, soldierPose,
+} from '../render/garrison-pose';
 import { PathScheduler, FovMap } from '../sim/pathfinding';
 import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas } from '../sim/input';
 import { CHARACTER_STATS } from '../sim/arena';
@@ -5380,7 +5381,7 @@ function initGame() {
   player = { x: spawn.x, y: spawn.y, facing: 1, aimAngle: 0, walkPhase: 0, team: Team.A };
   crows = [];
   skeletons = []; // only populated once brawl mode reaches its castle stage
-  soldiers = []; soldierKillCount = 0;
+  soldiers = []; soldierKillCount = 0; fallenSoldiers = [];
   // The map's own population, which is the whole of what MAP_RULES.population
   // decides. A crows map opens with the pace preset's flock; a garrisoned one
   // opens with wave 1 of its own table; a scripted one opens with nothing and
@@ -7464,6 +7465,15 @@ function updateSkeletons(dt) {
  */
 let soldiers = [];
 
+/**
+ * Soldiers already killed, kept only to be drawn falling. Not bodies: nothing
+ * collides with, targets or counts these. Each lasts `FALLEN_SOLDIER_SECS`.
+ */
+let fallenSoldiers = [];
+/** Seconds a fallen soldier stays on the floor: the fall, a moment on the ground, a fade. */
+const FALLEN_SOLDIER_SECS = 1.4;
+const FALLEN_SOLDIER_FADE_SECS = 0.4;
+
 /** Kills of the garrison, kept apart from killCount for the reason skeletonKillCount is. */
 let soldierKillCount = 0;
 
@@ -7573,6 +7583,7 @@ function killSoldier(j) {
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
   if (dropStreak >= 3 || Math.random() < dropChance) { dropStreak = 0; spawnPickup(s.x, s.y); }
+  fallenSoldiers.push({ x: s.x, y: s.y, kind: s.kind, facing: s.facing, secs: 0 });
   soldiers.splice(j, 1);
 }
 
@@ -7586,10 +7597,15 @@ function killSoldier(j) {
  * which is what makes stepping off that line the answer.
  */
 function updateSoldiers(dt) {
+  for (const f of fallenSoldiers) f.secs += dt;
+  fallenSoldiers = fallenSoldiers.filter((f) => f.secs < FALLEN_SOLDIER_SECS);
   if (bossDeathSeq) return;
   for (let i = soldiers.length - 1; i >= 0; i--) {
     const s = soldiers[i];
     const stats = SOLDIER_STATS[s.kind];
+    // Whether it covered ground on the last step: walkPhase only advances when it does.
+    s.motion = s.walkPhase === s.phaseSeen ? Motion.STILL : Motion.MOVING;
+    s.phaseSeen = s.walkPhase;
     if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt);
     if (s.chargeCD > 0) s.chargeCD = Math.max(0, s.chargeCD - dt);
     // Iced: held in place, guard and all. Ticked after the cooldowns above so
@@ -9706,6 +9722,11 @@ function updateHostileBolts(dt) {
 function updateCommander(dt) {
   const b = boss;
   if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+  // Whether he covered ground on the last step, and the rein-in after a charge:
+  // both only for the pose he is drawn in.
+  b.motion = b.wingPhase === b.phaseSeen ? Motion.STILL : Motion.MOVING;
+  b.phaseSeen = b.wingPhase;
+  if (b.reinSecs > 0) b.reinSecs = Math.max(0, b.reinSecs - dt);
 
   const dx = player.x - b.x, dy = player.y - b.y;
   const dist = Math.hypot(dx, dy) || 1;
@@ -9723,6 +9744,7 @@ function updateCommander(dt) {
     if (tilePassable(tileAt(nx, ny))) { b.x = nx; b.y = ny; }
     else b.charge = 0;
     b.wingPhase += dt * 14;
+    if (b.charge <= 0) b.reinSecs = REIN_SECS;
     return;
   }
 
@@ -13194,11 +13216,6 @@ function drawSkeleton(s) {
 // What stays here is the drawing: the parts that need `ctx`, the sprite cache
 // and the per-body state a grid knows nothing about.
 
-const _soldierGrids = {};
-function soldierGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _soldierGrids[key] || (_soldierGrids[key] = SOLDIER_GRID_BUILDERS[kind](frame));
-}
 
 /**
  * One soldier. Same shape as drawSkeleton — ground shadow, cached sprite,
@@ -13292,18 +13309,62 @@ function drawGuard(gd) {
   ctx.restore();
 }
 
+/** The figures from CONFIG that time a soldier's attacks, for garrison-pose. */
+const SOLDIER_TIMING = {
+  chargeSecs: CONFIG.soldierSpearChargeSecs, shotInterval: CONFIG.soldierArcherShotInterval,
+};
+
+/**
+ * The pose a soldier is drawn in, from the numbers updateSoldiers keeps.
+ *
+ * `chargeCD` is set to the full gap when a charge begins and runs down through
+ * it, so the gap minus what is left is the time since the charge began.
+ */
+function soldierPoseOf(s) {
+  const dist = Math.hypot(player.x - s.x, player.y - s.y);
+  const engagement = dist < CONFIG.soldierContactReach ? Engagement.CONTACT
+    : dist <= SOLDIER_STATS[s.kind].reach ? Engagement.IN_REACH : Engagement.APART;
+  return soldierPose({
+    kind: s.kind,
+    hitAgo: s.hitFlash > 0 ? CONFIG.hitFlashSecs - s.hitFlash : null,
+    charge: s.charge,
+    sinceCharge: s.chargeCD > 0 ? CONFIG.soldierSpearChargeGap - s.chargeCD : null,
+    shotCD: s.shotCD,
+    engagement,
+    motion: s.motion ?? Motion.STILL,
+    walkPhase: s.walkPhase,
+    clock: loopT,
+  }, SOLDIER_TIMING);
+}
+
+/** The ground shadow under a soldier, standing or fallen. */
+function drawSoldierShadow() {
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 9, 10, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+/** A soldier killed a moment ago, falling, then fading from the floor. */
+function drawFallenSoldier(f) {
+  const fade = Math.min(1, (FALLEN_SOLDIER_SECS - f.secs) / FALLEN_SOLDIER_FADE_SECS);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, fade);
+  ctx.translate(f.x, f.y + CONFIG.hudHeight);
+  drawSoldierShadow();
+  if (Math.cos(f.facing) < 0) ctx.scale(-1, 1);
+  const body = heroCanvas(SOLDIER_ART[f.kind], fallenPose(f.secs), '', lookFor('soldiers'), TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
+  ctx.restore();
+}
+
 function drawSoldier(s) {
   const cx = s.x, cy = s.y + CONFIG.hudHeight;
   const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
-  const frame = animFrame3(s.walkPhase);
-  const grid = soldierGrid(s.kind, frame);
   const knock = hitKnockOffset(s);
 
   ctx.save();
   ctx.translate(cx + knock.x, cy + knock.y);
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 9, 7, 2, 0, 0, Math.PI * 2); ctx.fill();
+  drawSoldierShadow();
 
   // A committed charge leans into its own heading, so a spearman mid-run does
   // not read the same as one walking.
@@ -13315,11 +13376,10 @@ function drawSoldier(s) {
   }
 
   if (Math.cos(s.facing) < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
-    ? spriteFlashCanvas(`soldier|${s.kind}|${frame}`, grid, SOLDIER_SPRITE.w, SOLDIER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`soldier|${s.kind}|${frame}`, grid, SOLDIER_SPRITE.w, SOLDIER_SPRITE.h);
+  const body = heroCanvas(SOLDIER_ART[s.kind], soldierPoseOf(s), '', lookFor('soldiers'),
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(sprite, -SOLDIER_SPRITE.w / 2, -16);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -13742,6 +13802,7 @@ function drawBoss() {
       ctx.fillRect(f.x-f.w/2, f.y+CONFIG.hudHeight-f.h/2, f.w, f.h); ctx.restore();
     }
   }
+  if (boss && boss.kind === 'commander' && boss.bstate === 'dead') { drawCommander(); return; }
   if (!boss || boss.bstate === 'dead') return;
   if (boss.kind === 'dark_archer') { drawDarkArcher(); return; }
   if (boss.kind === 'dark_knight') { drawDarkKnight(); return; }
@@ -14254,28 +14315,38 @@ function drawDarkKnight() {
  * progress that never comes. The stun ring is the only feedback a hit gives,
  * so it has to be unmistakable.
  */
-const _commanderGrids = {};
-function commanderGrid(frame) {
-  return _commanderGrids[frame] || (_commanderGrids[frame] = buildCommanderGrid(frame));
-}
 
 /**
  * The commander. Same ground shadow and hit flash every other body uses, plus
  * a dust streak behind a committed charge so the one dangerous state is
  * visible from across the room.
  */
+function commanderPoseOf(b) {
+  return commanderPose({
+    hitAgo: b.hitFlash > 0 ? Math.max(0, 0.15 - b.hitFlash) : null,
+    charge: b.charge,
+    reinSecs: b.reinSecs || 0,
+    chargeCD: b.chargeCD,
+    downSecs: b.bstate === 'dead' && bossDeathSeq ? bossDeathSeq.timer : null,
+    motion: b.motion ?? Motion.MOVING,
+    wingPhase: b.wingPhase,
+    clock: loopT,
+  });
+}
+
 function drawCommander() {
   const b = boss;
   const cx = b.x, cy = b.y + CONFIG.hudHeight;
-  const flashOn = b.hitFlash > 0;
-  const frame = animFrame3(b.wingPhase);
-  const grid = commanderGrid(frame);
+  const dead = b.bstate === 'dead';
+  const flashOn = b.hitFlash > 0 && !dead;
 
   ctx.save();
   ctx.translate(cx + (b.knockX || 0), cy + (b.knockY || 0));
+  // He goes down in the saddle, then fades with the rest of the death sequence.
+  if (dead && bossDeathSeq) ctx.globalAlpha = Math.max(0, bossDeathSeq.frozenAlpha);
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(0, 13, 15, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 13, 21, 4, 0, 0, Math.PI * 2); ctx.fill();
 
   if (b.charge > 0) {
     ctx.globalAlpha = 0.4;
@@ -14287,11 +14358,10 @@ function drawCommander() {
   }
 
   if (b.facing < 0) ctx.scale(-1, 1);
-  const sprite = flashOn
-    ? spriteFlashCanvas(`commander|${frame}`, grid, COMMANDER_SPRITE.w, COMMANDER_SPRITE.h, '#ffffff')
-    : spriteCanvas(`commander|${frame}`, grid, COMMANDER_SPRITE.w, COMMANDER_SPRITE.h);
+  const body = heroCanvas(COMMANDER_ART, commanderPoseOf(b), '', lookFor('commander'),
+    flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 10; }
-  ctx.drawImage(sprite, -COMMANDER_SPRITE.w / 2, -16);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
   ctx.restore();
 }
@@ -16669,6 +16739,7 @@ function render(t) {
     trace.mark('bodies');
     for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
     for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
+    for (const f of fallenSoldiers) if (litAt(f.x, f.y)) drawFallenSoldier(f);
     for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
