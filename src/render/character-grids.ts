@@ -1,19 +1,13 @@
 /**
- * The four heroes' pixel art: one grid builder per character, shared between
- * the legacy single-player renderer (src/legacy/game.js) and the multiplayer
- * renderer (src/render/characters.ts). Single-player has no team concept and
- * multiplayer has no fire-sword powerup in its Pose, so neither is baked in
- * here — both are just a `trim` colour the caller supplies: single-player
- * passes a fixed thematic colour, multiplayer passes the team's.
+ * The old hero frame's origin row, and the heroes' sprite sizes re-exported
+ * from their own modules, for the legacy single-player renderer
+ * (src/legacy/game.js) and the multiplayer renderer (src/render/characters.ts).
  *
- * Grid *data* is intentionally not cached here — building one is a few dozen
- * pixelRect/pixelEllipse calls, cheap enough to redo on every call. The
- * expensive part, painting it into a canvas, is what stamps.ts caches (see
- * pixel-sprite.ts's spriteCanvas), keyed by whatever the caller passes in,
- * trim colour included.
- *
- * Each hero now lives in its own file under ./heroes/, with the shared stride
- * in ./heroes/stride.ts. This module re-exports them so that no caller changes.
+ * No grid is built here. Each hero lives in its own file under ./heroes/ and
+ * exports a `HeroArt` whose `grid(pose, trim, look)` is memoized by
+ * `memoGrids` (./heroes/hero-art.ts), keyed by the look, the pose and the
+ * trim: a grid is built once and reused. This module re-exports the sizes so
+ * that no caller changes.
  */
 
 /**

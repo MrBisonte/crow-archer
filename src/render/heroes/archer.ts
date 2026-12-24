@@ -19,9 +19,10 @@
  * held draw and snap on release. `src/render/archer-bow.ts` paints them from
  * the attachment points `ARCHER_ART.rig` gives for each pose.
  *
- * The legs follow the profile stride (`./stride.ts`): both feet swing about a
- * shared centre, and the closed frame keeps three columns of daylight between
- * the boots, so `pixelOutline` never welds them.
+ * The legs are painted here, from the hip and ankle each pose gives. The
+ * closed frame keeps at least `MIN_LEG_GAP` (`./stride.ts`) columns of
+ * daylight between them, so `pixelOutline` never welds them; the test checks
+ * every walk and idle frame against it.
  */
 
 import { makePixelGrid, setPixel, pixelRect, selectiveOutline, type PixelGrid } from '../pixel-grid';
@@ -110,9 +111,10 @@ function stamp(g: PixelGrid, rows: readonly string[], x: number, y: number, pal:
 
 // ── Heads ────────────────────────────────────────────────────────────────────
 //
-// 13 columns by 13 rows, facing +x. The face is the right-hand strip under the
-// brim: one eye, a nose off the front edge, a mouth, and the skin given more
-// rows than the brim's shadow so it reads as a face and not as an empty hood.
+// Facing +x. Look A's hood is 15 columns by 14 rows, look B's cap 15 by 13.
+// The face is the right-hand strip under the brim: one eye, a nose off the
+// front edge, a mouth, and the skin given more rows than the brim's shadow so
+// it reads as a face and not as an empty hood.
 
 const HEAD_A = [
   '....hhhhh.....',
@@ -171,8 +173,9 @@ const EYE_WINCE = ['KK'];
 
 // ── Torsos ───────────────────────────────────────────────────────────────────
 //
-// 11 columns by 14 rows, the back on the left and the chest on the right. The
-// lit tones run down the back, which is the side the light is on.
+// 11 columns by 14 rows, 12 at look A's hem, the back on the left and the
+// chest on the right. The lit tones run down the back, which is the side the
+// light is on.
 
 const TORSO_A = [
   '...ttttt...',

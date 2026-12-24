@@ -66,7 +66,10 @@ function plotLine(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, w: number): void 
   for (let i = 0; i <= n; i++) cell(ctx, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, w);
 }
 
-/** A limb three cells thick: shaded under, lit along its upper edge. */
+/**
+ * A limb two cells wide with a lit run laid a row above it and a shaded run a
+ * row below: on a level run, four rows, two lit, one body, one shaded.
+ */
 function plotLimb(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, ramp: SapperRig['sleeve'], wash: (c: string) => string): void {
   ctx.fillStyle = wash(ramp.dark);
   plotLine(ctx, { x: a.x, y: a.y + 1 }, { x: b.x, y: b.y + 1 }, 2);
