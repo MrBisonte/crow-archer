@@ -8,18 +8,19 @@
  * Nothing in the fight changes; the sprite overhangs the same hitbox.
  *
  * The bone hunter: a gaunt hunter under a wolf's skull, a shaggy fur mantle
- * over ashen skin streaked with red paint, hide wraps for leggings, bone
- * fetishes, and a bow of bone and sinew. The eyes burn ember orange.
+ * over ashen skin streaked with red paint, hide wraps for leggings, a
+ * jawbone over the shoulder, and a bow of bone and sinew. The eyes burn ember
+ * orange.
  *
  * The bow is baked, not live: the volley flies at wherever the player stands
  * when it is loosed, and the body already turns to face that side, so what the
  * player has to read is the draw, which four attack frames now show.
  */
 
-import { setPixel, type PixelGrid } from '../pixel-grid';
+import type { PixelGrid } from '../pixel-grid';
 import type { Pose, WalkFrame, IdleFrame, AttackFrame, DeathFrame } from '../pose';
 import {
-  partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts,
+  partMask, type Mask, shade, fill, far, on, polyOn, add, blank, bossArt, ovalPts, strands,
   type Axis, type BossArt, type Cell, type Drawn, type Tone4,
 } from './boss-kit';
 
@@ -56,6 +57,8 @@ interface Palette {
   readonly face: string;
   readonly glow: string; readonly glowHot: string; readonly glowCore: string;
   readonly paint: string;
+  /** The small marks, each in a tone nothing else is painted in. See `DARK_ARCHER_MARKS`. */
+  readonly band: string; readonly tooth: string; readonly strand: string;
 }
 
 const PALETTE: Palette = {
@@ -75,7 +78,14 @@ const PALETTE: Palette = {
   face: '#2A2620',
   glow: '#FF6A1E', glowHot: '#FFA040', glowCore: '#FFE8A0',
   paint: '#A82418',
+  band: '#2C1C10', tooth: '#F0E6CC', strand: '#362C20',
 };
+
+/**
+ * The tone of each small mark, by name. No part of him is shaded in one of
+ * them, so a test can find every mark in a finished pose and measure it.
+ */
+export const DARK_ARCHER_MARKS = { band: PALETTE.band, tooth: PALETTE.tooth, strand: PALETTE.strand } as const;
 
 // ── The figure ──────────────────────────────────────────────────────────────
 
@@ -295,10 +305,6 @@ function paintTorso(g: PixelGrid, t: Axis, pal: Palette): void {
   for (const u of [8, 10.5, 13]) fill(g, mask().line(on(t, -3, u), on(t, 3.5, u + 0.8), 2), pal.arm[3]);
   fill(g, mask().line(on(t, -6, 3), on(t, 4, 17), 2), pal.belt[1]);
   fill(g, mask().line(on(t, 2, 4), on(t, 4.5, 9), 2), pal.paint);
-  for (let i = 0; i < 4; i++) {
-    const c = on(t, 4.5 - i * 1.8, 17 - i * 0.5);
-    fill(g, mask().rect(Math.round(c.x), Math.round(c.y), 2, 2), i % 2 ? pal.plate[1] : pal.plate[0]);
-  }
   // A belt, its buckle burning.
   shade(g, mask().poly(polyOn(t, [[-6.5, 0], [5.5, 0], [5.8, 3], [-7, 3]])), pal.belt);
   fill(g, mask().poly(polyOn(t, [[2, 0.5], [5, 0.5], [5, 2.6], [2, 2.6]])), pal.glow);
@@ -321,9 +327,9 @@ function paintLeg(g: PixelGrid, hip: Cell, leg: Leg, pal: Palette, side: 'near' 
   shade(g, mask().limb(hip, knee, leg.ankle, 5, 3), cloth);
   // The hide wrap from the knee to the ankle, bound in two places.
   shade(g, mask().taper(knee, leg.ankle, 4, 3), shin);
-  for (const t of [0.3, 0.65]) {
+  for (const t of [0.22, 0.66]) {
     const c = { x: knee.x + (leg.ankle.x - knee.x) * t, y: knee.y + (leg.ankle.y - knee.y) * t };
-    fill(g, mask().rect(Math.round(c.x) - 2, Math.round(c.y), 5, 1), boot[3]);
+    fill(g, mask().rect(Math.round(c.x) - 2, Math.round(c.y), 5, 2), pal.band);
   }
   // A pointed boot, toe forward.
   const a = leg.ankle;
@@ -334,7 +340,6 @@ function paintLeg(g: PixelGrid, hip: Cell, leg: Leg, pal: Palette, side: 'near' 
 }
 
 function paintHead(g: PixelGrid, h: Axis, eyes: Eyes, pal: Palette): Cell[] {
-  const eye = [on(h, 4, 7), on(h, 5, 7)];
   // The wearer's ashen jaw under the skull.
   shade(g, mask().poly(polyOn(h, [[0, 0], [4, 1], [5.5, 4.5], [0, 5]])), pal.arm);
   fill(g, mask().line(on(h, 1, 3), on(h, 5, 3.2), 2), pal.paint);
@@ -342,14 +347,16 @@ function paintHead(g: PixelGrid, h: Axis, eyes: Eyes, pal: Palette): Cell[] {
   const skull = mask()
     .poly(polyOn(h, ovalPts(-0.5, 8.5, 5.5, 4.8)))
     .poly(polyOn(h, [[2, 11], [11, 9], [11.5, 6.5], [3, 5]]))
-    .poly(polyOn(h, [[-3, 12], [-1.5, 16], [0.5, 12]]));
+    .poly(polyOn(h, [[-3.5, 12], [-2.5, 16], [-0.4, 16], [1, 12]]));
   shade(g, skull, pal.hood);
   // Socket, nostril and fangs.
-  fill(g, mask().poly(polyOn(h, ovalPts(3.8, 7.4, 1.9, 1.5))), pal.face);
+  const socket = on(h, 3.5, 8);
+  fill(g, mask().rect(Math.round(socket.x) - 2, Math.round(socket.y) - 1, 4, 4), pal.face);
   fill(g, mask().rect(Math.round(on(h, 10, 8).x), Math.round(on(h, 10, 8).y), 2, 2), pal.hoodDeep);
   for (const fwd of [5, 8]) fill(g, mask().line(on(h, fwd, 5.5), on(h, fwd, 3.5), 2), pal.hood[0]);
-  for (const c of eye) setPixel(g, c.x, c.y, eyes === 'shut' ? pal.face : eyes === 'flare' ? pal.glowCore : pal.glowHot);
-  return eye.map((c) => ({ x: Math.round(c.x), y: Math.round(c.y) }));
+  const eye = mask().block(socket);
+  if (eyes !== 'shut') fill(g, eye, eyes === 'flare' ? pal.glowCore : pal.glowHot);
+  return eye.cells();
 }
 
 /** The fur mantle: a ragged pelt over the back and shoulders. */
@@ -363,14 +370,14 @@ function paintMantle(g: PixelGrid, f: Figure, pal: Palette, side: 'back' | 'fron
     // Shag: the lower edge cut into locks.
     for (const c of pelt.cells()) if ((c.x * 7 + c.y * 3) % 5 === 0 && !pelt.has(c.x, c.y + 2)) pelt.clear(c.x, c.y);
     shade(g, pelt, far(pal.cloak, pal.cloakDeep), 0.45);
-    for (const c of pelt.cells()) if ((c.x * 3 + Math.floor(c.y / 3)) % 5 === 0 && pelt.has(c.x, c.y - 1) && pelt.has(c.x + 1, c.y)) setPixel(g, c.x, c.y, pal.cloak[3]);
+    fill(g, strands(pelt), pal.strand);
     return;
   }
   // The pelt's front lock over the near shoulder, and a hide kilt at the hip.
   const lock = mask().poly(polyOn(t, [[-5, 22], [3, 21], [6, 17], [5, 13], [2, 15], [0, 12], [-3, 15]]));
   shade(g, lock, pal.cloak);
   // Locks of the pelt, a darker strand every few cells.
-  for (const c of lock.cells()) if ((c.x * 3 + Math.floor(c.y / 3)) % 5 === 0 && lock.has(c.x, c.y - 1)) setPixel(g, c.x, c.y, pal.cloak[3]);
+  fill(g, strands(lock), pal.strand);
 }
 
 /** The quiver on the back, its arrows fletched in the boss's fire, a band of red paint round it. */
@@ -387,7 +394,7 @@ function paintQuiver(g: PixelGrid, t: Axis, pal: Palette): void {
 /** The bone shoulder guard over the bow arm's shoulder: a jawbone strapped on, teeth outward. */
 function paintPauldron(g: PixelGrid, t: Axis, pal: Palette): void {
   shade(g, mask().poly(polyOn(t, ovalPts(1, 15.5, 4.5, 3.2))), pal.plate);
-  for (let i = 0; i < 3; i++) setPixel(g, Math.round(on(t, -2 + i * 2.5, 13).x), Math.round(on(t, -2 + i * 2.5, 13).y), pal.plate[3]);
+  for (const fwd of [-3, 0, 3]) fill(g, mask().block(on(t, fwd, 13.5)), pal.tooth);
 }
 
 /** The bow, held low or drawn. */
