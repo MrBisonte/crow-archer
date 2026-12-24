@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { inviteLink, invitedRoom } from './invite-link';
+import { inviteLink, invitedRoom, joinsUnasked } from './invite-link';
 
 describe('inviteLink', () => {
   it('names the room on the page the host is playing', () => {
@@ -38,4 +38,15 @@ describe('invitedRoom', () => {
       expect(invitedRoom(search)).toBeNull();
     },
   );
+});
+
+describe('joinsUnasked', () => {
+  it.each([
+    ['?room=QRTZ', true],
+    ['?room=QRTZ&server=wss://b.test/ws', false],
+    ['?server=wss://b.test/ws', false],
+    ['', false],
+  ])('for "%s" is %s', (search, expected) => {
+    expect(joinsUnasked(search)).toBe(expected);
+  });
 });

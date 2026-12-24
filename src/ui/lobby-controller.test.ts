@@ -20,7 +20,7 @@ import {
   type ServerMessage,
 } from '../net/protocol';
 import type { Transport, TransportState } from '../net/transport';
-import { LobbyController, describeSlots, type InviteCopy } from './lobby-controller';
+import { LobbyController, describeSlots } from './lobby-controller';
 
 /** A connected transport with a hand-fed inbox. No socket, no clock. */
 class FakeTransport implements Transport {
@@ -93,7 +93,7 @@ const roomState = (slots: PlayerSlot[], code = 'AAAA'): ServerMessage & RoomView
 function draw(slots: PlayerSlot[]): string[] {
   const transport = new FakeTransport();
   const { canvas, drawn } = recordingCanvas();
-  const controller = new LobbyController({ transport, canvas, copyInvite: async () => 'copied' });
+  const controller = new LobbyController({ transport, canvas, copyInvite: async () => '' });
   transport.deliver(roomState(slots));
   controller.frame();
   return drawn;
@@ -125,15 +125,15 @@ describe('the lobby screen', () => {
 });
 
 describe('inviting a friend', () => {
-  /** A lobby in room AAAA whose clipboard answers `outcome`. */
-  function hosted(outcome: InviteCopy) {
+  /** A lobby in room AAAA whose copy ends in `notice`. */
+  function hosted(notice: string) {
     const transport = new FakeTransport();
     const { canvas, drawn } = recordingCanvas();
     const asked: string[] = [];
     const controller = new LobbyController({
       transport,
       canvas,
-      copyInvite: async (code) => { asked.push(code); return outcome; },
+      copyInvite: async (code) => { asked.push(code); return notice; },
     });
     /** One frame, and the line it drew for the room code. */
     const codeLine = () => {
@@ -145,34 +145,34 @@ describe('inviting a friend', () => {
     return { transport, controller, asked, codeLine };
   }
 
-  it('copies the link for this room on L and says so', async () => {
-    const { controller, asked, codeLine } = hosted('copied');
+  it('copies the link for this room and says how it went', async () => {
+    const { controller, asked, codeLine } = hosted('LINK COPIED');
     expect(codeLine()).toBe('CODE: AAAA  [L] COPY LINK');
-    expect(controller.handleKey('l')).toBe(true);
-    await Promise.resolve();
+    controller.shareRoom();
+    // Asked before anything is awaited: a browser that wants a user gesture
+    // refuses a copy that starts any later.
     expect(asked).toEqual(['AAAA']);
+    await Promise.resolve();
     expect(codeLine()).toBe('CODE: AAAA  LINK COPIED');
   });
 
-  it('sends the host back to the code when the browser refuses', async () => {
-    const { controller, codeLine } = hosted('failed');
-    codeLine();
-    controller.handleKey('l');
-    await Promise.resolve();
-    expect(codeLine()).toBe('CODE: AAAA  NO LINK, SHARE THE CODE');
+  it('copies nothing before there is a room', () => {
+    const { controller, asked } = hosted('LINK COPIED');
+    controller.shareRoom();
+    expect(asked).toEqual([]);
   });
 
   it('does not claim a copy for the next room', async () => {
-    const { transport, controller, codeLine } = hosted('copied');
+    const { transport, controller, codeLine } = hosted('LINK COPIED');
     codeLine();
-    controller.handleKey('l');
+    controller.shareRoom();
     await Promise.resolve();
     transport.deliver(roomState([seat(0, 'alex', 'archer')], 'BBBB'));
     expect(codeLine()).toBe('CODE: BBBB  [L] COPY LINK');
   });
 
   it('joins the room a link named, with no key pressed', () => {
-    const { transport, controller } = hosted('copied');
+    const { transport, controller } = hosted('');
     controller.joinRoom('QRTZ');
     expect(transport.sent).toEqual([{ type: 'JOIN_ROOM', code: 'QRTZ' }]);
     expect(controller.state.screen).toBe('joining');

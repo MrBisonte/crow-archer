@@ -31,3 +31,12 @@ export function invitedRoom(search: string): RoomCode | null {
   const code = new URLSearchParams(search).get(ROOM_FIELD)?.toUpperCase() ?? '';
   return ROOM_CODE_PATTERN.test(code) ? code : null;
 }
+
+/**
+ * Whether a page may join its room with no key pressed. Not when the link also
+ * names a server: anyone can write that link, and joining sends the player's
+ * name there, so opening multiplayer stays their choice.
+ */
+export function joinsUnasked(search: string): boolean {
+  return invitedRoom(search) !== null && !new URLSearchParams(search).has('server');
+}

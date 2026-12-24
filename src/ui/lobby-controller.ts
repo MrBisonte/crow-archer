@@ -97,15 +97,6 @@ export interface MatchStartInfo {
   win: WinCondition;
 }
 
-/** What came of asking the browser to copy an invite link. */
-export type InviteCopy = 'copied' | 'failed';
-
-/** What the code line says once a copy was tried. */
-const INVITE_NOTICE: Record<InviteCopy, string> = {
-  copied: 'LINK COPIED',
-  failed: 'NO LINK, SHARE THE CODE',
-};
-
 export class LobbyController {
   #transport: Transport;
   #state: LobbyState;
@@ -113,15 +104,15 @@ export class LobbyController {
   #canvasW: number;
   #canvasH: number;
   #codeBuffer: string = '';  // for host_join screen text input
-  readonly #copyInvite: (code: RoomCode) => Promise<InviteCopy>;
+  readonly #copyInvite: (code: RoomCode) => Promise<string>;
   /** The last copy, with its room: another room's lobby has copied nothing yet. */
-  #invite: { code: RoomCode; outcome: InviteCopy } | null = null;
+  #invite: { code: RoomCode; notice: string } | null = null;
 
   constructor(options: {
     transport: Transport;
     canvas: HTMLCanvasElement;
-    /** Puts a link to the room on the clipboard. The page address is the caller's. */
-    copyInvite: (code: RoomCode) => Promise<InviteCopy>;
+    /** Puts a link to the room on the clipboard, and answers what to tell the player. */
+    copyInvite: (code: RoomCode) => Promise<string>;
   }) {
     this.#transport = options.transport;
     this.#copyInvite = options.copyInvite;
@@ -194,6 +185,17 @@ export class LobbyController {
   }
 
   /**
+   * Copies a link to the room, and does nothing outside a lobby. Not a key in
+   * handleKey, which runs a frame after the press: Safari only allows a copy
+   * that starts inside the key event itself.
+   */
+  shareRoom(): void {
+    const code = this.#state.roomCode;
+    if (this.#state.screen !== 'lobby' || !code) return;
+    void this.#copyInvite(code).then((notice) => { this.#invite = { code, notice }; });
+  }
+
+  /**
    * Handle a key press. Returns true if handled by the lobby, false if it
    * should propagate to the game.
    */
@@ -243,11 +245,6 @@ export class LobbyController {
       if (key === 'Escape') {
         const { state: next, send } = transitionLobby(this.#state, { type: 'LEAVE_ROOM' });
         this.#setState(next, send);
-        return true;
-      }
-      const room = this.#state.roomCode;
-      if (key.toUpperCase() === 'L' && room) {
-        void this.#copyInvite(room).then((outcome) => { this.#invite = { code: room, outcome }; });
         return true;
       }
       // Character picker: one key per character, from CHARACTER_KEYS.
@@ -443,7 +440,7 @@ export class LobbyController {
     this.#ctx.font = '16px monospace';
     y += 40;
     const { code } = this.#state.roomView;
-    const invite = this.#invite?.code === code ? INVITE_NOTICE[this.#invite.outcome] : '[L] COPY LINK';
+    const invite = this.#invite?.code === code ? this.#invite.notice : '[L] COPY LINK';
     this.#ctx.fillText(`CODE: ${code}  ${invite}`, x, y);
     y += 30;
 

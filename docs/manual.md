@@ -379,7 +379,7 @@ npm run dev
 
 The dev server proxies the socket through to the game server, so `http://localhost:8081` reaches both.
 
-The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either, and an invite link carries it along. `?room=QRTZ` is the invite: the page joins that room as it opens. A page opened from disk, or served over plain `http` from another machine, cannot copy a link, and the lobby says to share the code.
+The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either, and an invite link carries it along. `?room=QRTZ` is the invite: the page joins that room as it opens, or once the player presses **M** when the link also names a server. A page opened from disk, or served over plain `http` from another machine, cannot copy a link, and the lobby says to share the code.
 
 ### Deploying
 
