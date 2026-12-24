@@ -118,7 +118,7 @@ import { DARK_KNIGHT_ART, DARK_KNIGHT_SPRITE } from '../render/foes/dark-knight'
 import { MINOTAUR_ART, MINOTAUR_SPRITE } from '../render/foes/minotaur';
 import { bossCanvas, bossFlash, BOSS_TRUE_COLOURS } from '../render/foes/boss-kit';
 import {
-  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, spinFacing,
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing,
 } from '../render/foes/boss-pose';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom, BROOM_WIND_END } from '../render/wizard-broom';
@@ -13340,8 +13340,6 @@ function drawTeamDisc(team, rx = 7) {
   ctx.stroke();
 }
 
-/** Seconds a guard counts as walking after its last step: a frame or two of slack. */
-const GUARD_STEP_SLACK = 0.12;
 /** Seconds a guard's hit flash lasts; `damageGuard` sets it. */
 const GUARD_HIT_SECS = 0.15;
 /** Seconds a fallen guard stays on the ground, and the last part of it spent fading. */
@@ -13379,7 +13377,7 @@ function guardPose(gd) {
     life: ALIVE,
     hurt: gd.hitFlash > 0 ? struck(GUARD_HIT_SECS - gd.hitFlash) : UNHURT,
     attack: guardAttack(GUARD_RHYTHM[gd.guard.kind], guardBeat(gd)),
-    motion: gameTime - (gd.steppedAt ?? -Infinity) < GUARD_STEP_SLACK ? Motion.MOVING : Motion.STILL,
+    motion: motionSince(gd.steppedAt ?? -Infinity, gameTime),
     walkPhase: gd.walkPhase,
     // Offset by the post, so a retinue at rest does not breathe in step.
     clock: gameTime + gd.post,
@@ -14027,7 +14025,8 @@ function trackPosedBoss() {
   if (bossGaitOf !== boss) {
     bossGaitOf = boss; bossGait = null; bossLastState = boss.bstate; bossChargeEndedAt = -Infinity;
   }
-  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind]);
+  // On the sim clock, so frames drawn between two sim steps keep the walk.
+  bossGait = advanceGait(bossGait, boss.x, boss.y, BOSS_STRIDE_PX[boss.kind], gameTime);
   if (boss.bstate !== bossLastState) {
     if (bossLastState === 'charge') bossChargeEndedAt = loopT;
     bossLastState = boss.bstate;

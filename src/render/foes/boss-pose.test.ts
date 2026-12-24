@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import { Motion, selectPose, ALIVE, UNHURT, poseKey, type Attack } from '../pose';
 import {
-  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, spinFacing,
-  ARCHER_DRAW_SECS, KNIGHT_WIND_SECS, CLEAVE_SECS, SLAM_SECS,
+  advanceGait, darkArcherAttack, darkKnightAttack, minotaurAttack, motionSince, spinFacing,
+  ARCHER_DRAW_SECS, KNIGHT_WIND_SECS, CLEAVE_SECS, SLAM_SECS, STEP_SLACK_SECS,
 } from './boss-pose';
 
 /** The attack frame a stage shows, or null for none. */
@@ -91,30 +91,56 @@ describe('the minotaur charges and slams', () => {
 });
 
 describe('a boss strides by ground covered', () => {
+  /** One sim step at 60 Hz, in seconds. */
+  const STEP = 1 / 60;
+
   it('starts still where it is first seen', () => {
-    const g = advanceGait(null, 100, 50, 60);
+    const g = advanceGait(null, 100, 50, 60, 0);
     expect(g.motion).toBe(Motion.STILL);
     expect(g.phase).toBe(0);
   });
 
   it('advances a full stride per cycle of distance, whatever the frame rate', () => {
-    let a = advanceGait(null, 0, 0, 60);
-    for (let i = 1; i <= 60; i++) a = advanceGait(a, i, 0, 60);
-    let b = advanceGait(null, 0, 0, 60);
-    for (let i = 1; i <= 6; i++) b = advanceGait(b, i * 10, 0, 60);
+    let a = advanceGait(null, 0, 0, 60, 0);
+    for (let i = 1; i <= 60; i++) a = advanceGait(a, i, 0, 60, i * STEP);
+    let b = advanceGait(null, 0, 0, 60, 0);
+    for (let i = 1; i <= 6; i++) b = advanceGait(b, i * 10, 0, 60, i * 10 * STEP);
     expect(a.phase).toBeCloseTo(Math.PI * 2, 6);
     expect(b.phase).toBeCloseTo(a.phase, 6);
     expect(a.motion).toBe(Motion.MOVING);
   });
 
-  it('stands still on a frame it did not move', () => {
-    const a = advanceGait(advanceGait(null, 0, 0, 60), 5, 0, 60);
-    expect(advanceGait(a, 5, 0, 60).motion).toBe(Motion.STILL);
+  it('keeps walking through drawn frames that fall between two sim steps', () => {
+    // A 144 Hz monitor draws two or three frames per 60 Hz step; only the
+    // first of them sees the body move.
+    let g = advanceGait(advanceGait(null, 0, 0, 60, 0), 2, 0, 60, STEP);
+    const frames: string[] = [];
+    for (let f = 1; f <= 3; f++) {
+      g = advanceGait(g, 2, 0, 60, STEP + f / 144);
+      frames.push(g.motion);
+    }
+    expect(frames).toEqual([Motion.MOVING, Motion.MOVING, Motion.MOVING]);
+  });
+
+  it('stands still once it has not moved for the slack', () => {
+    const a = advanceGait(advanceGait(null, 0, 0, 60, 0), 5, 0, 60, STEP);
+    expect(advanceGait(a, 5, 0, 60, STEP + STEP_SLACK_SECS / 2).motion).toBe(Motion.MOVING);
+    expect(advanceGait(a, 5, 0, 60, STEP + STEP_SLACK_SECS).motion).toBe(Motion.STILL);
   });
 
   it('does not stride across a teleport', () => {
     // A respawn or a stage change moves the body hundreds of pixels in a frame.
-    const a = advanceGait(advanceGait(null, 0, 0, 60), 400, 0, 60);
+    const a = advanceGait(advanceGait(null, 0, 0, 60, 0), 400, 0, 60, STEP);
     expect(a.phase).toBe(0);
+    expect(a.motion).toBe(Motion.STILL);
+  });
+});
+
+describe('motionSince', () => {
+  it('walks for the slack after a step, then stands', () => {
+    expect(motionSince(1, 1)).toBe(Motion.MOVING);
+    expect(motionSince(1, 1 + STEP_SLACK_SECS * 0.9)).toBe(Motion.MOVING);
+    expect(motionSince(1, 1 + STEP_SLACK_SECS)).toBe(Motion.STILL);
+    expect(motionSince(-Infinity, 0)).toBe(Motion.STILL);
   });
 });

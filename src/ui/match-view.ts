@@ -31,6 +31,7 @@ import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
 import { drawCharacter, headroom } from '../render/characters';
 import { ALIVE, Motion, down, selectPose, type Attack } from '../render/pose';
+import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { lookFor } from '../render/heroes/looks';
@@ -206,9 +207,9 @@ export class MatchView {
   readonly #terrain: Terrain;
   /** Blasts already applied to the local grid, so each one clears tiles once. */
   readonly #cleared = new Set<number>();
-  /** Walk cycle per body, and where each was last seen, to advance it. */
+  /** Walk cycle per body, and where and when (ms) each was last seen to move, to advance it. */
   readonly #walkPhase = new Map<number, number>();
-  readonly #lastSeen = new Map<number, { x: number; y: number }>();
+  readonly #lastSeen = new Map<number, { x: number; y: number; steppedAt: number }>();
   /** When the last frame ran, so ticks are owed against the clock. */
   #lastFrameAt: number | null = null;
   /** Simulated time owed but not yet stepped, carried between frames. */
@@ -486,9 +487,9 @@ export class MatchView {
   #drawBody(e: EntitySnapshot, loopT: number): void {
     const start = this.#starts.find((s) => s.id === e.id);
     const visual = unpackPlayerState(e.state);
-    const { phase: walk, moved } = this.#walkPhaseOf(e);
     const character = start?.character ?? 'archer';
     const now = this.#now();
+    const { phase: walk, motion } = this.#walkPhaseOf(e, now);
     const ability = this.#phases.observe(e.id, visual.ability, e.x, e.y, visual.aim, now);
     const struck = this.#effects.struckAt(e.id);
     const down = this.#effects.downAt(e.id);
@@ -511,7 +512,7 @@ export class MatchView {
         dead: visual.dead,
         swingProgress: visual.swing,
         hitFlash: 0,
-        motion: moved > 0 ? Motion.MOVING : Motion.STILL,
+        motion,
         hurt: struck === undefined ? { kind: 'unhurt' } : { kind: 'struck', secsAgo: (now - struck) / 1000 },
         attack: attackOf(character, ability, now, visual.swing),
         downSecs: down === undefined ? Infinity : (now - down) / 1000,
@@ -606,13 +607,16 @@ export class MatchView {
    * be inferred from the fact that the body moved. Kept per id here, so four
    * players do not march in step.
    */
-  #walkPhaseOf(e: EntitySnapshot): { phase: number; moved: number } {
+  #walkPhaseOf(e: EntitySnapshot, now: number): { phase: number; motion: Motion } {
     const last = this.#lastSeen.get(e.id);
     const moved = last ? Math.hypot(e.x - last.x, e.y - last.y) : 0;
     const phase = (this.#walkPhase.get(e.id) ?? 0) + moved * 0.12;
     this.#walkPhase.set(e.id, phase);
-    this.#lastSeen.set(e.id, { x: e.x, y: e.y });
-    return { phase, moved };
+    // The local body moves only on a predicted tick, so a frame drawn between
+    // two ticks sees no movement; the slack keeps it walking through them.
+    const steppedAt = moved > 0 ? now : (last?.steppedAt ?? -Infinity);
+    this.#lastSeen.set(e.id, { x: e.x, y: e.y, steppedAt });
+    return { phase, motion: motionSince(steppedAt / 1000, now / 1000) };
   }
 
   #drawShotEntity(e: EntitySnapshot, loopT: number): void {

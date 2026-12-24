@@ -78,12 +78,29 @@ export function spinFacing(secs: number): 1 | -1 {
   return Math.floor(secs / SPIN_SECS) % 2 === 0 ? 1 : -1;
 }
 
+/**
+ * Seconds a body counts as walking after its last step.
+ *
+ * A position read once per drawn frame does not change on every frame: a
+ * monitor faster than the sim, a hitstop, or a late frame draws twice between
+ * two steps. Without the slack, every such frame reads as standing still and
+ * the walk flickers to idle.
+ */
+export const STEP_SLACK_SECS = 0.12;
+
+/** Whether a body that last stepped at `steppedAt` is walking at `now`, both in seconds on one clock. */
+export function motionSince(steppedAt: number, now: number): Motion {
+  return now - steppedAt < STEP_SLACK_SECS ? Motion.MOVING : Motion.STILL;
+}
+
 /** A body's stride, kept by whoever draws it: where it last stood and how far through a cycle it is. */
 export interface Gait {
   readonly x: number;
   readonly y: number;
   /** Radians, 2π per stride cycle. */
   readonly phase: number;
+  /** Seconds, on the caller's clock, when the body last moved. */
+  readonly steppedAt: number;
   readonly motion: Motion;
 }
 
@@ -91,17 +108,19 @@ export interface Gait {
 const TELEPORT_PX = 64;
 
 /**
- * The stride after the body moved to (x, y). Derived from ground covered, not
- * from a clock, so a slowed boss walks slower and a charge runs.
+ * The stride after the body moved to (x, y) at `now` seconds. Derived from
+ * ground covered, not from a clock, so a slowed boss walks slower and a charge
+ * runs. A frame with no movement keeps the walk for `STEP_SLACK_SECS`.
  */
-export function advanceGait(g: Gait | null, x: number, y: number, cyclePx: number): Gait {
-  if (!g) return { x, y, phase: 0, motion: Motion.STILL };
+export function advanceGait(g: Gait | null, x: number, y: number, cyclePx: number, now: number): Gait {
+  if (!g) return { x, y, phase: 0, steppedAt: -Infinity, motion: Motion.STILL };
   const d = Math.hypot(x - g.x, y - g.y);
-  if (d > TELEPORT_PX) return { x, y, phase: g.phase, motion: Motion.STILL };
-  const moved = d > 0.01;
+  if (d > TELEPORT_PX) return { x, y, phase: g.phase, steppedAt: -Infinity, motion: Motion.STILL };
+  const steppedAt = d > 0.01 ? now : g.steppedAt;
   return {
     x, y,
     phase: (g.phase + (d / cyclePx) * Math.PI * 2) % (Math.PI * 4),
-    motion: moved ? Motion.MOVING : Motion.STILL,
+    steppedAt,
+    motion: motionSince(steppedAt, now),
   };
 }
