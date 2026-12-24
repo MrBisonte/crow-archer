@@ -11,32 +11,27 @@ import { describe, expect, it } from 'vitest';
 
 import { TILE, type TileId } from '../sim/tilemap';
 import {
-  BANK_PX,
-  FRONT_ROWS,
   GRASS,
   MEADOW_BASE,
-  OAK_QUARTERS,
   ROCK_SHAPES,
   TREE_LOOKS,
   WATER_BODY,
-  landSides,
-  oakQuarter,
   paintFlowers,
   paintForestGround,
   paintForestRock,
   paintForestTree,
   paintMeadow,
-  paintOakQuarter,
+  paintOak,
   paintPath,
   paintTallGrass,
   paintTallGrassFront,
   paintWater,
   rockShape,
   treeLook,
-  type Side,
 } from './forest-tiles';
 import { countFilled } from './grid-testkit';
 import { makePixelGrid, type PixelGrid } from './pixel-grid';
+import { BANK_PX, FRONT_ROWS, QUARTERS, openSides, quarterOf, type Quarter, type Side, type TileAt } from './tile-kit';
 
 const N = 16;
 /** Real tile seeds, r * 97 + c * 31, walked down the columns of the 55x33 map. */
@@ -85,20 +80,24 @@ describe('forest rocks', () => {
 
 describe('the 2x2 oak', () => {
   const OAK = TILE.OAK;
+  /** What surrounds each quarter of an oak standing on open grass. */
+  const AROUND: Record<Quarter, TileAt> = {
+    topLeft: around(TILE.EMPTY, { '0,1': OAK, '1,0': OAK, '1,1': OAK }),
+    topRight: around(TILE.EMPTY, { '0,-1': OAK, '1,0': OAK, '1,-1': OAK }),
+    bottomLeft: around(TILE.EMPTY, { '-1,0': OAK, '0,1': OAK, '-1,1': OAK }),
+    bottomRight: around(TILE.EMPTY, { '-1,0': OAK, '0,-1': OAK, '-1,-1': OAK }),
+  };
   it('works out its quarter from the oak tiles above and to the left', () => {
-    expect(oakQuarter(around(TILE.EMPTY, { '0,1': OAK, '1,0': OAK, '1,1': OAK }))).toBe('topLeft');
-    expect(oakQuarter(around(TILE.EMPTY, { '0,-1': OAK, '1,0': OAK, '1,-1': OAK }))).toBe('topRight');
-    expect(oakQuarter(around(TILE.EMPTY, { '-1,0': OAK, '0,1': OAK, '-1,1': OAK }))).toBe('bottomLeft');
-    expect(oakQuarter(around(TILE.EMPTY, { '-1,0': OAK, '0,-1': OAK, '-1,-1': OAK }))).toBe('bottomRight');
+    for (const q of QUARTERS) expect(quarterOf(AROUND[q], OAK)).toBe(q);
   });
 
   it('paints four different quarters', () => {
-    const keys = OAK_QUARTERS.map((q) => key(paint((g) => paintOakQuarter(g, q))));
+    const keys = QUARTERS.map((q) => key(paint((g) => paintOak(g, AROUND[q]))));
     expect(new Set(keys).size).toBe(4);
   });
 
   it('joins its quarters into one picture: the shared edges continue across', () => {
-    const q = Object.fromEntries(OAK_QUARTERS.map((name) => [name, paint((g) => paintOakQuarter(g, name))]));
+    const q = Object.fromEntries(QUARTERS.map((name) => [name, paint((g) => paintOak(g, AROUND[name]))]));
     // A canopy straddles the vertical seam, so the two columns either side of
     // it mostly agree. Two separately drawn trees would meet as grass on both.
     const agree = (a: (string | null)[], b: (string | null)[]): number => a.filter((c, i) => c === b[i]).length;
@@ -110,6 +109,7 @@ describe('the 2x2 oak', () => {
 
 describe('the pond bank', () => {
   it('counts a side as land only when it is on the grid and not water', () => {
+    const landSides = (at: TileAt): ReadonlySet<Side> => openSides(at, TILE.WATER);
     expect(landSides(around(TILE.WATER, { '-1,0': TILE.EMPTY, '0,1': undefined }))).toEqual(new Set(['top']));
     expect(landSides(around(undefined))).toEqual(new Set());
     expect(landSides(around(TILE.MEADOW))).toEqual(new Set(['top', 'right', 'bottom', 'left']));
@@ -120,9 +120,13 @@ describe('the pond bank', () => {
     expect(BANK_PX).toBe(2);
   });
 
+  /** Open water with land on the sides named. */
+  const landOn = (sides: readonly Side[]): TileAt =>
+    around(TILE.WATER, Object.fromEntries(sides.map((s) => [STEP[s], TILE.EMPTY])));
+
   const SIDE_SETS: Side[][] = [[], ['top'], ['left'], ['top', 'left'], ['right', 'bottom'], ['top', 'right', 'bottom', 'left']];
   it.each(SIDE_SETS.map((s) => [s.join('+') || 'none', s] as const))('shows only on the land-facing sides: %s', (_n, sides) => {
-    const g = paint((gr) => paintWater(gr, 5, new Set(sides)));
+    const g = paint((gr) => paintWater(gr, 5, landOn(sides)));
     for (const side of ['top', 'right', 'bottom', 'left'] as Side[]) {
       const outer = edgeLine(g, side, 0).slice(4, 12);
       if (sides.includes(side)) expect(outer.every((c) => c !== WATER_BODY), side).toBe(true);
@@ -133,14 +137,14 @@ describe('the pond bank', () => {
   });
 
   it('rounds the outer corner where two bank sides meet, and only there', () => {
-    const both = paint((g) => paintWater(g, 5, new Set<Side>(['top', 'left'])));
+    const both = paint((g) => paintWater(g, 5, landOn(['top', 'left'])));
     expect(both[0]![0]).toBe(GRASS);
-    const one = paint((g) => paintWater(g, 5, new Set<Side>(['top'])));
+    const one = paint((g) => paintWater(g, 5, landOn(['top'])));
     expect(one[0]![0]).not.toBe(GRASS);
   });
 
   it('paints one flat colour with no land around it', () => {
-    const g = paint((gr) => paintWater(gr, 5, new Set()));
+    const g = paint((gr) => paintWater(gr, 5, landOn([])));
     expect(new Set(g.flat())).toEqual(new Set([WATER_BODY]));
   });
 });

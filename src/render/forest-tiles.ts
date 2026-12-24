@@ -2,7 +2,7 @@
  * The forest's tile art, painted into a 16x16 PixelGrid per tile.
  *
  * Painters here take a grid, a seed and, where the art depends on them, the
- * neighbours. No canvas: tiles.ts owns the blit and the offscreen layer, so a
+ * neighbours. No canvas: tile-kit.ts owns the blit and tiles.ts the layer, so a
  * test reads every pixel back as data.
  *
  * Everything solid is lit from the upper left: highlight up and left, darkest
@@ -11,12 +11,15 @@
  * inside each sprite, not from brighter colours.
  */
 
-import { isGrass, TILE, type TileId } from '../sim/tilemap';
-import { makePixelGrid, pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
-import type { TileAt } from './tiles';
+import { isGrass, TILE } from '../sim/tilemap';
+import { pixelEllipse, pixelRect, setPixel, type PixelGrid } from './pixel-grid';
+import {
+  breakBorder, canopy, hash01, line, paintBigQuarter, paintPool, pick, shadedBlob, trunk, tuft, wholeBig, FRONT_ROWS, TILE_GRID,
+  type Border, type PoolTones, type TileAt, type Tones,
+} from './tile-kit';
 
-/** Art pixels per tile side. Matches TILE_GRID in tiles.ts. */
-const N = 16;
+/** Art pixels per tile side. */
+const N = TILE_GRID;
 
 /** The forest floor. Every solid sprite stands on it. */
 export const GRASS = '#1a2a1a';
@@ -29,14 +32,6 @@ export const MEADOW_BASE = '#233a21';
 
 /** Soft contact shadow under anything standing on the ground. */
 const SHADOW = 'rgba(0,0,0,0.45)';
-
-/** Four tones of one lit material, darkest first. */
-interface Tones {
-  dark: string;
-  mid: string;
-  light: string;
-  hi: string;
-}
 
 const GROUND = {
   dark: '#152315', light: '#1f321e', fleck: '#233d22',
@@ -52,7 +47,10 @@ const EARTH = {
   pebble: '#5a5244', pebbleHi: '#6e6656', pebbleShade: '#241d14',
 } as const;
 
-const BANK = { mud: '#43341f', wet: '#66705a', stone: '#5a5244' } as const;
+/** A pond: the open water, and the mud, wet edge, stones and tufts of its bank. */
+const POND: PoolTones = {
+  body: WATER_BODY, ground: GRASS, mud: '#43341f', wet: '#66705a', stone: '#5a5244', growth: GROUND.tuft,
+};
 
 const BARK: Tones = { dark: '#3a1f0c', mid: '#5c3317', light: '#6e4420', hi: '#83552b' };
 const DEAD_BARK: Tones = { dark: '#30261a', mid: '#4e4030', light: '#685644', hi: '#82705a' };
@@ -77,183 +75,10 @@ const BLOOMS: readonly { base: string; hi: string }[] = [
   { base: '#ac4e4a', hi: '#cc706a' },
 ];
 
-// ---------------------------------------------------------------------------
-// Seeded choice
-// ---------------------------------------------------------------------------
-
-/**
- * A stable number in [0, 1) from a tile's seed and a salt naming the choice.
- * `seed % k` repeats along the map's diagonals, because the seed is linear in
- * row and column; a hash does not, so a field of ground does not form stripes.
- */
-function hash01(seed: number, salt: number): number {
-  let h = Math.imul(seed ^ Math.imul(salt + 1, 0x9e3779b1), 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-/** A whole number in [0, n) from the seed and a salt. */
-const pick = (seed: number, salt: number, n: number): number => Math.floor(hash01(seed, salt) * n);
-
-// ---------------------------------------------------------------------------
-// Shared shapes
-// ---------------------------------------------------------------------------
-
-/** One round mass lit from the upper left: dark rim, mid body, light cap, a glint. */
-function shadedBlob(grid: PixelGrid, cx: number, cy: number, rx: number, ry: number, t: Tones): void {
-  pixelEllipse(grid, cx, cy, rx, ry, t.dark);
-  pixelEllipse(grid, cx - 0.5, cy - 0.6, rx - 0.8, ry - 0.9, t.mid);
-  pixelEllipse(grid, cx - rx * 0.3, cy - ry * 0.35, rx * 0.5, ry * 0.45, t.light);
-  setPixel(grid, cx - rx * 0.45, cy - ry * 0.55, t.hi);
-}
-
-/** A trunk with its lit left side and shaded right, and roots either side. */
-function trunk(grid: PixelGrid, x: number, y: number, w: number, h: number, t: Tones): void {
-  pixelRect(grid, x, y, w, h, t.mid);
-  pixelRect(grid, x, y, 1, h, t.light);
-  pixelRect(grid, x + w - 1, y, 1, h, t.dark);
-  pixelRect(grid, x - 2, y + h - 1, 2, 1, t.dark);
-  pixelRect(grid, x + w, y + h - 1, 2, 1, t.dark);
-}
-
-/** Three blades of differing height: a tuft standing on the ground. */
-function tuft(grid: PixelGrid, x: number, y: number, side: string, lit: string): void {
-  pixelRect(grid, x, y - 1, 1, 2, side);
-  pixelRect(grid, x + 1, y - 2, 1, 3, lit);
-  pixelRect(grid, x + 2, y - 1, 1, 2, side);
-}
-
 /** Two blades, the lit one taller: a smaller mark than a tuft, so the floor does not repeat one shape. */
 function sprig(grid: PixelGrid, x: number, y: number): void {
   setPixel(grid, x, y, GROUND.tuft);
   pixelRect(grid, x + 1, y - 1, 1, 2, GROUND.tuftLit);
-}
-
-/** A canopy of lobes lit as one mass: lobes on its lower-right side take the shade tones. */
-interface Canopy {
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  lit: Tones;
-  shade: Tones;
-}
-
-/** Paints canopy lobes, given as [x, y, rx, ry] back to front. */
-function canopy(grid: PixelGrid, k: Canopy, lobes: readonly (readonly [number, number, number, number])[]): void {
-  for (const [x, y, rx, ry] of lobes) {
-    const far = (x - k.cx) / k.rx + (y - k.cy) / k.ry > 0.35;
-    shadedBlob(grid, x, y, rx, ry, far ? k.shade : k.lit);
-  }
-}
-
-/** A 1px line between two points, for branches. */
-function line(grid: PixelGrid, x0: number, y0: number, x1: number, y1: number, c: string): void {
-  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-  for (let i = 0; i <= steps; i++) setPixel(grid, x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, c);
-}
-
-// ---------------------------------------------------------------------------
-// Edges: which neighbours differ, and the ragged border toward them
-// ---------------------------------------------------------------------------
-
-/** A side of a tile. */
-export type Side = 'top' | 'right' | 'bottom' | 'left';
-
-/** The four sides, clockwise from the top. */
-export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
-
-const STEP: Record<Side, readonly [number, number]> = { top: [-1, 0], right: [0, 1], bottom: [1, 0], left: [0, -1] };
-
-/** One corner of a tile, named by the two sides that meet there. */
-interface Corner {
-  v: 'top' | 'bottom';
-  h: 'left' | 'right';
-}
-
-const CORNERS: readonly Corner[] = [
-  { v: 'top', h: 'left' }, { v: 'top', h: 'right' }, { v: 'bottom', h: 'left' }, { v: 'bottom', h: 'right' },
-];
-
-/** The cell `i` across and `j` down from a corner, measured inward. */
-const cornerCell = (k: Corner, i: number, j: number): readonly [number, number] =>
-  [k.h === 'right' ? N - 1 - i : i, k.v === 'bottom' ? N - 1 - j : j];
-
-/** The diagonal neighbour beyond a corner. */
-const beyond = (at: TileAt, k: Corner): TileId | undefined => at(STEP[k.v][0], STEP[k.h][1]);
-
-/**
- * A band along one side: `len` pixels along it from `along`, `depthLen` deep
- * from `depth0` pixels in from the edge.
- */
-function sideRect(
-  grid: PixelGrid, side: Side, along: number, len: number, depth0: number, depthLen: number, c: string,
-): void {
-  if (side === 'top') pixelRect(grid, along, depth0, len, depthLen, c);
-  else if (side === 'bottom') pixelRect(grid, along, N - depth0 - depthLen, len, depthLen, c);
-  else if (side === 'left') pixelRect(grid, depth0, along, depthLen, len, c);
-  else pixelRect(grid, N - depth0 - depthLen, along, depthLen, len, c);
-}
-
-const SIDE_SALT: Record<Side, number> = { top: 0, right: 1, bottom: 2, left: 3 };
-
-/**
- * Lets the neighbour's ground into this tile along one side, in segments of
- * differing depth, with a one-pixel rim of `rim` between the two. A straight
- * edge at every tile boundary is what made a patch read as squares.
- */
-function raggedEdge(grid: PixelGrid, side: Side, seed: number, outer: string, b: Border): void {
-  const salt = 500 + SIDE_SALT[side] * 32;
-  for (let along = 0, i = 0; along < N; i++) {
-    const len = Math.min(N - along, 2 + pick(seed, salt + i, 4));
-    const depth = b.depth[0] + pick(seed, salt + 8 + i, b.depth[1] - b.depth[0] + 1);
-    sideRect(grid, side, along, len, 0, depth, outer);
-    sideRect(grid, side, along, len, depth, 1, b.rim);
-    along += len;
-  }
-}
-
-/** Rounds a corner where two open sides meet: a triangle of `outer`, rimmed. */
-function roundCorner(grid: PixelGrid, k: Corner, outer: string, rim: string): void {
-  for (let i = 0; i < 6; i++)
-    for (let j = 0; i + j < 6; j++) {
-      const [x, y] = cornerCell(k, i, j);
-      if (i + j < 5) setPixel(grid, x, y, outer);
-      else if (grid[y]?.[x] !== outer) setPixel(grid, x, y, rim);
-    }
-}
-
-/** A nub of `outer` in a corner whose two sides continue but whose diagonal does not. */
-function notchCorner(grid: PixelGrid, k: Corner, outer: string, rim: string): void {
-  const [x, y] = cornerCell(k, 0, 0);
-  setPixel(grid, x, y, outer);
-  for (const [i, j] of [[1, 0], [0, 1]] as const) {
-    const [cx, cy] = cornerCell(k, i, j);
-    setPixel(grid, cx, cy, rim);
-  }
-}
-
-/** How a patch meets what surrounds it. */
-interface Border {
-  /** Whether a neighbour is not part of this patch. Off the grid counts as part. */
-  differs: (t: TileId | undefined) => boolean;
-  /** The ground let in from a differing neighbour. */
-  outer: (t: TileId | undefined) => string;
-  rim: string;
-  /** How far the neighbour's ground reaches in, fewest and most pixels. */
-  depth: readonly [number, number];
-}
-
-/** Breaks every side and corner of a patch that faces something else. */
-function breakBorder(grid: PixelGrid, seed: number, at: TileAt, b: Border): void {
-  const open = (s: Side): boolean => b.differs(at(...STEP[s]));
-  for (const side of SIDES) if (open(side)) raggedEdge(grid, side, seed, b.outer(at(...STEP[side])), b);
-  for (const k of CORNERS) {
-    if (open(k.v) && open(k.h)) roundCorner(grid, k, b.outer(at(...STEP[k.v])), b.rim);
-    else if (!open(k.v) && !open(k.h) && b.differs(beyond(at, k))) notchCorner(grid, k, b.outer(beyond(at, k)), b.rim);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -355,9 +180,6 @@ function grassClump(grid: PixelGrid, x: number, base: number, h: number, side: s
   setPixel(grid, x + 2, base - h + 2, BLADE.lit);
 }
 
-/** Rows of the tile the front blades may cover, counted up from the bottom. */
-export const FRONT_ROWS = 6;
-
 /**
  * The blades that stand in front of a body's feet, drawn after the bodies:
  * three small clumps along the bottom of the tile. Sparse on purpose: it
@@ -411,44 +233,9 @@ function pebble(grid: PixelGrid, x: number, y: number): void {
   setPixel(grid, x, y, EARTH.pebbleHi);
 }
 
-// ---------------------------------------------------------------------------
-// Water: the open body and the bank where it meets land
-// ---------------------------------------------------------------------------
-
-/** Width of the bank in art pixels: SHORE canvas px at two canvas px per art pixel. */
-export const BANK_PX = 2;
-
-/** Sides that face land: on the grid and not water. The live water pass uses the same rule. */
-export function landSides(at: TileAt): ReadonlySet<Side> {
-  return new Set(SIDES.filter((s) => {
-    const t = at(...STEP[s]);
-    return t !== undefined && t !== TILE.WATER;
-  }));
-}
-
-/** Open water, with a bank of mud and a lighter wet edge on each land side. */
-export function paintWater(grid: PixelGrid, seed: number, land: ReadonlySet<Side>): void {
-  pixelRect(grid, 0, 0, N, N, WATER_BODY);
-  for (const side of land) bank(grid, side, seed);
-  for (const k of CORNERS) {
-    if (!land.has(k.v) || !land.has(k.h)) continue;
-    for (const [i, j] of [[0, 0], [1, 0], [0, 1]] as const) {
-      const [x, y] = cornerCell(k, i, j);
-      setPixel(grid, x, y, GRASS);
-    }
-    const [x, y] = cornerCell(k, 1, 1);
-    setPixel(grid, x, y, BANK.mud);
-  }
-}
-
-/** One side's bank: mud against the land, the wet edge against the water, a stone or two. */
-function bank(grid: PixelGrid, side: Side, seed: number): void {
-  const salt = 200 + SIDE_SALT[side] * 8;
-  sideRect(grid, side, 0, N, 0, 1, BANK.mud);
-  sideRect(grid, side, 0, N, 1, 1, BANK.wet);
-  sideRect(grid, side, 2 + pick(seed, salt, 11), 1, 0, 1, BANK.stone);
-  sideRect(grid, side, 3 + pick(seed, salt + 1, 9), 2, 0, 1, GROUND.tuft);
-  sideRect(grid, side, 2 + pick(seed, salt + 2, 12), 2, 1, 1, BANK.mud);
+/** Open water, with a bank on each side that faces land. */
+export function paintWater(grid: PixelGrid, seed: number, at: TileAt): void {
+  paintPool(grid, seed, at, POND);
 }
 
 // ---------------------------------------------------------------------------
@@ -558,27 +345,6 @@ const KNOT = '#211910';
 // The 2x2 oak
 // ---------------------------------------------------------------------------
 
-/** The four tiles of one oak. */
-export const OAK_QUARTERS = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const;
-
-/** One of OAK_QUARTERS. */
-export type OakQuarter = (typeof OAK_QUARTERS)[number];
-
-/**
- * Which quarter of its oak a tile is. The generator keeps a ring of non-oak
- * tiles around every oak, so an oak above means a bottom quarter and an oak to
- * the left means a right quarter.
- */
-export function oakQuarter(at: TileAt): OakQuarter {
-  const bottom = at(-1, 0) === TILE.OAK, right = at(0, -1) === TILE.OAK;
-  if (bottom) return right ? 'bottomRight' : 'bottomLeft';
-  return right ? 'topRight' : 'topLeft';
-}
-
-const QUARTER_ORIGIN: Record<OakQuarter, readonly [number, number]> = {
-  topLeft: [0, 0], topRight: [N, 0], bottomLeft: [0, N], bottomRight: [N, N],
-};
-
 /** Canopy lobes of the whole oak, back to front, as [x, y, rx, ry] in its 32x32 art. */
 const OAK_LOBES: readonly (readonly [number, number, number, number])[] = [
   [23, 17, 5.5, 4], [9, 17, 5.5, 4], [16, 18, 6, 3.5],
@@ -586,12 +352,8 @@ const OAK_LOBES: readonly (readonly [number, number, number, number])[] = [
   [20, 6, 5.5, 4.5], [11.5, 6, 5.5, 4.5], [16, 10, 5, 4.5],
 ];
 
-/** The whole 32x32 oak, built once; each tile copies its quarter. */
-let wholeOakGrid: PixelGrid | null = null;
-
-function wholeOak(): PixelGrid {
-  if (wholeOakGrid) return wholeOakGrid;
-  const g = makePixelGrid(N * 2, N * 2);
+/** The whole 32x32 oak; each tile copies its quarter. */
+const wholeOak = wholeBig((g) => {
   pixelRect(g, 0, 0, N * 2, N * 2, GRASS);
   pixelEllipse(g, 16.5, 28.5, 12, 3.2, SHADOW);
   oakTrunk(g);
@@ -601,9 +363,7 @@ function wholeOak(): PixelGrid {
     const x = 4 + pick(i, 400, 24), y = 3 + pick(i, 401, 16);
     if (g[y]?.[x] === OAK.mid) setPixel(g, x, y, OAK.dark);
   }
-  wholeOakGrid = g;
-  return g;
-}
+});
 
 /** The oak's trunk: broad, flared at the foot, lit on its left. */
 function oakTrunk(g: PixelGrid): void {
@@ -614,15 +374,9 @@ function oakTrunk(g: PixelGrid): void {
   for (const [x, y] of [[16, 21], [15, 24], [17, 26]] as const) setPixel(g, x, y, BARK.dark);
 }
 
-/** One quarter of the oak, copied out of the whole. */
-export function paintOakQuarter(grid: PixelGrid, quarter: OakQuarter): void {
-  const [ox, oy] = QUARTER_ORIGIN[quarter];
-  const oak = wholeOak();
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const c = oak[oy + y]?.[ox + x];
-      if (c) setPixel(grid, x, y, c);
-    }
+/** The quarter of the oak that stands on this tile. */
+export function paintOak(grid: PixelGrid, at: TileAt): void {
+  paintBigQuarter(grid, wholeOak(), at);
 }
 
 // ---------------------------------------------------------------------------

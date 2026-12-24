@@ -31,9 +31,11 @@
  * exactly the visible repeat the seed exists to break up.
  */
 
+import { TILE } from '../sim/tilemap';
 import {
   pixelEllipse, pixelRect, pixelTriangleUp, setPixel, type PixelGrid,
 } from './pixel-grid';
+import type { AnimatedPalette, TilePainters, TileTheme } from './tile-kit';
 
 /** The 16x16 logical resolution every tile paints at. Matches tiles.ts. */
 export const BASTION_TILE_GRID = 16;
@@ -410,3 +412,39 @@ export function paintBastionWater(grid: PixelGrid, seed: number): void {
   if (seed % 2 === 0) pixelRect(grid, (seed % 7) + 3, (seed % 5) + 5, 3, 1, C.puddle);
   if (seed % 3 === 0) pixelRect(grid, (seed % 6) + 5, (seed % 7) + 4, 2, 1, C.clay);
 }
+
+/** Every tile kind's painter. TILE.HUT is the defence tower, one 2x2 block per tower site. */
+const TILES: TilePainters = {
+  [TILE.EMPTY]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.PATH]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.MEADOW]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.FLOWERS]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.TALL_GRASS]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.OAK]: (grid, { seed }) => paintBastionGround(grid, seed),
+  [TILE.ROCK]: (grid, { seed }) => paintBastionStone(grid, seed),
+  [TILE.HUT]: (grid, { seed, at }) => {
+    const hutAbove = at(-1, 0) === TILE.HUT, hutLeft = at(0, -1) === TILE.HUT;
+    // A bastion tower is 2x2, so the painter needs to know which quarter of it
+    // this tile is. Same two flags the castle's huts assemble on.
+    paintBastionTower(grid, seed, hutAbove, hutLeft);
+  },
+  [TILE.TREE]: (grid, { seed }) => paintBastionTree(grid, seed),
+  [TILE.ASH]: (grid, { seed }) => paintBastionAsh(grid, seed),
+  [TILE.SAPLING]: (grid, { seed }) => paintBastionSapling(grid, seed),
+  [TILE.WATER]: (grid, { seed }) => paintBastionWater(grid, seed),
+};
+
+/**
+ * The bastion generates no water at all, so the water entries here can never
+ * be reached. They are filled with the earth's own dark rather than left as a
+ * copy of another map's blue: if a pool ever does appear on this map it should
+ * look like a mistake in the right palette, not like a window onto the forest.
+ */
+const LIVE: AnimatedPalette = {
+  waterBase: ['#3c3020', '#4a3b28'],
+  waterRipple: ['#5a4832', '#2e2418'],
+  treeFlicker: (a) => `rgba(150,120,70,${a.toFixed(2)})`,
+};
+
+/** The bastion's tiles, tops and live colours. */
+export const BASTION_THEME: TileTheme = { tiles: TILES, tops: {}, live: LIVE };
