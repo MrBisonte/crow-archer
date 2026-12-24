@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PlayerSlot, RoomView } from '../net/protocol';
 import { Team } from '../sim/team';
-import { changeRow, lobbyRows, moveFocus, seatName, statusLine } from './lobby-menu';
+import { changeRow, describeResult, lobbyRows, moveFocus, seatName, statusLine } from './lobby-menu';
 import { initialLobbyState, type LobbyState } from './lobby-state';
 
 const seat = (id: number, over: Partial<PlayerSlot> = {}): PlayerSlot => ({
@@ -32,11 +32,15 @@ describe('lobbyRows', () => {
   it('lets the host change the match and a guest only see it', () => {
     const slots = [seat(0), seat(1)];
     expect(use(lobby(0, slots))).toEqual({
-      invite: 'press', hero: 'change', mode: 'change', map: 'change', win: 'change', ready: 'press',
+      invite: 'press', hero: 'change', mode: 'change', map: 'change', win: 'change', ready: 'main',
     });
     expect(use(lobby(1, slots))).toEqual({
-      invite: 'press', hero: 'change', mode: 'locked', map: 'locked', win: 'locked', ready: 'press',
+      invite: 'press', hero: 'change', mode: 'locked', map: 'locked', win: 'locked', ready: 'main',
     });
+  });
+
+  it('stops pushing ready once the player is', () => {
+    expect(use(lobby(0, [seat(0, { ready: true })])).ready).toBe('press');
   });
 });
 
@@ -99,6 +103,21 @@ describe('statusLine', () => {
   it('names who the room is waiting for once this player is ready', () => {
     const slots = [seat(0, { ready: true }), seat(1), seat(2, { name: 'SAM' }), seat(3, { ready: true })];
     expect(statusLine(lobby(0, slots))).toBe('WAITING FOR PLAYER 2 AND SAM');
+  });
+});
+
+describe('describeResult', () => {
+  const won = { outcome: 'DEATHMATCH', winner: Team.A, scoreA: 10, scoreB: 4 } as const;
+
+  it('says it from the side of the player reading it, own score first', () => {
+    expect(describeResult(won, 0)).toEqual({ text: 'YOU WON  10 - 4', tone: 'good' });
+    expect(describeResult(won, 2)).toEqual({ text: 'YOU WON  10 - 4', tone: 'good' });
+    expect(describeResult(won, 1)).toEqual({ text: 'YOU LOST  4 - 10', tone: 'wrong' });
+  });
+
+  it('calls a draw a draw for both sides', () => {
+    const draw = { outcome: 'DEATHMATCH', winner: null, scoreA: 3, scoreB: 3 } as const;
+    expect(describeResult(draw, 1)).toEqual({ text: 'DRAW  3 - 3', tone: 'waiting' });
   });
 });
 

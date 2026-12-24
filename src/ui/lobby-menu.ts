@@ -9,8 +9,10 @@ import {
   FRAG_TARGETS,
   MODES,
   TIME_LIMITS,
+  teamFor,
   type GameMode,
   type MatchResult,
+  type PlayerId,
   type PlayerSlot,
   type WinCondition,
 } from '../net/protocol';
@@ -22,12 +24,13 @@ import type { LobbyAction, LobbyState } from './lobby-state';
 /** The name of a player who never chose one. */
 export const DEFAULT_NAME = 'PLAYER';
 
-export type LobbyRowId = 'invite' | 'hero' | 'mode' | 'map' | 'win' | 'ready';
-export type StartRowId = 'host' | 'join';
-export type RowId = LobbyRowId | StartRowId;
+export type RowId = 'host' | 'join' | 'invite' | 'hero' | 'mode' | 'map' | 'win' | 'ready';
 
-/** `press` does one thing, `change` steps through values, `locked` is the host's to change. */
-export type RowUse = 'press' | 'change' | 'locked';
+/**
+ * `press` does one thing, and `main` is the one the room waits for. `change`
+ * steps through values, `locked` is the host's to change.
+ */
+export type RowUse = 'press' | 'main' | 'change' | 'locked';
 
 export interface MenuRow {
   readonly id: RowId;
@@ -35,6 +38,9 @@ export interface MenuRow {
   readonly value: string;
   readonly use: RowUse;
 }
+
+/** What a line on screen means to the player reading it. */
+export type Tone = 'good' | 'waiting' | 'wrong';
 
 /** Which way a choice steps: back or on. */
 export type Step = -1 | 1;
@@ -73,7 +79,9 @@ export function lobbyRows(state: LobbyState): MenuRow[] {
     { id: 'mode', label: 'MODE', value: MODE_TEXT[room.mode], use: hosts },
     { id: 'map', label: 'MAP', value: room.mapKind.toUpperCase(), use: hosts },
     { id: 'win', label: 'PLAY TO', value: winText(room.win), use: hosts },
-    { id: 'ready', label: state.userReadiness === 'not_ready' ? 'READY UP' : 'CANCEL READY', value: '', use: 'press' },
+    state.userReadiness === 'not_ready'
+      ? { id: 'ready', label: 'READY UP', value: '', use: 'main' }
+      : { id: 'ready', label: 'CANCEL READY', value: '', use: 'press' },
   ];
 }
 
@@ -139,12 +147,16 @@ export function seatName(slot: PlayerSlot): string {
   return slot.name === DEFAULT_NAME ? `${DEFAULT_NAME} ${slot.id + 1}` : slot.name;
 }
 
-/** How a finished match reads on the lobby screen. */
-export function describeResult(result: MatchResult): string {
-  if (result.outcome !== 'DEATHMATCH') return `LAST MATCH: WAVE ${result.wave}`;
-  const line = `${result.scoreA} - ${result.scoreB}`;
-  if (result.winner === null) return `LAST MATCH: DRAW  ${line}`;
-  return `LAST MATCH: TEAM ${result.winner === Team.A ? 'A' : 'B'} WON  ${line}`;
+/** How a finished match went for the player in this seat, their own score first. */
+export function describeResult(result: MatchResult, you: PlayerId): { text: string; tone: Tone } {
+  if (result.outcome !== 'DEATHMATCH') return { text: `REACHED WAVE ${result.wave}`, tone: 'waiting' };
+  const team = teamFor(you, 'deathmatch');
+  const { scoreA, scoreB } = result;
+  const line = team === Team.A ? `${scoreA} - ${scoreB}` : `${scoreB} - ${scoreA}`;
+  if (result.winner === null) return { text: `DRAW  ${line}`, tone: 'waiting' };
+  return result.winner === team
+    ? { text: `YOU WON  ${line}`, tone: 'good' }
+    : { text: `YOU LOST  ${line}`, tone: 'wrong' };
 }
 
 /** The neighbour of `current` in `list`, round the ends. From nowhere, the first. */

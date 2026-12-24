@@ -27,7 +27,7 @@ const NAME_KEY = 'crowArcher.playerName';
 export type SessionPhase = 'connecting' | 'live' | 'failed';
 
 /** What the lobby says when there is no link to send. */
-const NO_LINK = 'NO LINK, SHARE THE CODE';
+const NO_LINK = 'COPY FAILED, SHARE THE CODE';
 
 /**
  * Copies a link to the room and answers what the lobby should say. Every way it can fail reads the same to a player,

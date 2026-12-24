@@ -187,34 +187,14 @@ export function transitionLobby(
       };
     }
 
-    case 'SET_MODE': {
-      if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
-      // Only host can change mode; others ignore
-      if (state.userSlot !== state.roomView.host) return { state, send: [] };
-      return {
-        state: pick(state, state.roomView, { mode: action.mode }),
-        send: [{ type: 'SET_MODE', mode: action.mode }],
-      };
-    }
-
-    case 'SET_MAP': {
-      if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
-      // Only host can change the map; others ignore
-      if (state.userSlot !== state.roomView.host) return { state, send: [] };
-      return {
-        state: pick(state, state.roomView, { mapKind: action.mapKind }),
-        send: [{ type: 'SET_MAP', mapKind: action.mapKind }],
-      };
-    }
-
+    case 'SET_MODE':
+    case 'SET_MAP':
     case 'SET_WIN_CONDITION': {
       if (state.screen !== 'lobby' || !state.roomView) return { state, send: [] };
-      // Host only, like the mode.
+      // The match is the host's to set.
       if (state.userSlot !== state.roomView.host) return { state, send: [] };
-      return {
-        state: pick(state, state.roomView, { win: action.win }),
-        send: [{ type: 'SET_WIN_CONDITION', win: action.win }],
-      };
+      const { type, ...made } = action;
+      return { state: pick(state, state.roomView, made), send: [action] };
     }
 
     case 'LEAVE_ROOM':
