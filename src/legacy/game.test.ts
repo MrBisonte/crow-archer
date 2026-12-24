@@ -29,7 +29,9 @@ import { HIT_FX_SECS } from '../render/hit-fx';
 import { ONE_SECOND, aimAt, clearArena, press, stepPast } from './arena-testkit';
 import { boot, devHooks as g } from './game.js';
 import { ANIM_FRAMES, type PixelGrid } from '../render/pixel-grid';
-import type { Pose } from '../render/pose';
+import { ALL_POSES, poseKey, type Pose } from '../render/pose';
+import { SKELETON_ART } from '../render/foes/skeletons';
+import { RAT_ART } from '../render/foes/rats';
 import { variationProfile, type VariationProfile } from '../render/sound-variation';
 import { spriteCanvas, spriteFlashCanvas } from '../render/pixel-sprite';
 import {
@@ -2810,18 +2812,20 @@ describe('walk cycles keep their limbs apart', () => {
   // one thick limb. Each sprite's gap is checked the way its own silhouette
   // convention makes it visible.
 
-  it('stands the skeleton on two legs in every frame', () => {
-    for (const kind of ['normal', 'fire', 'ice'])
-      for (const frame of ANIM_FRAMES) {
-        // Row 19 is below the pelvis, where only legs can be. This sprite is
-        // outlined, so the gap between the legs is a seam pixel rather than
-        // emptiness: the two legs are two columns that match each other and
-        // do not match what lies between them.
-        const row = gridOf('skeleton', kind, frame)[19] ?? [];
-        expect(row[5]).toBe(row[6]);
-        expect(row[8]).toBe(row[9]);
-        expect(row[7]).not.toBe(row[6]);
+  it('hands out the posed skeleton and rat, every pose of every kind', () => {
+    // Their legs, frames and falls are checked where they are drawn, in
+    // src/render/foes/skeletons.test.ts and rats.test.ts. What this file
+    // owns is that the table the draw code reads is that art and not a copy.
+    const poses = ALL_POSES.map(poseKey);
+    for (const name of ['skeleton', 'rat'] as const) {
+      const row = SPRITES.find((s) => s.name === name)!;
+      expect(row.frames).toEqual(poses);
+      const art = name === 'skeleton' ? SKELETON_ART : RAT_ART;
+      for (const kind of row.kinds) {
+        expect(gridOf(name, kind, 'walk2')).toBe(art.grid({ kind: 'walk', frame: 2 }, kind as never, 'a'));
       }
+    }
+    expect(SPRITES.find((s) => s.name === 'skeleton')!.kinds).toEqual(['normal', 'fire', 'ice']);
   });
 
   it('stands the minotaur on two hooves in every frame', () => {
@@ -2831,10 +2835,6 @@ describe('walk cycles keep their limbs apart', () => {
       expect(filledRuns(gridOf('minotaur', 'minotaur', frame), 32)).toBe(2);
   });
 
-  it('gives the rat all four legs in every frame', () => {
-    for (const frame of ANIM_FRAMES)
-      expect(filledRuns(gridOf('rat', 'rat', frame), 8)).toBe(4);
-  });
 });
 
 // ---------------------------------------------------------------------------

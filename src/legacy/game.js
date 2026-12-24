@@ -93,6 +93,10 @@ import { lookFor } from '../render/heroes/looks';
 import {
   selectPose, poseKey, Motion, ALIVE, UNHURT, NO_ATTACK, struck, windup, release,
 } from '../render/pose';
+import { down, ALL_POSES } from '../render/pose';
+import { SKELETON_ART, SKELETON_AURA, SKELETON_KINDS, skeletonEyeColour } from '../render/foes/skeletons';
+import { RAT_ART, ratEyeGlow } from '../render/foes/rats';
+import { REMAINS_SECS, foeCanvas, remainsAlpha, swingAttack } from '../render/foes/skeleton-kit';
 import { paintWizardStaff } from '../render/wizard-staff';
 import { paintWizardBroom } from '../render/wizard-broom';
 import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
@@ -2108,9 +2112,9 @@ const WALK_CYCLE_PX = 64;
 /** @type {import('../render/pose').Motion} */
 let playerMotion = Motion.STILL;
 
-/** Radians of walk phase for a distance travelled. */
-function walkPhaseFor(distancePx) {
-  return (distancePx / WALK_CYCLE_PX) * Math.PI * 2;
+/** Radians of walk phase for a distance travelled, on a stride `cyclePx` long. */
+function walkPhaseFor(distancePx, cyclePx = WALK_CYCLE_PX) {
+  return (distancePx / cyclePx) * Math.PI * 2;
 }
 
 /**
@@ -7320,6 +7324,8 @@ function spawnSkeleton(kind = 'normal') {
     team: Team.ENEMY,
     hp: 1, maxHp: 1, hitFlash: 0, heldTimer: 0,
     walkPhase: Math.random() * Math.PI * 2,
+    // Drawn facing the way it walks; a castle kind marches in from the right.
+    facing: at ? (player.x >= at.x ? 1 : -1) : -1, motion: Motion.STILL, reachSecs: 0,
     path: null, pathTimer: 0,
     // Staggered so a whole wave of ice skeletons does not fire in sync.
     shotCD: kind === 'ice' ? CONFIG.iceSkeletonShotInterval * Math.random() : 0,
@@ -7346,6 +7352,7 @@ function killSkeleton(j) {
     }
   }
   maybeDropSilverKey(s);
+  leaveSkeletonRemains(s);
   const dropChance = 0.25 + HANDICAP.dropBoost();
   dropStreak++;
   if (dropStreak >= 3 || Math.random() < dropChance) { dropStreak = 0; spawnPickup(s.x, s.y); }
@@ -7417,6 +7424,7 @@ function chaseAlongPath(e, spd, dt) {
 }
 
 function updateSkeletons(dt) {
+  ageSkeletonRemains(dt);
   if (bossDeathSeq) return;
   // Requests go on the same queue crows use — updateCrows.serve() drains it
   // every tick regardless of whether any crows exist, so this only ever
@@ -7425,6 +7433,8 @@ function updateSkeletons(dt) {
   for (let i = skeletons.length - 1; i >= 0; i--) {
     const s = skeletons[i];
     if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt);
+    // What the body did this step, for its pose: still until it moves.
+    s.motion = Motion.STILL;
     // Iced: no walking, no reaching, no shooting until it wears off.
     if (tickFrozen(s, dt)) continue;
     if (s.heldTimer > 0) { s.heldTimer = Math.max(0, s.heldTimer - dt); continue; }
@@ -7433,9 +7443,20 @@ function updateSkeletons(dt) {
     if (dist < reach) {
       damagePlayer(s.kind === 'rat' ? CONFIG.ratContactDamage : CONFIG.skeletonContactDamage);
       if (s.kind === 'rat') poisonPlayer();
+      // In reach: swinging at the player, and facing them to do it.
+      s.reachSecs = (s.reachSecs || 0) + dt;
+      if (Math.abs(dx) > 1) s.facing = dx > 0 ? 1 : -1;
       continue;
     }
-    if (chaseAlongPath(s, SKELETON_SPEED[s.kind]() * enemySpeedMult(s), dt)) s.walkPhase += dt * 8;
+    s.reachSecs = 0;
+    const x0 = s.x, spd = SKELETON_SPEED[s.kind]() * enemySpeedMult(s);
+    if (chaseAlongPath(s, spd, dt)) {
+      s.motion = Motion.MOVING;
+      s.walkPhase += walkPhaseFor(spd * dt, (SKELETON_BODY[s.kind] || SKELETON_ART).strideCyclePx);
+      // Faces the way it walks. A step that is nearly straight up or down
+      // keeps the last facing rather than flickering between the two.
+      if (Math.abs(s.x - x0) > spd * dt * 0.25) s.facing = s.x > x0 ? 1 : -1;
+    }
 
     if (s.kind === 'ice') {
       s.shotCD -= dt;
@@ -13018,173 +13039,124 @@ function drawCrow(c) {
   ctx.restore();
 }
 
-// One palette per wave kind. `aura` is null for a normal skeleton so the
-// elemental glow below only ever draws for fire and ice.
-// `boneSh` sits between `bone` and `edge`: shading needs a tone that is darker
-// than the body without being the outline, and with only the three original
-// slots every shadow on these sprites had to be drawn in the seam colour,
-// which reads as a hole rather than as a curve.
-const SKELETON_PALETTES = {
-  normal: { bone: '#D8D0C0', boneHi: '#F4F0E6', boneSh: '#B0A896', edge: '#8A8070', eye: '#B040E0', aura: null },
-  fire:   { bone: '#D86A40', boneHi: '#F4A868', boneSh: '#A84828', edge: '#7A2A10', eye: '#FF6020', aura: '#FF6020' },
-  ice:    { bone: '#A8D8F0', boneHi: '#E4F6FF', boneSh: '#78A8C8', edge: '#4878A0', eye: '#40D0F0', aura: '#40D0F0' },
-  // Not bone at all, but it reads the same slots so nothing downstream
-  // needs to know a rat is not a skeleton.
-  rat:    { bone: '#4A3E36', boneHi: '#6B5A4C', boneSh: '#382E28', edge: '#2A221C', eye: '#FF4020', aura: null },
-};
+// ── SKELETON AND RAT ART ──────────────────────────────────────────────────────
+//
+// The grids live in src/render/foes/skeletons.ts and src/render/foes/rats.ts,
+// posed by the rule the heroes use (src/render/pose.ts). What stays here is the
+// per-body state a grid knows nothing about: where the body is, which way it
+// faces, which pose its run state puts it in, and the glow over its eyes.
 
-const SKELETON_SPRITE = { w: 14, h: 24 };
-const RAT_SPRITE = { w: 14, h: 10 };
+/** The posed art for each kind on `skeletons`. A rat is a skeleton in the simulation. */
+const SKELETON_BODY = { normal: SKELETON_ART, fire: SKELETON_ART, ice: SKELETON_ART, rat: RAT_ART };
+
+/** The ground shadow under each body: centre row and radii, in pixels from the origin. */
+const SKELETON_SHADOW = { skeleton: { y: 8, rx: 10, ry: 2.5 }, rat: { y: 3, rx: 11, ry: 2 } };
+
+/** Which candidate look a kind is drawn in. The three skeletons share one, the rat has its own. */
+function foeLook(kind) { return lookFor(kind === 'rat' ? 'rat' : 'skeleton'); }
 
 /**
- * A low, quick body: tail, hunched back, snout, and four legs that scurry on
- * the same three-frame stride the skeletons use.
+ * The pose a living skeleton or rat is drawn in this frame.
  *
- * Drawn facing right and never mirrored, like every other ground critter here.
+ * Frozen or netted, it holds its first idle frame: a body iced in place that
+ * kept swaying would contradict the rime drawn over it. The idle clock is
+ * offset by the body's own walk phase, which is random at spawn, so a wave
+ * standing together does not sway in step.
  */
-function buildRatGrid(kind, frame) {
-  const C = SKELETON_PALETTES[kind];
-  const g = makePixelGrid(RAT_SPRITE.w, RAT_SPRITE.h);
-  const swing = frame === 'a' ? 1 : frame === 'b' ? -1 : 0;
-
-  // Tail, whipping opposite the legs so the body reads as driven by them.
-  // Sampled per pixel of its length: at 8 samples over a curve twice that
-  // long it came out dotted, which at this size reads as debris, not a tail.
-  pixelCurve(g, [0, 4 - swing], [3, 6], [5, 5], C.edge, 20);
-  // Haunch and back
-  pixelEllipse(g, 6, 6, 4, 2, C.bone);
-  pixelEllipse(g, 6, 5, 3, 1, C.boneHi);
-  pixelRect(g, 3, 7, 6, 1, C.boneSh);   // belly, in shadow under the haunch
-  // Head and snout
-  pixelEllipse(g, 10, 6, 2, 2, C.bone);
-  pixelRect(g, 12, 6, 2, 1, C.bone);
-  setPixel(g, 13, 6, C.boneHi);         // nose tip
-  setPixel(g, 11, 7, C.boneSh);         // jaw
-  // Ear
-  pixelRect(g, 9, 3, 2, 2, C.edge);
-  setPixel(g, 10, 4, C.bone);
-  // Four legs on fixed columns, the stride lifting alternate pairs rather
-  // than swinging them sideways: one-pixel legs on a 14px body cannot pass
-  // each other, and a sideways stride puts two of them in one column.
-  for (const [i, x] of [3, 5, 8, 10].entries()) {
-    const planted = frame === 'mid' || (i % 2 === 0) === (frame === 'a');
-    pixelRect(g, x, 8, 1, planted ? 2 : 1, C.edge);
-  }
-  return g;
+function skeletonPose(s) {
+  const pinned = isFrozen(s) || s.heldTimer > 0;
+  return selectPose({
+    life: ALIVE,
+    hurt: s.hitFlash > 0 ? struck(CONFIG.hitFlashSecs - s.hitFlash) : UNHURT,
+    attack: pinned ? NO_ATTACK : swingAttack(s.reachSecs || 0),
+    motion: pinned ? Motion.STILL : (s.motion || Motion.STILL),
+    walkPhase: s.walkPhase || 0,
+    clock: pinned ? 0 : loopT + (s.walkPhase || 0),
+  });
 }
 
-/**
- * Per-kind rendering, so a kind with a different body is a row rather than a
- * branch inside drawSkeleton. The three bone kinds share one builder and
- * differ only by palette; the rat brings its own.
- */
-const SKELETON_LOOK = {
-  normal: { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  fire:   { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  ice:    { sprite: SKELETON_SPRITE, build: buildSkeletonGrid, dy: -15, eyes: [[4, 5], [8, 5]], shadow: [7, 2] },
-  rat:    { sprite: RAT_SPRITE,      build: buildRatGrid,      dy: -7,  eyes: [[11, 5]],        shadow: [6, 1.5] },
-};
-
-/** frame 'a'/'b' are the two extremes of the stride, 'mid' legs-together
- * between them — see animFrame3. Skull and ribcage stay put; only limbs
- * move, same simplification buildCrowGrid's wings use above. */
-function buildSkeletonGrid(kind, frame) {
-  const C = SKELETON_PALETTES[kind];
-  const g = makePixelGrid(SKELETON_SPRITE.w, SKELETON_SPRITE.h);
-  const swing = frame === 'a' ? 2.5 : frame === 'b' ? -2.5 : 0;
-
-  // Legs: the stride lifts one foot and plants the other rather than swinging
-  // them sideways. Two leg bones two columns apart cannot pass each other in
-  // a 14px sprite — at the full sideways swing all four landed in the same
-  // three columns, and the skeleton walked on one thick leg.
-  const lift = frame === 'a' ? 1 : frame === 'b' ? -1 : 0;
-  pixelRect(g, 5, 15, 2, 8 - lift, C.bone);
-  pixelRect(g, 8, 15, 2, 8 + lift, C.bone);
-  pixelRect(g, 4, 22 - lift, 3, 1, C.boneSh);
-  pixelRect(g, 8, 22 + lift, 3, 1, C.boneSh);
-
-  // Arms
-  pixelCurve(g, [3, 10], [3 - swing * 0.3, 13], [3 - swing * 0.6, 16], C.bone, 12);
-  pixelCurve(g, [10, 10], [10 + swing * 0.3, 13], [10 + swing * 0.6, 16], C.bone, 12);
-
-  // Ribcage: lit across the collarbones, falling into shadow low, with a
-  // sternum the ribs cross rather than one unbroken band per rib
-  pixelRect(g, 4, 9, 6, 8, C.bone);
-  pixelRect(g, 4, 9, 6, 2, C.boneHi);
-  pixelRect(g, 4, 14, 6, 3, C.boneSh);
-  for (let ry = 11; ry <= 15; ry += 2) pixelRect(g, 4, ry, 6, 1, C.edge);
-  pixelRect(g, 6, 10, 2, 7, C.boneHi);
-
-  // Pelvis, so the legs hang off something instead of out of the ribcage
-  pixelRect(g, 4, 16, 6, 2, C.boneSh);
-  setPixel(g, 6, 17, C.edge); setPixel(g, 7, 17, C.edge);
-
-  // Skull, shaded away from the light, with a toothed jaw under the sockets
-  pixelEllipse(g, 7, 5, 4, 3.6, C.bone);
-  pixelEllipse(g, 5.5, 3.5, 1.6, 1.2, C.boneHi);
-  pixelEllipse(g, 9.5, 5, 1.2, 1.8, C.boneSh);
-  pixelRect(g, 4, 7, 6, 1, C.boneSh);
-  for (const x of [5, 7, 9]) setPixel(g, x, 7, C.edge);
-
-  return pixelOutline(g, C.edge);
-}
-
-const _skeletonGrids = {};
-function skeletonGrid(kind, frame) {
-  const key = `${kind}|${frame}`;
-  return _skeletonGrids[key] || (_skeletonGrids[key] = SKELETON_LOOK[kind].build(kind, frame));
-}
-
-// Ground-based, so a walk cycle (legs swinging on s.walkPhase) replaces a
-// crow's wing-flap. Reuses drawCrow's ground-shadow and glow-stamped-eye
-// techniques, not its geometry — always aggro, so no state-transition ring.
-function drawSkeleton(s) {
-  const cx = s.x, cy = s.y + CONFIG.hudHeight;
-  const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
-  const kind = s.kind || 'normal';
-  const palette = SKELETON_PALETTES[kind] || SKELETON_PALETTES.normal;
-  const look = SKELETON_LOOK[kind] || SKELETON_LOOK.normal;
-  const eyeCol = palette.eye;
-  const frame = animFrame3(s.walkPhase);
-  const grid = skeletonGrid(kind, frame);
-
-  const sKnock = hitKnockOffset(s);
-  ctx.save(); ctx.translate(cx + sKnock.x, cy + sKnock.y);
-
-  // 1. Ground shadow
+function drawSkeletonShadow(kind) {
+  const sh = SKELETON_SHADOW[kind === 'rat' ? 'rat' : 'skeleton'];
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(0, 9, look.shadow[0], look.shadow[1], 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, sh.y, sh.rx, sh.ry, 0, 0, Math.PI*2); ctx.fill();
+}
 
-  // Elemental aura — fire and ice only, a small pulsing glow behind the ribs
-  if (palette.aura && !flashOn) {
+// Ground-based, so a walk cycle replaces a crow's wing-flap. Faces the way it
+// is going, and the player once it is close enough to strike.
+function drawSkeleton(s) {
+  const flashOn = s.hitFlash > CONFIG.hitFlashSecs - CONFIG.hitFlashWhiteSecs;
+  const kind = s.kind || 'normal';
+  const art = SKELETON_BODY[kind] || SKELETON_ART;
+  const look = foeLook(kind);
+  const pose = skeletonPose(s);
+
+  const sKnock = hitKnockOffset(s);
+  // Whole pixels, so the sprite stays as crisp as the tiles under it.
+  ctx.save(); ctx.translate(Math.round(s.x + sKnock.x), Math.round(s.y + CONFIG.hudHeight + sKnock.y));
+  drawSkeletonShadow(kind);
+
+  // Elemental aura, fire and ice only: a glow wider than the body, so it
+  // shows round the silhouette rather than under it.
+  const aura = kind === 'rat' ? null : SKELETON_AURA[kind];
+  if (aura && !flashOn) {
     const pulse = 0.5 + 0.5 * Math.sin(loopT * 6 + s.walkPhase);
     ctx.globalAlpha = 0.25 + 0.15 * pulse;
-    ctx.shadowColor = palette.aura; ctx.shadowBlur = 8 + 5 * pulse;
-    ctx.fillStyle = palette.aura;
-    ctx.beginPath(); ctx.arc(0, -3, 11, 0, Math.PI*2); ctx.fill();
+    ctx.shadowColor = aura; ctx.shadowBlur = 10 + 6 * pulse;
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(0, -10, 15, 0, Math.PI*2); ctx.fill();
     ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   }
 
-  // 2. Pixel-art body (see buildSkeletonGrid). The stride is 3 baked frames
-  // (animFrame3), same reasoning as the crow's flap cycle above.
-  const kSpriteDx = -(look.sprite.w) / 2, kSpriteDy = look.dy;
-  const kCanvas = flashOn
-    ? spriteFlashCanvas(`skeleton|${kind}|${frame}`, grid, look.sprite.w, look.sprite.h, '#ffffff')
-    : spriteCanvas(`skeleton|${kind}|${frame}`, grid, look.sprite.w, look.sprite.h);
-  // #30's glow behind a flashing body, so a hit reads through a crowd. Kept
-  // with the maze's per-kind sprite size: a rat is 14x10 and a skeleton
-  // 14x24, so the dimensions have to come from the look row, not a constant.
+  ctx.scale(s.facing || 1, 1);
+  const body = foeCanvas(art, pose, kind, look, flashOn ? { kind: 'flat', colour: '#ffffff' } : TRUE_COLOURS);
+  // #30's glow behind a flashing body, so a hit reads through a crowd.
   if (flashOn) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 8; }
-  ctx.drawImage(kCanvas, kSpriteDx, kSpriteDy);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.shadowBlur = 0;
 
-  // 3. Eye sockets — stamped glow, same technique as the crow's eye
-  const eyeStamp = glowDotStamp(eyeCol, 1, 3);
-  for (const [ex, ey] of look.eyes) {
-    ctx.drawImage(eyeStamp, kSpriteDx + ex - eyeStamp.width/2, kSpriteDy + ey - eyeStamp.height/2);
+  // The eye light, a stamped glow over each lit socket, the crow's technique.
+  const eyeCol = kind === 'rat' ? ratEyeGlow(look) : skeletonEyeColour(kind, look);
+  if (eyeCol && !flashOn) {
+    const eyeStamp = glowDotStamp(eyeCol, 1, 3);
+    for (const e of art.eyes(pose, kind, look)) {
+      ctx.drawImage(eyeStamp, e.x - eyeStamp.width/2, e.y - eyeStamp.height/2);
+    }
   }
+  ctx.restore();
+}
 
+/**
+ * Killed skeletons and rats, falling and then lying a moment. Drawn only: the
+ * simulation forgot the body when it was spliced out of `skeletons`.
+ *
+ * Each record keeps the `skeletons` array it died out of. Every stage change
+ * and run reset replaces that array rather than emptying it, so remains from a
+ * stage that has gone are dropped without a reset of their own at each of the
+ * seven places that clear the field.
+ */
+let skeletonRemains = [];
+
+function leaveSkeletonRemains(s) {
+  skeletonRemains.push({ x: s.x, y: s.y, kind: s.kind || 'normal', facing: s.facing || 1, secsDown: 0, of: skeletons });
+}
+
+function ageSkeletonRemains(dt) {
+  for (const r of skeletonRemains) r.secsDown += dt;
+  skeletonRemains = skeletonRemains.filter((r) => r.of === skeletons && r.secsDown < REMAINS_SECS);
+}
+
+function drawSkeletonRemains(r) {
+  const art = SKELETON_BODY[r.kind] || SKELETON_ART;
+  const pose = selectPose({
+    life: down(r.secsDown), hurt: UNHURT, attack: NO_ATTACK, motion: Motion.STILL, walkPhase: 0, clock: 0,
+  });
+  ctx.save(); ctx.translate(Math.round(r.x), Math.round(r.y + CONFIG.hudHeight));
+  ctx.globalAlpha = remainsAlpha(r.secsDown);
+  drawSkeletonShadow(r.kind);
+  ctx.scale(r.facing, 1);
+  const body = foeCanvas(art, pose, r.kind, foeLook(r.kind), TRUE_COLOURS);
+  ctx.drawImage(body.canvas, body.dx, body.dy);
   ctx.restore();
 }
 
@@ -14170,10 +14142,15 @@ function darkKnightGrid() { return _darkKnightGrid || (_darkKnightGrid = buildDa
  * The heroes are not rows: their grids live in src/render/character-grids.ts,
  * which is plain TypeScript and imported by its own test directly.
  */
+/** Every pose's key, for a posed sprite's row: its frames are its poses. */
+const POSE_KEYS = ALL_POSES.map(poseKey);
+/** The pose a key names, for building a posed sprite by its key. */
+function poseByKey(key) { return ALL_POSES.find((p) => poseKey(p) === key) || ALL_POSES[0]; }
+
 const SPRITE_GRIDS = {
   crow:       { sprite: CROW_SPRITE,        kinds: ['normal', 'white'],       frames: ANIM_FRAMES, build: buildCrowGrid },
-  skeleton:   { sprite: SKELETON_SPRITE,    kinds: ['normal', 'fire', 'ice'], frames: ANIM_FRAMES, build: buildSkeletonGrid },
-  rat:        { sprite: RAT_SPRITE,         kinds: ['rat'],                   frames: ANIM_FRAMES, build: buildRatGrid },
+  skeleton:   { sprite: SKELETON_ART.sprite, kinds: [...SKELETON_KINDS],      frames: POSE_KEYS,   build: (kind, frame) => SKELETON_ART.grid(poseByKey(frame), kind, 'a') },
+  rat:        { sprite: RAT_ART.sprite,     kinds: ['rat'],                   frames: POSE_KEYS,   build: (kind, frame) => RAT_ART.grid(poseByKey(frame), kind, 'a') },
   crowking:   { sprite: CROW_KING_SPRITE,   kinds: ['crowking'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildCrowKingGrid(frame) },
   minotaur:   { sprite: MINOTAUR_SPRITE,    kinds: ['minotaur'],              frames: ANIM_FRAMES, build: (_kind, frame) => buildMinotaurGrid(frame) },
   darkarcher: { sprite: DARK_ARCHER_SPRITE, kinds: ['dark_archer'],           frames: ['still'],   build: () => buildDarkArcherGrid() },
@@ -16668,6 +16645,7 @@ function render(t) {
     // and one copy beats three that could drift.
     trace.mark('bodies');
     for (const c of crows) if (litAt(c.x, c.y)) { drawCrow(c); drawFrozenOverlay(c); }
+    for (const r of skeletonRemains) if (litAt(r.x, r.y)) drawSkeletonRemains(r);
     for (const s of skeletons) if (litAt(s.x, s.y)) { drawSkeleton(s); drawFrozenOverlay(s); }
     for (const s of soldiers) if (litAt(s.x, s.y)) { drawSoldier(s); drawFrozenOverlay(s); }
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
@@ -17721,6 +17699,10 @@ export const devHooks = {
   crowGrid: (kind, frame) => crowGrid(kind, frame),
   streakBannerY: () => STREAK_BANNER_Y,
   skeletons: () => skeletons,
+  /** Killed skeletons and rats still on the floor, falling or lying. */
+  skeletonRemains: () => skeletonRemains,
+  /** The pose key a skeleton or rat is drawn in this frame. */
+  skeletonPoseKey: (s) => poseKey(skeletonPose(s)),
   mouse: () => mouse,
   /** Where the reticle is drawn, in canvas pixels. */
   reticleAt: () => reticleAt(),
