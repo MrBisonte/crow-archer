@@ -73,8 +73,8 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.......LLLL..',
       'ff.ffLLlllcc.',
       'fDxfDFFcccCC.',
-      '.DD.DDDDCC...',
-      '....y........',
+      'DDx.DDDDCC...',
+      '....yy.......',
     ],
   },
   // The bottom of the stroke: swept down and back under the body, the
@@ -155,7 +155,7 @@ export const CROW_WINGS: Record<WingPosition, WingStamp> = {
       '.......LLLLLL....',
       'ff.ff.LllllcccL..',
       'fD.fDxFFCCCCCCC..',
-      'DDDDyDDDDDDDDD...',
+      'DD.DDxDDDDDDDD...',
     ],
   },
 };
