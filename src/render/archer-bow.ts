@@ -20,6 +20,7 @@
  */
 
 import type { ArcherRig } from './heroes/archer';
+import { litSide } from './knight-weapon';
 
 /** How far the grip sits from the bow shoulder along the aim: the length of a straight bow arm. */
 const REACH = 13;
@@ -192,11 +193,12 @@ export function paintArcherBow(ctx: CanvasRenderingContext2D, p: BowPose): void 
   plotLine(ctx, { x: grip.x - cos * 5, y: grip.y - sin * 5 }, { x: grip.x - cos * 2, y: grip.y - sin * 2 }, 3);
 
   // The stave, a dark curve with a lit edge on whichever face is toward the
-  // light, which is up and to the left whatever the aim.
+  // light, which is up and to the left whatever the aim. The stave runs
+  // across the aim, so its faces are along it.
   ctx.fillStyle = p.wash(STAVE);
   plotQuad(ctx, tipA, belly, tipB, 2);
-  const lit = -cos - sin >= 0 ? -0.6 : 0.6;
-  const off = (q: Pt): Pt => ({ x: q.x + cos * lit, y: q.y + sin * lit });
+  const lit = litSide({ x: -sin, y: cos });
+  const off = (q: Pt): Pt => ({ x: q.x + lit.x * 0.6, y: q.y + lit.y * 0.6 });
   ctx.fillStyle = p.wash(STAVE_LIT);
   plotQuad(ctx, off(tipA), off(belly), off(tipB), 1);
 

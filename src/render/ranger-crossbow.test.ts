@@ -6,8 +6,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { crossbowGeometry, type CrossbowPose } from './ranger-crossbow';
+import { crossbowGeometry, paintRangerCrossbow, type CrossbowPose } from './ranger-crossbow';
 import { RANGER_ART, type CrossbowHold, type RangerRig } from './heroes/ranger';
+import { meanCell, recorder } from './weapon-testkit';
+
+/** The painter's own colours for the marks checked below. */
+const WOOD = '#7A4E26';
+const WOOD_LIT = '#B07A42';
 
 const idleRig = RANGER_ART.rig({ kind: 'idle', frame: 0 }, 'a');
 
@@ -57,5 +62,19 @@ describe('the ranger crossbow', () => {
     expect(a.grip).toEqual(b.grip);
     expect(a.boltHead).toBeNull();
     expect(crossbowGeometry(pose({ hold: { kind: 'none' } }))).toBeNull();
+  });
+
+  it('lights the stock on the face up and to the left, aimed ahead or straight up', () => {
+    const paint = (aim: number) => {
+      const { ctx, rects } = recorder();
+      paintRangerCrossbow(ctx, pose({ aim, hold: { kind: 'aim', bias: 0, kick: 0 } }));
+      return rects;
+    };
+    // Aimed ahead the stock is level, so its lit face is the top one; aimed up
+    // it is upright, so its lit face is the left one.
+    const ahead = paint(0);
+    expect(meanCell(ahead, WOOD_LIT).y).toBeLessThan(meanCell(ahead, WOOD).y);
+    const up = paint(-Math.PI / 2);
+    expect(meanCell(up, WOOD_LIT).x).toBeLessThan(meanCell(up, WOOD).x);
   });
 });

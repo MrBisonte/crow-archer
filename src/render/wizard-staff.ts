@@ -20,6 +20,7 @@
  */
 
 import type { WizardRig } from './heroes/wizard';
+import { litSide } from './knight-weapon';
 
 /** Cells of shaft behind the grip, and from the grip to the head. */
 const BUTT = 9;
@@ -143,9 +144,9 @@ export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): v
   plotLine(ctx, { x: butt.x, y: butt.y + 1 }, { x: neck.x, y: neck.y + 1 }, 2);
   ctx.fillStyle = p.wash(wood.body);
   plotLine(ctx, butt, neck, 2);
-  const lit = -cos - sin >= 0 ? -0.8 : 0.8;
+  const lit = litSide({ x: cos, y: sin });
   ctx.fillStyle = p.wash(wood.lit);
-  plotLine(ctx, { x: butt.x + sin * lit, y: butt.y - cos * lit }, { x: neck.x + sin * lit, y: neck.y - cos * lit }, 1);
+  plotLine(ctx, { x: butt.x + lit.x * 0.8, y: butt.y + lit.y * 0.8 }, { x: neck.x + lit.x * 0.8, y: neck.y + lit.y * 0.8 }, 1);
 
   if (p.rig.head === 'orb') paintOrbHead(ctx, head, cos, sin, p);
   else paintCrystalHead(ctx, head, butt, cos, sin, p);

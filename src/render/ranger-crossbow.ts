@@ -20,6 +20,7 @@
  */
 
 import type { RangerRig } from './heroes/ranger';
+import { litSide } from './knight-weapon';
 
 /** Whether a bolt sits on the rail. A spent crossbow's string has snapped forward to the prod. */
 export type CrossbowLoad = 'loaded' | 'spent';
@@ -144,8 +145,8 @@ export function paintRangerCrossbow(ctx: CanvasRenderingContext2D, p: CrossbowPo
   const dx = nose.x - butt.x, dy = nose.y - butt.y, len = Math.hypot(dx, dy) || 1;
   const cos = dx / len, sin = dy / len;
   // Which face of the stock is toward the light, up and to the left whatever the aim.
-  const litSide = sin - cos >= 0 ? -1 : 1;
-  const side = (q: Pt, k: number): Pt => ({ x: q.x - sin * k * litSide, y: q.y + cos * k * litSide });
+  const lit = litSide({ x: cos, y: sin });
+  const side = (q: Pt, k: number): Pt => ({ x: q.x + lit.x * k, y: q.y + lit.y * k });
 
   // The stock: two cells of walnut, a lit edge, a dark butt plate.
   ctx.fillStyle = p.wash(WOOD);

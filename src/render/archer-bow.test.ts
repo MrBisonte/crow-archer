@@ -10,6 +10,11 @@ import { describe, expect, it } from 'vitest';
 import { bowGeometry, paintArcherBow, BOW_FRAME, type BowPose } from './archer-bow';
 import { ARCHER_ART } from './heroes/archer';
 import { ALL_POSES } from './pose';
+import { meanCell, recorder } from './weapon-testkit';
+
+/** The painter's own colours for the marks checked below. */
+const STAVE = '#7A5322';
+const STAVE_LIT = '#B88A48';
 
 /** The bow shoulder at the origin, so every point below reads as a distance from it. */
 const RIG = {
@@ -116,5 +121,22 @@ describe('the archer\'s bow', () => {
         else expect(s?.y).toBeLessThan(-5);
       }
     }
+  });
+});
+
+describe('the archer\'s bow, as marks on the screen', () => {
+  const paint = (over: Partial<BowPose>) => {
+    const { ctx, rects } = recorder();
+    paintArcherBow(ctx, pose(over));
+    return rects;
+  };
+
+  it('lights the stave on the face up and to the left, aimed ahead or straight up', () => {
+    // The stave runs across the aim: upright when aimed ahead, so its lit face
+    // is the left one; level when aimed up, so its lit face is the top one.
+    const ahead = paint({ aim: 0 });
+    expect(meanCell(ahead, STAVE_LIT).x).toBeLessThan(meanCell(ahead, STAVE).x);
+    const up = paint({ aim: -Math.PI / 2 });
+    expect(meanCell(up, STAVE_LIT).y).toBeLessThan(meanCell(up, STAVE).y);
   });
 });

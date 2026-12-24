@@ -5,9 +5,10 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { staffGeometry } from './wizard-staff';
+import { paintWizardStaff, staffGeometry } from './wizard-staff';
 import { WIZARD_ART } from './heroes/wizard';
 import { LOOKS } from './heroes/looks';
+import { meanCell, recorder } from './weapon-testkit';
 
 const IDLE = { kind: 'idle', frame: 0 } as const;
 
@@ -45,4 +46,21 @@ describe('the wizard staff', () => {
   it('is not held at all once he lies on the ground', () => {
     expect(staffGeometry(0, WIZARD_ART.rig({ kind: 'death', frame: 3 }, 'a'))).toBeNull();
   });
+
+  for (const look of LOOKS) {
+    it(`lights the shaft on the face up and to the left, aimed ahead or straight up (look ${look})`, () => {
+      const rig = WIZARD_ART.rig(IDLE, look);
+      const paint = (aim: number) => {
+        const { ctx, rects } = recorder();
+        paintWizardStaff(ctx, { aim, t: 0, cooldown: null, wash: (c) => c, rig });
+        return rects;
+      };
+      // Aimed ahead the shaft is level, so its lit face is the top one; aimed
+      // up it is upright, so its lit face is the left one.
+      const ahead = paint(0);
+      expect(meanCell(ahead, rig.wood.lit).y).toBeLessThan(meanCell(ahead, rig.wood.body).y);
+      const up = paint(-Math.PI / 2);
+      expect(meanCell(up, rig.wood.lit).x).toBeLessThan(meanCell(up, rig.wood.body).x);
+    });
+  }
 });
