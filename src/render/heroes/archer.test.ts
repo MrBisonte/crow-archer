@@ -125,6 +125,17 @@ describe('the archer, posed', () => {
         const pose = ALL_POSES[0]!;
         expect(ARCHER_ART.grid(pose, TRIM, look)).toBe(ARCHER_ART.grid(pose, TRIM, look));
       });
+
+      it('bakes the near shoulder in the live bow arm\'s ramp, so the two meet without a seam', () => {
+        for (const pose of ALL_POSES) {
+          const rig = ARCHER_ART.rig(pose, look);
+          if (!rig.bowShoulder) continue;
+          const g = ARCHER_ART.grid(pose, TRIM, look);
+          const x = rig.bowShoulder.x + ARCHER_SPRITE.w / 2, y = rig.bowShoulder.y + ARCHER_ORIGIN_ROW;
+          expect(g[y]![x], poseKey(pose)).toBe(rig.sleeve.body);
+          expect(g[y - 1]![x - 1], poseKey(pose)).toBe(rig.sleeve.lit);
+        }
+      });
     });
   }
 

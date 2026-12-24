@@ -472,6 +472,17 @@ const TORSO_AT: Cell = { x: 10, y: 15 };
 /** The upper body's offset in a figure: its drop and its lean. */
 const upper = (f: Figure): Cell => ({ x: f.lean, y: f.drop - f.breath });
 
+/**
+ * The near arm's sleeve: the baked shoulder and the live bow arm the rig
+ * hands to archer-bow.ts. One ramp for both, so the arm leaves the shoulder
+ * without a seam between two tones.
+ */
+function nearSleeve(look: Look, pal: Palette): Ramp {
+  return look === 'a'
+    ? { lit: pal.t!, body: pal.u!, dark: pal.U! }
+    : { lit: pal.i!, body: pal.I!, dark: pal.x! };
+}
+
 function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   const u = upper(f);
   const legLit: Ramp = { lit: pal.P!, body: pal.p!, dark: pal.o! };
@@ -520,8 +531,9 @@ function paintFigure(g: PixelGrid, f: Figure, look: Look, pal: Palette): void {
   }
 
   // The near shoulder, which the live bow arm leaves from.
-  pixelRect(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, 3, 3, sleeve.body);
-  setPixel(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, sleeve.lit);
+  const near = nearSleeve(look, pal);
+  pixelRect(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, 3, 3, near.body);
+  setPixel(g, BOW_SHOULDER.x + u.x - 1, BOW_SHOULDER.y + u.y - 1, near.lit);
 }
 
 function paintLeg(g: PixelGrid, leg: Leg, ramp: Ramp, look: Look, pal: Palette): void {
@@ -699,11 +711,8 @@ const DROOP: readonly number[] = [0.9, 1.35];
 
 function archerRig(pose: Pose, look: Look): ArcherRig {
   const pal = PALETTES[look];
-  const sleeve = look === 'a'
-    ? { lit: pal.t!, body: pal.u!, dark: pal.U! }
-    : { lit: pal.i!, body: pal.I!, dark: pal.x! };
   const fig = figureOf(pose);
-  const base = { sleeve, skin: pal.s!, bracer: pal.l! };
+  const base = { sleeve: nearSleeve(look, pal), skin: pal.s!, bracer: pal.l! };
   if (fig === 'lying' || fig === 'settled') {
     return { ...base, bowShoulder: null, bowAim: null, drawElbow: { x: 0, y: 0 } };
   }
