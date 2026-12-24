@@ -164,7 +164,9 @@ export function transitionLobby(
       const view = action.view;
       // `you` from the server tells us which slot we are
       const userSlot = view.you;
-      const mySlot = view.slots[userSlot] || null;
+      // By id: the server leaves empty seats out, so a seat's place in the list
+      // moves when an earlier one empties.
+      const mySlot = view.slots.find((s) => s.id === userSlot);
       return {
         state: {
           ...state,

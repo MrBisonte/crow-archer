@@ -130,6 +130,14 @@ describe('Lobby state machine', () => {
       expect(next.userReadiness).toBe('ready');
     });
 
+    it('reads its own seat by id once an earlier seat has emptied', () => {
+      const mine = { ...roomView.slots[0]!, id: 2, character: 'knight' as const, ready: true };
+      const view = { ...roomView, you: 2, slots: [roomView.slots[0]!, mine, { ...mine, id: 3, character: 'ranger' as const, ready: false }] };
+      const { state: next } = transitionLobby(initialLobbyState(), { type: 'RECV_ROOM_STATE', view });
+      expect(next.userCharacter).toBe('knight');
+      expect(next.userReadiness).toBe('ready');
+    });
+
     it('sends SET_CHARACTER and updates locally', () => {
       const state = { ...initialLobbyState(), screen: 'lobby' as const, roomView };
       const { state: next, send } = transitionLobby(state, {
