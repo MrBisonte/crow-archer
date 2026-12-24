@@ -3,11 +3,14 @@
  * every kind.
  *
  * The body is 1.4x the 14x24 it shipped at: 32 rows from skull to sole where
- * there were 23. The frame around it is 30x38, wider and taller than the body,
- * because the weapon is baked in and an overhead swing reaches above the skull
- * and in front of the chest. The soles stand on row 36, seven rows under the
- * origin row 29, as row 22 stood seven under the old frame's origin, so the
- * feet keep the same world point. The hitbox is unchanged.
+ * there were 23. The frame around it is 34x43, wider and taller than the body,
+ * because the femur is baked in: the overhead swing lifts it high above the
+ * hood, and the walk carries it out in front of the body. The frame is not
+ * centred on the body. The origin is on column 15, with 15 columns behind
+ * it and 19 in front, so the femur has room on the side it swings to. The soles
+ * stand on row 41, seven rows under the origin row 34, as row 22 stood seven
+ * under the old frame's origin, so the feet keep the same world point. The
+ * hitbox is unchanged.
  *
  * The kinds (`normal`, `fire`, `ice`) are one drawing in three materials: the
  * bone ramp, the eye light and an accent (ember cracks, rime) change, the
@@ -26,13 +29,16 @@ import {
 export const SKELETON_KINDS = ['normal', 'fire', 'ice'] as const;
 export type SkeletonKind = (typeof SKELETON_KINDS)[number];
 
-export const SKELETON_SPRITE = { w: 30, h: 38 } as const;
+export const SKELETON_SPRITE = { w: 34, h: 43 } as const;
 
-/** The grid row on the body's origin. The soles stand on row 36, seven below it. */
-export const SKELETON_ORIGIN_ROW = 29;
+/** The grid column on the body's origin: the body's centre, four columns left of the frame's. */
+export const SKELETON_ORIGIN_COL = 15;
+
+/** The grid row on the body's origin. The soles stand on row 41, seven below it. */
+export const SKELETON_ORIGIN_ROW = 34;
 
 /** The row the soles stand on. */
-const GROUND = 36;
+const GROUND = 41;
 
 // ── Palettes ───────────────────────────────────────────────────────────────
 //
@@ -192,13 +198,13 @@ interface Figure {
 type Smear = 'none' | 'chop';
 
 /** Where things sit on a standing skeleton. */
-const SKULL_AT: Cell = { x: 10, y: 4 };
-const RIBS_AT: Cell = { x: 11, y: 15 };
-const SPINE_AT: Cell = { x: 11, y: 22 };
-const PELVIS_AT: Cell = { x: 10, y: 24 };
-const FAR_SHOULDER: Cell = { x: 13, y: 16 };
-const NEAR_SHOULDER: Cell = { x: 15, y: 16 };
-const HIP_Y = 25;
+const SKULL_AT: Cell = { x: 10, y: 9 };
+const RIBS_AT: Cell = { x: 11, y: 20 };
+const SPINE_AT: Cell = { x: 11, y: 27 };
+const PELVIS_AT: Cell = { x: 10, y: 29 };
+const FAR_SHOULDER: Cell = { x: 13, y: 21 };
+const NEAR_SHOULDER: Cell = { x: 15, y: 21 };
+const HIP_Y = 30;
 const HIP_BACK = 12;
 const HIP_FRONT = 15;
 /** The ankle row, standing. The foot is the two rows under it. */
@@ -323,7 +329,12 @@ const DEATH_JOLT: Figure = {
   smear: 'none',
 };
 
-/** The second death frame: the legs fold under it and the whole frame drops toward the floor. */
+/**
+ * The second death frame: the legs fold under it and the whole frame drops
+ * toward the floor. The femur slides back out of the fist, its head on the
+ * floor behind: the hand is five rows off the floor, too low to hold it
+ * upright or point it forward inside the frame.
+ */
 const DEATH_FOLD: Figure = {
   drop: 7, lean: 1, jaw: 2,
   skull: { x: 2, y: -2 }, ribs: { x: 1, y: 0 },
@@ -331,7 +342,7 @@ const DEATH_FOLD: Figure = {
   front: { hip: { x: HIP_FRONT, y: HIP_Y + 7 }, ankle: { x: 18, y: ANKLE_Y }, knee: { x: 4, y: -3 } },
   far: { elbow: { x: 1, y: 5 }, hand: { x: 0, y: 9 } },
   near: { elbow: { x: 2, y: 5 }, hand: { x: 5, y: 8 } },
-  weapon: 1.45,
+  weapon: 2.75,
   eye: 'dim',
   sway: 1,
   smear: 'none',
@@ -339,10 +350,14 @@ const DEATH_FOLD: Figure = {
 
 // ── Painting a standing figure ──────────────────────────────────────────────
 
+/** The near shoulder in a figure: it rides the ribcage, so a rattle moves it too. */
+const nearShoulder = (f: Figure): Cell =>
+  ({ x: NEAR_SHOULDER.x + f.lean + f.ribs.x, y: NEAR_SHOULDER.y + f.drop + f.ribs.y });
+
 function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
   const u: Cell = { x: f.lean, y: f.drop };
   const at = (c: Cell, extra: Cell = { x: 0, y: 0 }): Cell => ({ x: c.x + u.x + extra.x, y: c.y + u.y + extra.y });
-  const farSh = at(FAR_SHOULDER), nearSh = at(NEAR_SHOULDER, f.ribs);
+  const farSh = at(FAR_SHOULDER), nearSh = nearShoulder(f);
   // An arm raised over the head passes behind the skull, or it would cross
   // the face, and the face is what the player reads.
   const overhead = f.near.hand.y < -4;
@@ -374,8 +389,9 @@ function paintFigure(g: PixelGrid, f: Figure, pal: Palette): void {
 
 /** The near arm, the femur in its fist, and the shroud's fold over the shoulder. */
 function paintWeaponArm(g: PixelGrid, nearSh: Cell, f: Figure, pal: Palette): void {
-  const hand = paintArm(g, nearSh, f.near, pal.H!, pal.B!, pal);
-  paintWeapon(g, hand, f.weapon, pal);
+  paintArm(g, nearSh, f.near, pal.H!, pal.B!, pal);
+  const { hand, angle } = figureHold(f);
+  paintWeapon(g, hand, angle, pal);
   // The fist closes over the grip, so it goes on after the weapon.
   pixelRect(g, hand.x, hand.y, 2, 2, pal.B!);
   setPixel(g, hand.x, hand.y, pal.H!);
@@ -412,15 +428,16 @@ function paintSkull(g: PixelGrid, at: Cell, jaw: number, eye: Eye, gear: Headgea
   if (gear === 'hood') stamp(g, HOOD_BRIM, at.x - 2, at.y - 2, pal);
 }
 
-/** An arm from `shoulder`, a bone to the elbow and a bone to the hand. Returns the hand. */
-function paintArm(g: PixelGrid, shoulder: Cell, arm: Arm, lit: string, dark: string, pal: Palette): Cell {
+/** The hand at the end of an arm from `shoulder`. */
+const handOf = (shoulder: Cell, arm: Arm): Cell => ({ x: shoulder.x + arm.hand.x, y: shoulder.y + arm.hand.y });
+
+/** An arm from `shoulder`, a bone to the elbow and a bone to the hand. */
+function paintArm(g: PixelGrid, shoulder: Cell, arm: Arm, lit: string, dark: string, pal: Palette): void {
   const elbow = { x: shoulder.x + arm.elbow.x, y: shoulder.y + arm.elbow.y };
-  const hand = { x: shoulder.x + arm.hand.x, y: shoulder.y + arm.hand.y };
   rod(g, shoulder, elbow, lit, dark);
-  rod(g, elbow, hand, lit, dark);
+  rod(g, elbow, handOf(shoulder, arm), lit, dark);
   // The joint knob, a cell proud of the shafts.
   setPixel(g, elbow.x - 1, elbow.y, lit === pal.H ? pal.B! : pal.S!);
-  return hand;
 }
 
 /** A leg: femur, knee knob, shin, and a foot of four bones pointing +x. */
@@ -440,6 +457,16 @@ function paintLeg(g: PixelGrid, l: Leg, lit: string, dark: string, pal: Palette)
   pixelRect(g, l.ankle.x, sole, 5, 1, dark);
   setPixel(g, l.ankle.x + 4, sole, lit === pal.H ? pal.S! : pal.D!);
 }
+
+/** How the femur is held: the cell of the grip and the bone's angle from it. */
+interface Hold {
+  readonly hand: Cell;
+  /** Radians: 0 points +x, positive turns down. */
+  readonly angle: number;
+}
+
+/** The femur in a standing figure's near fist. */
+const figureHold = (f: Figure): Hold => ({ hand: handOf(nearShoulder(f), f.near), angle: f.weapon });
 
 /**
  * The weapon in the near hand at `angle`: a femur, a long bone with a
@@ -465,7 +492,7 @@ function paintWeapon(g: PixelGrid, hand: Cell, angle: number, pal: Palette): voi
  * travel with the sway.
  */
 function paintShroudBack(g: PixelGrid, f: Figure, pal: Palette): void {
-  const top = 12 + f.drop, hem = 27 + Math.min(f.drop, 6);
+  const top = 17 + f.drop, hem = 32 + Math.min(f.drop, 6);
   for (let y = top; y <= hem; y++) {
     const t = (y - top) / Math.max(1, hem - top);
     const back = Math.round(10 - 3 * t - f.sway * t) + f.lean;
@@ -504,7 +531,7 @@ function paintRags(g: PixelGrid, f: Figure, pal: Palette): void {
 function paintScatter(g: PixelGrid, pal: Palette): void {
   paintHeap(g, pal, 'falling');
   // The skull, mid-fall and turned a little, its light all but gone.
-  paintSkull(g, { x: 13, y: 16 }, 2, 'dim', 'bare', pal);
+  paintSkull(g, { x: 13, y: 21 }, 2, 'dim', 'bare', pal);
 }
 
 /** The last death frame: a heap of bones with the skull come to rest on top. */
@@ -522,6 +549,9 @@ function paintPile(g: PixelGrid, pal: Palette): void {
 /** Whether the heap has finished falling. */
 type Settling = 'falling' | 'settled';
 
+/** The dropped femur, flat along the floor in front of the heap, tipped a little while it still falls. */
+const heapHold = (s: Settling): Hold => ({ hand: { x: 15, y: GROUND - 1 }, angle: s === 'falling' ? -0.12 : 0 });
+
 /**
  * The heap: long bones crossed on the floor, the ribcage on its back with its
  * ribs up, the pelvis, and the femur dropped in front.
@@ -537,9 +567,8 @@ function paintHeap(g: PixelGrid, pal: Palette, s: Settling): void {
   longBone(g, { x: 3, y: floor - 1 }, { x: 12, y: floor - 4 }, pal.B!, pal.S!, pal);
   longBone(g, { x: 8, y: floor - 4 }, { x: 17, y: floor - 1 }, pal.H!, pal.B!, pal);
   longBone(g, { x: 18, y: floor - 2 }, { x: 24, y: floor - 3 }, pal.B!, pal.S!, pal);
-  // The dropped femur, flat along the floor in front.
-  const grip = { x: 15, y: GROUND - 1 };
-  paintWeapon(g, grip, s === 'falling' ? -0.12 : 0, pal);
+  const { hand, angle } = heapHold(s);
+  paintWeapon(g, hand, angle, pal);
 }
 
 /** A loose long bone: a two-cell shaft with a knuckle at each end. */
@@ -586,6 +615,31 @@ function buildSkeleton(pose: Pose, kind: SkeletonKind): PixelGrid {
   return selectiveOutline(g, SKELETON_INK);
 }
 
+/** How the femur is held in a drawing. */
+function holdOf(d: Drawing): Hold {
+  if (d === 'scatter') return heapHold('falling');
+  if (d === 'pile') return heapHold('settled');
+  return figureHold(d);
+}
+
+/** Cells of room on every side of the frame, so the femur is painted whole wherever it reaches. */
+const SPILL = 16;
+
+/**
+ * Every cell the femur covers in a pose, in grid cells, before the outline.
+ * Painted on a grid wider than the frame on every side, so a cell the frame
+ * would cut is still counted, with coordinates outside the frame. A check on
+ * the art, not a draw path: nothing calls it per frame.
+ */
+export function skeletonWeaponCells(pose: Pose): Cell[] {
+  const { hand, angle } = holdOf(drawingOf(pose));
+  const g = blank({ w: SKELETON_SPRITE.w + 2 * SPILL, h: SKELETON_SPRITE.h + 2 * SPILL });
+  paintWeapon(g, { x: hand.x + SPILL, y: hand.y + SPILL }, angle, paletteOf('normal'));
+  const cells: Cell[] = [];
+  g.forEach((row, y) => row.forEach((c, x) => { if (c) cells.push({ x: x - SPILL, y: y - SPILL }); }));
+  return cells;
+}
+
 /** Where the lit eye is in a pose, in grid cells; none once the light has gone. */
 function eyeCells(pose: Pose): Cell[] {
   const d = drawingOf(pose);
@@ -598,12 +652,13 @@ function eyeCells(pose: Pose): Cell[] {
 export const SKELETON_ART: FoeArt<SkeletonKind> = {
   name: 'skeleton',
   sprite: SKELETON_SPRITE,
+  originCol: SKELETON_ORIGIN_COL,
   originRow: SKELETON_ORIGIN_ROW,
   // About two body widths a step: a shamble, not a march. At 130 px/s that
   // is 1.8 strides a second, the cadence the flat-rate phase had.
   strideCyclePx: 72,
   grid: memoFoe(buildSkeleton),
-  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, SKELETON_SPRITE.w, SKELETON_ORIGIN_ROW)),
+  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, SKELETON_ORIGIN_COL, SKELETON_ORIGIN_ROW)),
 };
 
 /** The elemental glow a kind gives off behind its ribs, or none. */

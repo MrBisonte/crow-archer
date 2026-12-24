@@ -1,20 +1,21 @@
 /**
  * The skeleton on the pose contract, checked as data (see ../grid-testkit.ts
  * for why a picture is not the assertion). Every pose of every kind is built
- * here, so a pose a runtime can ask for and the art cannot
- * draw fails by name.
+ * here, so a pose a runtime can ask for and the art cannot draw fails by name.
  */
 
 import { describe, expect, it } from 'vitest';
 
-import { SKELETON_ART, SKELETON_INK, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE } from './skeletons';
+import {
+  SKELETON_ART, SKELETON_INK, SKELETON_KINDS, SKELETON_ORIGIN_ROW, SKELETON_SPRITE, skeletonWeaponCells,
+} from './skeletons';
 import { MISSING } from './skeleton-kit';
 import { ALL_POSES, poseKey } from '../pose';
 import { countFilled, gridColours, gridSize, invalidColours, raggedRows } from '../grid-testkit';
 import { selectiveOutline, type PixelGrid } from '../pixel-grid';
 
 /** The shins, from below the knee to the ankle: the rows a fused pair of legs shows on. */
-const SHIN_ROWS = [33, 34];
+const SHIN_ROWS = [38, 39];
 
 /** Empty columns between the first two filled runs of a row; -1 if fewer than two. */
 function innerGap(row: readonly (string | null)[]): number {
@@ -30,7 +31,7 @@ const bottomRow = (g: PixelGrid): number => g.length - 1 - [...g].reverse().find
 const mask = (g: PixelGrid): string => g.map((r) => r.map((c) => (c ? 1 : 0)).join('')).join('/');
 
 /** The row the soles stand on. */
-const GROUND_ROW = 36;
+const GROUND_ROW = 41;
 
 /**
  * Whether a cell is the outline pass's ink rather than the body: its colour is
@@ -59,7 +60,15 @@ describe('the skeleton, posed', () => {
     // its origin (row 23 of 24, drawn at dy -15). This one does too.
     const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal');
     expect(bottomRow(g) - SKELETON_ORIGIN_ROW).toBe(23 - 15);
-    expect(SKELETON_SPRITE).toEqual({ w: 30, h: 38 });
+    expect(SKELETON_SPRITE).toEqual({ w: 34, h: 43 });
+  });
+
+  it('keeps the body on the column the 30-wide frame centred: the extra columns are all in front', () => {
+    // The femur needs room in front of the body and none behind it, so the
+    // origin stays on column 15 and the body does not move on screen.
+    expect(SKELETON_ART.originCol).toBe(30 / 2);
+    const g = SKELETON_ART.grid({ kind: 'idle', frame: 0 }, 'normal');
+    expect(g.every((row) => row[0] === null)).toBe(true);
   });
 
   it('is 1.4x the old body: thirty-odd rows from crown to sole where there were twenty-three', () => {
@@ -87,7 +96,7 @@ describe('the skeleton, posed', () => {
 
       it('stands on the ground row in every standing pose', () => {
         for (const pose of ALL_POSES.filter((p) => p.kind !== 'death')) {
-          expect(SKELETON_ART.grid(pose, kind)[36]!.some((c) => c !== null), poseKey(pose)).toBe(true);
+          expect(SKELETON_ART.grid(pose, kind)[GROUND_ROW]!.some((c) => c !== null), poseKey(pose)).toBe(true);
         }
       });
 
@@ -162,5 +171,39 @@ describe('the skeleton, posed', () => {
     expect(mask(of('fire'))).toBe(mask(of('normal')));
     expect(mask(of('ice'))).toBe(mask(of('normal')));
     expect(JSON.stringify(of('fire'))).not.toBe(JSON.stringify(of('normal')));
+  });
+});
+
+describe('the femur', () => {
+  const at = (c: { x: number; y: number }): string => `${c.x},${c.y}`;
+
+  it('fits whole in the frame in every pose, a free cell all round it for the outline', () => {
+    // A femur cell on the frame's edge has lost its outline there, and one
+    // past the edge is not drawn at all: the club arrives cut off.
+    const { w, h } = SKELETON_SPRITE;
+    for (const pose of ALL_POSES) {
+      const cells = skeletonWeaponCells(pose);
+      expect(cells.length, poseKey(pose)).toBeGreaterThan(20);
+      const cut = cells.filter((c) => c.x < 1 || c.y < 1 || c.x > w - 2 || c.y > h - 2).map(at);
+      expect(cut, poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('never goes through the floor', () => {
+    for (const pose of ALL_POSES) {
+      const below = skeletonWeaponCells(pose).filter((c) => c.y > GROUND_ROW).map(at);
+      expect(below, poseKey(pose)).toEqual([]);
+    }
+  });
+
+  it('is drawn on every cell it covers, in every pose of every kind', () => {
+    // Ties the cells checked above to the grid the game draws.
+    for (const kind of SKELETON_KINDS) {
+      for (const pose of ALL_POSES) {
+        const g = SKELETON_ART.grid(pose, kind);
+        const empty = skeletonWeaponCells(pose).filter((c) => !g[c.y]?.[c.x]).map(at);
+        expect(empty, `${kind} ${poseKey(pose)}`).toEqual([]);
+      }
+    }
   });
 });

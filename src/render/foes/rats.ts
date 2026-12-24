@@ -29,6 +29,9 @@ export const RAT_SPRITE = { w: 34, h: 18 } as const;
  */
 const OX = 4;
 
+/** The grid column on the body's origin: the frame's centre. */
+export const RAT_ORIGIN_COL = RAT_SPRITE.w / 2;
+
 /** The grid row on the body's origin. The paws stand on row 15, two below it. */
 export const RAT_ORIGIN_ROW = 13;
 
@@ -358,9 +361,10 @@ function eyeCells(pose: Pose): Cell[] {
 export const RAT_ART: FoeArt<RatKind> = {
   name: 'rat',
   sprite: RAT_SPRITE,
+  originCol: RAT_ORIGIN_COL,
   originRow: RAT_ORIGIN_ROW,
   // A short, quick scurry: at 215 px/s, four and a half strides a second.
   strideCyclePx: 48,
   grid: memoFoe(buildRat),
-  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, RAT_SPRITE.w, RAT_ORIGIN_ROW)),
+  eyes: (pose) => eyeCells(pose).map((c) => fromOrigin(c, RAT_ORIGIN_COL, RAT_ORIGIN_ROW)),
 };

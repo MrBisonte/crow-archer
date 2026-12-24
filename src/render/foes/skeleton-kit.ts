@@ -102,11 +102,16 @@ export function memoFoe<K extends string>(
   };
 }
 
-/** A posed foe's drawing: its frame, the row on its origin, and its grids. */
+/** A posed foe's drawing: its frame, the cell on its origin, and its grids. */
 export interface FoeArt<K extends string> {
   /** The first part of every cache key it makes. */
   readonly name: string;
   readonly sprite: { readonly w: number; readonly h: number };
+  /**
+   * The grid column drawn on the body's origin. Not always the frame's
+   * centre: a frame can carry more room on the side a weapon swings to.
+   */
+  readonly originCol: number;
   /** The grid row drawn on the body's origin. */
   readonly originRow: number;
   /**
@@ -130,11 +135,11 @@ export function foeCanvas<K extends string>(
   const canvas = tint.kind === 'flat'
     ? spriteFlashCanvas(key, grid, w, h, tint.colour)
     : spriteCanvas(key, grid, w, h);
-  return { canvas, dx: -w / 2, dy: -art.originRow };
+  return { canvas, dx: -art.originCol, dy: -art.originRow };
 }
 
-/** Converts a grid cell to pixels from the origin, for a sprite of `w` columns on `originRow`. */
-export const fromOrigin = (c: Cell, w: number, originRow: number): Cell => ({ x: c.x - w / 2, y: c.y - originRow });
+/** Converts a grid cell to pixels from the origin, for a sprite with its origin on `originCol`, `originRow`. */
+export const fromOrigin = (c: Cell, originCol: number, originRow: number): Cell => ({ x: c.x - originCol, y: c.y - originRow });
 
 // ── The contact attack ─────────────────────────────────────────────────────
 
