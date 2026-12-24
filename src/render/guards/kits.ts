@@ -192,13 +192,14 @@ const ARCHER: Kit = {
   },
   dropped(g, pal, floor, falling) {
     // Flat across the shins: still on the ground, falling a little above it,
-    // the moment before it lands.
+    // the moment before it lands. The string is two rows thick under the
+    // stave, and goes down first so the stave's tips close over its ends.
     const lift = falling === 'falling' ? 3 : 0;
+    pixelRect(g, 14, floor - lift - 1, 17, 2, STRING);
     for (let x = 14; x <= 30; x++) {
       const bow = Math.round(Math.sin(((x - 14) / 16) * Math.PI) * 2);
-      setPixel(g, x, floor - lift - 1 - bow, tone(pal, 'R'));
-      setPixel(g, x, floor - lift - bow, tone(pal, 'r'));
-      setPixel(g, x, floor - lift, STRING);
+      setPixel(g, x, floor - lift - 2 - bow, tone(pal, 'R'));
+      setPixel(g, x, floor - lift - 1 - bow, tone(pal, 'r'));
     }
   },
 };
