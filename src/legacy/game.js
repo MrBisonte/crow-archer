@@ -87,7 +87,7 @@ import { KNIGHT_ARTS, KNIGHT_ORIGIN_ROW, KNIGHT_SPRITE } from '../render/heroes/
 import { knightAttack, CHARGE_READY, DASHING, holdingCharge } from '../render/heroes/knight-attack';
 import { paintKnightWeapon } from '../render/knight-weapon';
 import { SPEAR_THRUST } from '../sim/weapons';
-import { paintArcherBow } from '../render/archer-bow';
+import { paintArcherArm, paintArcherBow } from '../render/archer-bow';
 import { ARCHER_ART, ARCHER_ORIGIN_ROW, archerWorldShoulder } from '../render/heroes/archer';
 import { RANGER_ART, RANGER_ORIGIN_ROW } from '../render/heroes/ranger';
 import { paintRangerArm, paintRangerCrossbow } from '../render/ranger-crossbow';
@@ -12076,14 +12076,22 @@ function drawPlayer() {
   // The bow is not part of the body grid: it swings to the aim, bends through a
   // held power shot and snaps forward on release. One painter, shared with the
   // multiplayer renderer, so the two cannot drift.
-  paintArcherBow(ctx, {
+  const hasArrows = hasShaft();
+  const arm = {
     aim: localAngle,
-    draw: archerDrawFrac(),
-    recoil: archerLoose / ARCHER_LOOSE_SECS,
-    trim: SP_TRIM.archer,
     wash: (colour) => (flashOn ? '#ffffff' : colour),
     rig: ARCHER_ART.rig(aPose),
-  });
+  };
+  // The last arrow is off the string before its release has been seen, so the
+  // bow stays up for that, unless the pitchfork is already swinging.
+  if (hasArrows || (archerLoose > 0 && pfSwing <= 0)) {
+    paintArcherBow(ctx, {
+      ...arm, draw: archerDrawFrac(), recoil: archerLoose / ARCHER_LOOSE_SECS, trim: SP_TRIM.archer,
+    });
+  } else {
+    const fist = paintArcherArm(ctx, arm);
+    if (fist) drawPitchfork(localAngle, fist);
+  }
 
   // Shield halo, round the taller body.
   if (playerShield) {
@@ -12095,8 +12103,6 @@ function drawPlayer() {
     ctx.shadowBlur = 0;
   }
 
-  const hasArrows = hasShaft();
-  if (!hasArrows) drawPitchfork(localAngle, ARCHER_ART.rig(aPose).drawElbow);
   ctx.restore();
 
   if (!hasArrows) drawPitchforkIndicators(px, py);

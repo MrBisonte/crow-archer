@@ -169,9 +169,38 @@ describe('out of ammunition', () => {
   for (const kind of ['ranger', 'sapper'] as const) {
     it(`the ${kind} keeps the arm, with the pitchfork at its fist`, () => {
       hero(kind);
-      const inv = g.inv() as Record<string, number>;
-      for (const k of Object.keys(inv)) if (typeof inv[k] === 'number') inv[k] = 0;
+      empty();
       expect(rects(), 'no arm painted').toBeGreaterThan(20);
     });
   }
+
+  /** How far the archer's live arm and weapon reach across a level aim, in px from his bow shoulder. */
+  const reachAcross = (): number => {
+    const live = drawn('player').filter((c) => c.name === 'fillRect' && Math.abs(c.args[0]!) < 60);
+    return Math.max(...live.map((c) => Math.abs(c.args[1]! + weaponHeight('archer'))));
+  };
+  const empty = (): void => {
+    const inv = g.inv() as Record<string, number>;
+    for (const k of Object.keys(inv)) if (typeof inv[k] === 'number') inv[k] = 0;
+  };
+
+  it('the archer puts the bow away and keeps the arm', () => {
+    hero('archer');
+    stepPast(1);
+    expect(reachAcross(), 'the bow, stocked').toBeGreaterThan(10);
+    empty();
+    expect(rects(), 'no arm painted').toBeGreaterThan(20);
+    expect(reachAcross(), 'the bow, empty').toBeLessThan(6);
+  });
+
+  it('the archer keeps the bow through the release of his last arrow', () => {
+    hero('archer');
+    empty();
+    (g.inv() as Record<string, number>)['arrows'] = 1;
+    shoot();
+    expect((g.inv() as Record<string, number>)['arrows']).toBe(0);
+    expect(reachAcross(), 'mid-release').toBeGreaterThan(10);
+    stepPast(ONE_SECOND);
+    expect(reachAcross(), 'after it').toBeLessThan(6);
+  });
 });

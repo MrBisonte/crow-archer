@@ -154,6 +154,20 @@ function plotArm(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, rig: ArcherRig, wa
 }
 
 /**
+ * The bow arm alone, out along the aim, for a hand that holds something else
+ * once the arrows are gone. Returns where the fist is, or `null` in a pose
+ * with no live arm.
+ */
+export function paintArcherArm(ctx: CanvasRenderingContext2D, p: Pick<BowPose, 'aim' | 'rig' | 'wash'>): Pt | null {
+  const from = p.rig.bowShoulder;
+  if (!from) return null;
+  const fist = { x: from.x + Math.cos(p.aim) * REACH, y: from.y + Math.sin(p.aim) * REACH };
+  plotArm(ctx, from, fist, p.rig, p.wash);
+  plotHand(ctx, fist, p.wash(p.rig.skin), p.wash(SKIN_DARK));
+  return fist;
+}
+
+/**
  * Paints the bow arm, the bow, the string and, while drawn, the arrow and the
  * string hand.
  *
