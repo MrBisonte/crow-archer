@@ -71,8 +71,9 @@ describe('guard grids', () => {
 
   it('is 1.4x the old guards, standing on the same ground point', () => {
     // 16x24 on foot and 34x28 mounted: 1.4x the height, at least 1.4x the width.
+    // The mount adds two rows of headroom for the plume and the lance.
     expect(GUARD_SPRITES.archer.h).toBe(Math.round(24 * 1.4));
-    expect(GUARD_SPRITES.knight.h).toBe(Math.round(28 * 1.4));
+    expect(GUARD_SPRITES.knight.h).toBe(Math.round(28 * 1.4) + 2);
     expect(GUARD_SPRITES.archer.w).toBeGreaterThanOrEqual(Math.round(16 * 1.4));
     expect(GUARD_SPRITES.knight.w).toBeGreaterThanOrEqual(Math.round(34 * 1.4));
     // Soles six rows under the origin on foot, hooves ten when mounted, as before.
@@ -256,6 +257,17 @@ describe('guard grids', () => {
         for (const [letter, c] of Object.entries(own)) if (enemy.has(c.toUpperCase())) shared.add(`${kind} ${look} ${letter} ${c}`);
       }
     expect([...shared]).toEqual([]);
+  });
+
+  it('gives the household knight a plume two rows tall on every walk and idle frame', () => {
+    // The plume is the trim off the back of the great helm: the topmost trim
+    // on the knight. Its top row on row 0 or above would leave it cut.
+    for (const pose of [...poses('walk'), ...poses('idle')]) {
+      const g = guardGrid('knight', pose, 0, TRIM, 'a');
+      const top = g.findIndex((r) => r.includes(TRIM));
+      expect(top, poseKey(pose)).toBeGreaterThan(0);
+      expect(g[top + 1]!.includes(TRIM), poseKey(pose)).toBe(true);
+    }
   });
 
   it('puts the knight on a horse that is actually visible', () => {
