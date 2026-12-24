@@ -4,10 +4,10 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-20`, cut from `master` at `cd0a0c2`.**
-Round 19 merged as PR #59: the third abilities, the mark, the shock round and
-the hit flare in a match, and Shift sent at all. Round 20 is open. It builds
-the four calls Alex answered on 2026-12-22, listed under Open findings. The
+**Current round: `integration/round-21`, cut from `master` at `7dc76d0`.**
+Round 20 merged as PR #60: the four round-16 calls and one of each hero per
+team, protocol version 6. Round 21 is open. It builds the forest art round
+below (F1 to F5). The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -60,12 +60,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `cd0a0c2`, `STALE` otherwise. `In r20` is whether Merger has merged
+`master` at `7dc76d0`, `STALE` otherwise. `In r21` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r20 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r21 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-20` | Assemble round 20; open a draft PR | `started` | `see tip` | current | n/a | 12-22 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `cd0a0c2` (PR #59). Not pushed yet. Alex's 2026-12-22 calls: the mark is x2, the storm 10 s in both runtimes, and a winding knight is not immune in a match. The duplicate ban waits on its shape. One of each hero per team: `CHARACTER_TAKEN`, protocol version 6, a joiner takes the first free hero, and a mode change moves the later seat. Page 476,385 B. Review fixes: a refused pick reverts in the lobby, a mode change is refused mid-match, and the clash check in `settlePicks` is 3 lines. PR #60 is open as a draft. |
+| `Merger` | `integration/round-21` | Assemble round 21, the forest art round; open a draft PR | `started` | `see tip` | current | n/a | 12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7dc76d0` (PR #60). Not pushed yet. F2 and F5 sim: tiles PATH, MEADOW, FLOWERS, TALL_GRASS and the 2x2 OAK; the forest generator lays them; an oak burns whole; grass chars to ash under a blast or a burning patch and regrows as itself; protocol version 7. F1: the canvas scale snaps down to whole device pixels per art pixel. Tile plumbing: painters read their neighbours; live water leaves a 4 px shore on sides that face land; a tops layer draws after the bodies in both views. F2 to F5 art: forest-tiles.ts paints four tree looks, the 2x2 oak, four rocks, pond banks, seamless grass, meadow, flowers, tall grass with front blades, and paths. Review sheet waits on Alex. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -81,6 +81,21 @@ session saying so. Replace it with the real value.
 | A3 | Pickups | One burst() preset at collection | Gates, Alex's eyes |
 | A4 | Weather | Existing particles, per map flag, cosmetic only | Frame time unchanged |
 | U5 | One hero as a baked image | Inlined in the one file, size assert | Only if B0 says yes |
+
+B0 closed on 2026-12-23. A pixelcore blockout and then cast shadows on the
+real frame were both judged: the blockout lost the art, and the shadows are
+almost invisible on the dark grass. No lighting; U5 is off. Alex chose the
+forest art round instead (2026-12-24):
+
+| Step | What | Decided |
+|---|---|---|
+| F1 | Whole-pixel scale | A window smaller than the canvas snaps down to whole device px per art px, sharp and smaller |
+| F2 | Variety | Four tree looks per tile, four rock shapes; a 2x2 oak that burns whole and regrows as four saplings |
+| F3 | Pond edges | Banks and corners drawn from the neighbouring tiles |
+| F4 | Light inside each sprite | Three or four tones, lit from the upper left |
+| F5 | Ground | New tiles: dirt path, light grass patch, flowers, tall grass. Walked over; blasts and fire patches char the grass ones, which regrow as what burned. Medium amounts. Protocol version 7 |
+
+Forest only; the other four themes follow. One review of all of it at the end.
 
 - pixelfx is a reference for recipes. No pixelfx code is copied in.
   Decision record: docs/adr/0001-use-pixelfx-as-reference-only.md
@@ -102,6 +117,9 @@ session saying so. Replace it with the real value.
 
 ## Landed
 
+- **PR #60** (`7dc76d0`): round 20. The mark is x2, the storm 10 s in both
+  runtimes, a winding knight is not immune in a match, one of each hero per
+  team (`CHARACTER_TAKEN`, protocol version 6). Fly was redeployed by hand.
 - **PR #59** (`cd0a0c2`): round 19. The multiplayer view draws the archer
   draw, the knight wind-up and dash, the wizard blink, the ranger's mark
   (corner brackets) and the shock round (zigzag), and a steel flare on each

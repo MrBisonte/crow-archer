@@ -1214,6 +1214,69 @@ describe('cover grows back', () => {
     expect(g.tiles().get(row, col + 1)).toBe(TILE.TREE);
   });
 
+  /** Open ground near the middle, away from the player, for a test to plant on. */
+  function openSpot(): [number, number] {
+    const tiles = g.tiles();
+    const { rows, cols } = g.config();
+    for (let r = Math.floor(rows / 2) - 6; r < rows - 2; r++)
+      for (let c = Math.floor(cols / 2); c < cols - 4; c++)
+        if (tiles.get(r, c) === TILE.EMPTY && tiles.get(r, c + 1) === TILE.EMPTY
+          && tiles.get(r + 1, c) === TILE.EMPTY && tiles.get(r + 1, c + 1) === TILE.EMPTY) return [r, c];
+    throw new Error('no open 2x2 near the middle');
+  }
+
+  it('burns a whole oak from one quarter, and grows it back as four saplings', () => {
+    play();
+    g.generateMap('forest');
+    g.respawnPlayer();
+    const [r, c] = openSpot();
+    const cells: Array<[number, number]> = [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]];
+    for (const [cr, cc] of cells) g.tiles().set(cr, cc, TILE.OAK);
+    const before = g.regrowth().pending;
+    g.smashTile(r + 1, c + 1);
+    for (const [cr, cc] of cells) expect(g.tiles().get(cr, cc)).toBe(TILE.ASH);
+    expect(g.regrowth().pending - before).toBe(4);
+  });
+
+  it('grows burnt flowers back as flowers, not as a sapling', () => {
+    play();
+    g.generateMap('forest');
+    g.respawnPlayer();
+    const [r, c] = openSpot();
+    g.tiles().set(r, c, TILE.FLOWERS);
+    g.smashTile(r, c);
+    expect(g.tiles().get(r, c)).toBe(TILE.ASH);
+    g.stepSim(seconds(regrowthDelay(DEFAULT_REGROWTH, 'sprout', r, c)));
+    expect(g.tiles().get(r, c)).toBe(TILE.FLOWERS);
+  });
+
+  it('chars tall grass a dynamite blast reaches, and leaves a dirt path', () => {
+    play();
+    g.generateMap('forest');
+    g.respawnPlayer();
+    const [r, c] = openSpot();
+    const { tileSize } = g.config();
+    g.tiles().set(r, c, TILE.TALL_GRASS);
+    g.tiles().set(r, c + 1, TILE.PATH);
+    g.blast((c + 0.5) * tileSize, (r + 0.5) * tileSize);
+    expect(g.tiles().get(r, c)).toBe(TILE.ASH);
+    expect(g.tiles().get(r, c + 1)).toBe(TILE.PATH);
+  });
+
+  it('chars the grass a burning patch sits on', () => {
+    play();
+    g.generateMap('forest');
+    g.respawnPlayer();
+    const [r, c] = openSpot();
+    const { tileSize } = g.config();
+    g.tiles().set(r, c, TILE.MEADOW);
+    (g.fires() as Array<Record<string, number>>).push({
+      x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize, life: 2, dps: 1, phase: 0, damageTimer: 0,
+    });
+    g.stepSim(2);
+    expect(g.tiles().get(r, c)).toBe(TILE.ASH);
+  });
+
   it('grows nothing on the maze, the map that refuses to be broken', () => {
     g.go('playing');
     g.generateMap('maze');

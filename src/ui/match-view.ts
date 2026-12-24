@@ -28,7 +28,7 @@ import {
 } from '../net/entity-state';
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
-import { StaticTileLayer, TILE_THEMES } from '../render/tiles';
+import { StaticTileLayer, TILE_THEMES, TILE_TOP_THEMES } from '../render/tiles';
 import { drawCharacter } from '../render/characters';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
 import { teamColour } from '../render/palette';
@@ -253,6 +253,7 @@ export class MatchView {
       this.#terrain.map,
       { tileSize: TILE_SIZE, hudHeight: HUD_HEIGHT },
       TILE_THEMES[options.mapKind],
+      TILE_TOP_THEMES[options.mapKind],
     );
     this.#tiles.repaintAll();
     const mine = options.starts.find((s) => s.id === options.you);
@@ -431,6 +432,8 @@ export class MatchView {
         loopT,
       );
     }
+    // Tall grass's front blades, over the feet of whoever stands in it.
+    this.#tiles.drawTops(ctx);
 
     this.#drawEffects();
     this.#drawHud();

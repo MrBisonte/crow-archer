@@ -41,9 +41,39 @@ export const isSpawnZone = (r: number, c: number, rows: number): boolean =>
   c >= 1 && c <= 4 && Math.abs(r - Math.floor(rows / 2)) <= 3;
 
 /**
+ * The forest's ground detail: how much of the open ground each new tile takes,
+ * and how many oaks and paths a map gets. Shares are of the open ground the
+ * plain map leaves. Alex's "medium" (2026-12-24).
+ */
+export interface ForestDecor {
+  /** Share of the open ground laid as light grass patches. */
+  readonly meadow: number;
+  /** Share laid as tall grass. */
+  readonly tallGrass: number;
+  /** Share laid as flowers. */
+  readonly flowers: number;
+  /** Fewest and most 2x2 oaks. */
+  readonly oaks: readonly [number, number];
+  /** Fewest and most dirt paths, each from a hut toward the nearer wall. */
+  readonly paths: readonly [number, number];
+}
+
+/** The forest's medium amounts. */
+export const FOREST_DECOR: ForestDecor = {
+  meadow: 0.15,
+  tallGrass: 0.05,
+  flowers: 0.03,
+  oaks: [3, 5],
+  paths: [1, 2],
+};
+
+/**
  * Builds the terrain grid. Border walls with an open crow corridor on the
  * right, a clear player spawn zone, three independent noise layers for water,
- * rock, and forest, then 1-2 destructible 2x2 huts.
+ * rock, and forest, then 1-2 destructible 2x2 huts. With `decor`, the
+ * forest's oaks, paths and ground detail go on the open ground after that,
+ * consuming random numbers only after everything above, so a seed keeps every
+ * rock, tree, pond and hut it had.
  *
  * With a null noise source, tiles scatter randomly instead of clustering
  * (same graceful fallback the CDN version had).
@@ -54,6 +84,7 @@ export function generateGrid(
   rng: Rng,
   noise: Noise2D | null,
   density = 1,
+  decor?: ForestDecor,
 ): TileGrid {
   // How much of the clutter to keep. One is the single-player map, which was
   // built for crows flying a corridor and is dense enough that a third of it
@@ -95,7 +126,152 @@ export function generateGrid(
   }
 
   placeHuts(grid, rows, cols, rng, midRow);
+  if (decor) decorate(grid, rows, cols, rng, noise, decor);
   return grid;
+}
+
+/** Open ground the decor may change: not the spawn block, not the corridor. */
+const decorable = (grid: TileGrid, r: number, c: number, rows: number, cols: number): boolean =>
+  grid[r]?.[c] === TILE.EMPTY && !isSpawnZone(r, c, rows) && !isCrowCorridor(c, cols);
+
+/** A whole number in [lo, hi], from one draw. */
+const between = (rng: Rng, [lo, hi]: readonly [number, number]): number => lo + Math.floor(rng() * (hi - lo + 1));
+
+function decorate(grid: TileGrid, rows: number, cols: number, rng: Rng, noise: Noise2D | null, decor: ForestDecor): void {
+  const open = grid.flat().filter((t) => t === TILE.EMPTY).length;
+  placeOaks(grid, rows, cols, rng, between(rng, decor.oaks));
+  layPaths(grid, rows, cols, rng, between(rng, decor.paths));
+  // Each layer is its own noise field at its own scale, so patches are broad,
+  // tall grass comes in clumps and flowers in small beds. Without noise the
+  // ranking is random, which keeps the amounts and loses only the clustering.
+  const sx = rng() * 200;
+  const sy = rng() * 200;
+  const field = (scale: number, ox: number) => (r: number, c: number): number =>
+    noise ? noise(c * scale + ox + sx, r * scale + ox + sy) : rng();
+  layGround(grid, rows, cols, TILE.MEADOW, Math.round(open * decor.meadow), field(0.12, 131));
+  layGround(grid, rows, cols, TILE.TALL_GRASS, Math.round(open * decor.tallGrass), field(0.22, 257));
+  layGround(grid, rows, cols, TILE.FLOWERS, Math.round(open * decor.flowers), field(0.35, 389));
+}
+
+/** The `count` open tiles that rank highest in `rank` become `tile`. */
+function layGround(
+  grid: TileGrid, rows: number, cols: number, tile: TileId, count: number,
+  rank: (r: number, c: number) => number,
+): void {
+  const spots: Array<{ r: number; c: number; v: number }> = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (decorable(grid, r, c, rows, cols)) spots.push({ r, c, v: rank(r, c) });
+  spots.sort((a, b) => b.v - a.v || a.r - b.r || a.c - b.c);
+  for (const { r, c } of spots.slice(0, count)) {
+    const row = grid[r];
+    if (row) row[c] = tile;
+  }
+}
+
+/**
+ * 2x2 oaks on open ground, each with a ring of non-oak tiles so `oakCells` can
+ * tell one oak's quarters from the next oak's. Placed like huts: a bounded
+ * number of tries, so a crowded map simply gets fewer.
+ */
+function placeOaks(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number): void {
+  let placed = 0;
+  for (let tries = 0; placed < wanted && tries < 200; tries++) {
+    const r0 = 1 + Math.floor(rng() * (rows - 3));
+    const c0 = 1 + Math.floor(rng() * (cols - 4));
+    let ok = true;
+    for (let dr = -1; dr <= 2 && ok; dr++)
+      for (let dc = -1; dc <= 2 && ok; dc++) {
+        const r = r0 + dr;
+        const c = c0 + dc;
+        const inside = dr >= 0 && dr < 2 && dc >= 0 && dc < 2;
+        if (inside) ok = decorable(grid, r, c, rows, cols);
+        else ok = grid[r]?.[c] !== TILE.OAK;
+      }
+    if (!ok) continue;
+    for (let dr = 0; dr < 2; dr++)
+      for (let dc = 0; dc < 2; dc++) {
+        const row = grid[r0 + dr];
+        if (row) row[c0 + dc] = TILE.OAK;
+      }
+    placed++;
+  }
+}
+
+/**
+ * Dirt paths from the huts to the farther of the top and bottom walls, so a
+ * hut near a wall still gets a road across the map rather than a doorstep. Each path
+ * is the cheapest route over open ground, where every tile costs one plus a
+ * random amount drawn per map, so routes wind instead of running straight. A
+ * path leaves from any open tile around its hut. When a hut is walled in, or
+ * there is no hut, the path starts from a random open tile instead, a few
+ * tries over; a path that still cannot reach its wall is left out.
+ */
+function layPaths(grid: TileGrid, rows: number, cols: number, rng: Rng, wanted: number): void {
+  const huts: Array<[number, number]> = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (grid[r]?.[c] === TILE.HUT && grid[r - 1]?.[c] !== TILE.HUT && grid[r]?.[c - 1] !== TILE.HUT) huts.push([r, c]);
+  const weight = Array.from({ length: rows * cols }, () => 1 + rng() * 3);
+  const open = (r: number, c: number): boolean =>
+    decorable(grid, r, c, rows, cols) || grid[r]?.[c] === TILE.PATH;
+  const around = ([r0, c0]: readonly [number, number]): Array<[number, number]> => {
+    const ring: Array<[number, number]> = [];
+    for (let dr = -1; dr <= 2; dr++)
+      for (let dc = -1; dc <= 2; dc++)
+        if ((dr < 0 || dr > 1 || dc < 0 || dc > 1) && open(r0 + dr, c0 + dc)) ring.push([r0 + dr, c0 + dc]);
+    return ring;
+  };
+  for (let p = 0; p < wanted; p++) {
+    const hut = huts[p];
+    let route: Array<[number, number]> = [];
+    for (let attempt = 0; route.length === 0 && attempt < 6; attempt++) {
+      const from: Array<[number, number]> = hut && attempt === 0
+        ? around(hut)
+        : [[2 + Math.floor(rng() * (rows - 4)), 5 + Math.floor(rng() * (cols - 10))]];
+      const row0 = from[0]?.[0] ?? 0;
+      route = cheapestRoute(rows, cols, from, row0 < rows / 2 ? rows - 2 : 1, open, weight);
+    }
+    for (const [r, c] of route) {
+      const row = grid[r];
+      if (row) row[c] = TILE.PATH;
+    }
+  }
+}
+
+/**
+ * The cheapest 4-connected route from any of `starts` to any tile of row `goalRow`,
+ * over tiles `open` allows, as Dijkstra finds it. Empty when there is none.
+ * The grid is 55 by 33, so a linear scan for the next tile is fast enough.
+ */
+function cheapestRoute(
+  rows: number, cols: number, starts: ReadonlyArray<readonly [number, number]>, goalRow: number,
+  open: (r: number, c: number) => boolean, weight: readonly number[],
+): Array<[number, number]> {
+  const cost = new Array<number>(rows * cols).fill(Infinity);
+  const from = new Array<number>(rows * cols).fill(-1);
+  const done = new Array<boolean>(rows * cols).fill(false);
+  for (const [r, c] of starts) if (open(r, c)) cost[r * cols + c] = 0;
+  for (;;) {
+    let best = -1;
+    for (let i = 0; i < cost.length; i++)
+      if (!done[i] && cost[i]! < Infinity && (best < 0 || cost[i]! < cost[best]!)) best = i;
+    if (best < 0) return [];
+    done[best] = true;
+    const r = Math.floor(best / cols);
+    const c = best % cols;
+    if (r === goalRow) {
+      const route: Array<[number, number]> = [];
+      for (let i = best; i >= 0; i = from[i]!) route.push([Math.floor(i / cols), i % cols]);
+      return route;
+    }
+    for (const [nr, nc] of [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]] as const) {
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || !open(nr, nc)) continue;
+      const j = nr * cols + nc;
+      const next = cost[best]! + weight[j]!;
+      if (next < cost[j]!) { cost[j] = next; from[j] = best; }
+    }
+  }
 }
 
 /** Columns kept clear of huts on the west edge, where the player spawns. */

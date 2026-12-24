@@ -14,7 +14,7 @@
  */
 
 import {
-  generateGrid, isArenaBorder, isCrowCorridor, isSpawnZone, type Noise2D,
+  generateGrid, isArenaBorder, isCrowCorridor, isSpawnZone, type ForestDecor, type Noise2D,
 } from './mapgen';
 import type { Rng } from './rng';
 import { TILE, tilePassable, type TileGrid, type TileId } from './tilemap';
@@ -40,13 +40,16 @@ export interface MapGenerator {
  */
 export class NoiseTerrain implements MapGenerator {
   readonly #density: number;
+  readonly #decor: ForestDecor | undefined;
 
-  constructor(opts: { density: number }) {
+  /** `decor` adds the forest's oaks, paths and ground detail; see FOREST_DECOR. */
+  constructor(opts: { density: number; decor?: ForestDecor }) {
     this.#density = opts.density;
+    this.#decor = opts.decor;
   }
 
   generate(rows: number, cols: number, rng: Rng, noise: Noise2D | null): TileGrid {
-    return generateGrid(rows, cols, rng, noise, this.#density);
+    return generateGrid(rows, cols, rng, noise, this.#density, this.#decor);
   }
 }
 

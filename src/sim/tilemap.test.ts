@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { TILE, TileMap, tilePassable, type TileGrid } from './tilemap';
+import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots, type TileGrid } from './tilemap';
 
 describe('tilePassable', () => {
   it.each([
     ['open ground', TILE.EMPTY],
     ['ash, which is what a burnt tree leaves', TILE.ASH],
     ['a sapling, so cover coming back can still be walked through', TILE.SAPLING],
+    ['a dirt path', TILE.PATH],
+    ['a light grass patch', TILE.MEADOW],
+    ['flowers', TILE.FLOWERS],
+    ['tall grass', TILE.TALL_GRASS],
   ])('lets a body cross %s', (_name, tile) => {
     expect(tilePassable(tile)).toBe(true);
   });
@@ -16,12 +20,43 @@ describe('tilePassable', () => {
     ['water', TILE.WATER],
     ['a tree', TILE.TREE],
     ['a hut', TILE.HUT],
+    ['an oak', TILE.OAK],
   ])('stops a body at %s', (_name, tile) => {
     expect(tilePassable(tile)).toBe(false);
   });
 
   it('stops a body off the grid, where there is no tile at all', () => {
     expect(tilePassable(undefined)).toBe(false);
+  });
+});
+
+describe('tileStopsShots', () => {
+  it('is true for the tiles tall enough to catch an arrow, and for nothing else', () => {
+    const stops = Object.values(TILE).filter((t) => tileStopsShots(t));
+    expect(new Set(stops)).toEqual(new Set([TILE.ROCK, TILE.TREE, TILE.HUT, TILE.OAK]));
+  });
+});
+
+describe('isGrass', () => {
+  it('names the three ground tiles that burn and grow back as themselves', () => {
+    const grass = Object.values(TILE).filter((t) => isGrass(t));
+    expect(new Set(grass)).toEqual(new Set([TILE.MEADOW, TILE.FLOWERS, TILE.TALL_GRASS]));
+  });
+});
+
+describe('oakCells', () => {
+  const withOak = (): TileMap => {
+    const map = new TileMap(6, 6);
+    for (const [r, c] of [[2, 3], [2, 4], [3, 3], [3, 4]] as const) map.set(r, c, TILE.OAK);
+    return map;
+  };
+
+  it.each([[2, 3], [2, 4], [3, 3], [3, 4]])('finds all four cells from the quarter at %i,%i', (r, c) => {
+    expect(oakCells(withOak(), r, c)).toEqual([[2, 3], [2, 4], [3, 3], [3, 4]]);
+  });
+
+  it('is empty for a tile that is not an oak', () => {
+    expect(oakCells(withOak(), 0, 0)).toEqual([]);
   });
 });
 

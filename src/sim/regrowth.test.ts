@@ -73,6 +73,36 @@ describe('Regrowth', () => {
     expect(map.get(2, 2)).toBe(TILE.EMPTY);
   });
 
+  describe('burnt grass', () => {
+    it.each([
+      ['a light grass patch', TILE.MEADOW],
+      ['flowers', TILE.FLOWERS],
+      ['tall grass', TILE.TALL_GRASS],
+    ])('grows %s back as itself after the sprout delay, never as a sapling', (_name, grass) => {
+      const map = grid();
+      map.set(2, 3, grass);
+      const regrowth = new Regrowth(map, 'forest', EXACT);
+      char(map);
+
+      regrowth.tick(9);
+      expect(map.get(2, 3), 'grew back early').toBe(TILE.ASH);
+      regrowth.tick(1);
+      expect(map.get(2, 3)).toBe(grass);
+      regrowth.tick(100);
+      expect(map.get(2, 3), 'went on growing').toBe(grass);
+      expect(regrowth.pendingCount).toBe(0);
+    });
+
+    it('still grows a burnt tree back as a sapling first', () => {
+      const map = grid();
+      map.set(2, 3, TILE.TREE);
+      const regrowth = new Regrowth(map, 'forest', EXACT);
+      char(map);
+      regrowth.tick(10);
+      expect(map.get(2, 3)).toBe(TILE.SAPLING);
+    });
+  });
+
   describe('the map decides whether anything grows at all', () => {
     // Not a second rule bolted on beside destructibleTerrain: the same one.
     // A maze is its walls, so it refuses to be broken — and a mechanic that

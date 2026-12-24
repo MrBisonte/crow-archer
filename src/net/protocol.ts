@@ -31,8 +31,12 @@ export type { MapKind };
  * a mismatch. After a successful handshake the two sides agree, so no later
  * message repeats it. This keeps the version out of SNAPSHOT, which is sent
  * 20 times a second.
+ *
+ * Every client builds the map from MATCH_START's seed, so a change to what a
+ * seed generates is a change to what `seed` means and bumps this too. 7 is the
+ * forest's oaks, paths and ground detail.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Players in one room. Fixed at 4: 4-player co-op or 2v2 deathmatch. */
 export const MAX_PLAYERS = 4;

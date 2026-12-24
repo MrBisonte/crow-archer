@@ -16,9 +16,9 @@ import {
   CavernTerrain, MazeTerrain, NoiseTerrain, type MapGenerator,
 } from './map-generators';
 import { BastionTerrain } from './bastion-terrain';
-import { type Noise2D } from './mapgen';
+import { FOREST_DECOR, type Noise2D } from './mapgen';
 import { mulberry32 } from './rng';
-import { TILE, TileMap, tilePassable, type TileId } from './tilemap';
+import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots, type TileId } from './tilemap';
 
 /**
  * A distinct, named map. The set is meant to grow, and every map shares a
@@ -70,7 +70,7 @@ export type EveryMapKindIsListed = Exhaustive<Exclude<MapKind, (typeof MAP_KINDS
  * into rooms. All of them are free to adjust; nothing downstream reads them.
  */
 export const MAP_GEN: Record<MapKind, MapGenerator> = {
-  forest: new NoiseTerrain({ density: 0.45 }),
+  forest: new NoiseTerrain({ density: 0.45, decor: FOREST_DECOR }),
   castle: new NoiseTerrain({ density: 0.5 }),
   // The cell count is named, not the tile geometry. A fixed pitch made the
   // count a side effect of the grid, and the 55x33 resize tripled the level
@@ -251,7 +251,7 @@ export class Terrain {
   blocksShot(x: number, y: number): boolean {
     const tile = this.tileAt(x, y);
     if (tile === undefined) return true;
-    return tile === TILE.ROCK || tile === TILE.TREE || tile === TILE.HUT;
+    return tileStopsShots(tile);
   }
 
   /** Would a thrown thing sink here? Only dynamite cares, and it fizzles out. */
@@ -296,6 +296,12 @@ export class Terrain {
         if (tile === TILE.ROCK || tile === TILE.TREE || tile === TILE.HUT
           || tile === TILE.SAPLING) {
           this.map.set(r, c, TILE.EMPTY);
+        } else if (tile === TILE.OAK) {
+          // An oak goes whole: a blast on one quarter leaves no three-quarter tree.
+          for (const [or, oc] of oakCells(this.map, r, c)) this.map.set(or, oc, TILE.EMPTY);
+        } else if (isGrass(tile)) {
+          // Grass chars rather than clearing: ash is what it grows back from.
+          this.map.set(r, c, TILE.ASH);
         }
       }
     }
@@ -321,6 +327,10 @@ export class Terrain {
     const r = Math.floor(y / TILE_SIZE);
     const c = Math.floor(x / TILE_SIZE);
     const tile = this.map.get(r, c);
+    if (tile === TILE.OAK) {
+      for (const [or, oc] of oakCells(this.map, r, c)) this.map.set(or, oc, TILE.EMPTY);
+      return true;
+    }
     if (tile !== TILE.TREE && tile !== TILE.HUT && tile !== TILE.SAPLING) return false;
     this.map.set(r, c, TILE.EMPTY);
     return true;

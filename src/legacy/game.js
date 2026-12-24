@@ -4,7 +4,7 @@
 import SimplexNoise from 'simplex-noise';
 import { FOV, Path } from 'rot-js';
 
-import { TILE, TileMap, tilePassable } from '../sim/tilemap';
+import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots } from '../sim/tilemap';
 import { mulberry32 } from '../sim/rng';
 import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves } from '../sim/arena-map';
 import { modeRule, picksItsMap } from '../sim/game-mode';
@@ -60,7 +60,7 @@ import {
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
-import { StaticTileLayer, AnimatedTileOverlay, ANIMATED_THEMES, TILE_THEMES, makeVignette } from '../render/tiles';
+import { StaticTileLayer, AnimatedTileOverlay, ANIMATED_THEMES, TILE_THEMES, TILE_TOP_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
@@ -2475,10 +2475,21 @@ function smashTilesInRadius(cx, cy, radius) {
   }
 }
 
+/**
+ * Chars a tree to ash, a whole oak with it when the tile is one quarter of an
+ * oak, and grass to ash too. Ash is what regrowth grows back from: a tree and an
+ * oak's quarters as saplings, grass as the kind that burned.
+ */
+function charTile(row, col) {
+  const t = tileMap.get(row, col);
+  if (t === TILE.OAK) for (const [r, c] of oakCells(tileMap, row, col)) tileMap.set(r, c, TILE.ASH);
+  else if (t === TILE.TREE || isGrass(t)) tileMap.set(row, col, TILE.ASH);
+}
+
 function smashTile(row, col) {
   if (!terrainDestructible()) return;
   const t = tileMap.get(row, col);
-  if (t === TILE.TREE) tileMap.set(row, col, TILE.ASH);
+  if (t === TILE.TREE || t === TILE.OAK || isGrass(t)) charTile(row, col);
   else if (t === TILE.ROCK || t === TILE.HUT) tileMap.set(row, col, TILE.EMPTY);
   // A sapling clears rather than chars: there is not enough of it to leave
   // ash, and leaving ash would start it growing again on the spot, which makes
@@ -6846,8 +6857,8 @@ function updateArrows(dt) {
       // Straight movement — stops at solid tiles, pierces enemies
       const nx = a.x + a.vx * dt, ny = a.y + a.vy * dt;
       const tileX = tileAt(nx, a.y), tileY = tileAt(a.x, ny);
-      if (tileX === TILE.ROCK || tileX === TILE.TREE || tileX === TILE.WATER || tileX === TILE.HUT) { arrows.splice(i,1); continue; }
-      if (tileY === TILE.ROCK || tileY === TILE.TREE || tileY === TILE.WATER || tileY === TILE.HUT) { arrows.splice(i,1); continue; }
+      if (tileStopsShots(tileX) || tileX === TILE.WATER) { arrows.splice(i,1); continue; }
+      if (tileStopsShots(tileY) || tileY === TILE.WATER) { arrows.splice(i,1); continue; }
       a.x = nx; a.y = ny;
       if (a.x < 0 || a.x >= CONFIG.canvasW || a.y < 0 || a.y >= CONFIG.rows*CONFIG.tileSize)
         { arrows.splice(i,1); continue; }
@@ -6896,12 +6907,12 @@ function updateArrows(dt) {
       let bounced = false;
       const nx = a.x + a.vx * dt, tx = tileAt(nx, a.y);
       if      (tx === TILE.WATER)                                    { arrows.splice(i, 1); removed = true; }
-      else if (tx === TILE.ROCK || tx === TILE.TREE || tx === TILE.HUT) { a.vx = -a.vx; a.bounces++; bounced = true; }
+      else if (tileStopsShots(tx)) { a.vx = -a.vx; a.bounces++; bounced = true; }
       else a.x = nx;
       if (!removed) {
         const ny = a.y + a.vy * dt, ty = tileAt(a.x, ny);
         if      (ty === TILE.WATER)                                    { arrows.splice(i, 1); removed = true; }
-        else if (ty === TILE.ROCK || ty === TILE.TREE || ty === TILE.HUT) { a.vy = -a.vy; a.bounces++; bounced = true; }
+        else if (tileStopsShots(ty)) { a.vy = -a.vy; a.bounces++; bounced = true; }
         else a.y = ny;
       }
       // Speed boost on each bounce — gains 55% per bounce, capped at 5× initial speed
@@ -6931,11 +6942,11 @@ function updateArrows(dt) {
         if (tile === TILE.ROCK) {
           if (a.type === 'fire') spawnFire(a.x, a.y); else onArrowMiss();
           arrows.splice(i, 1); removed = true;
-        } else if (tile === TILE.TREE) {
+        } else if (tile === TILE.TREE || tile === TILE.OAK) {
           if (a.type === 'fire') {
-            // Burn the tree — convert tile to ash, spawn fire patch
+            // Burn the tree (a whole oak) to ash, spawn fire patch
             const tc = Math.floor(a.x / CONFIG.tileSize), tr = Math.floor(a.y / CONFIG.tileSize);
-            tileMap.set(tr, tc, TILE.ASH);
+            charTile(tr, tc);
             spawnFire(a.x, a.y);
           } else {
             onArrowMiss();
@@ -7092,6 +7103,10 @@ function updateFires(dt) {
     const f = fires[i];
     f.life -= dt; f.phase += dt * 9;
     if (f.life <= 0) { fires.splice(i, 1); continue; }
+    // A burning patch chars the grass under it, the one way ground that is
+    // walked over rather than shot at catches fire.
+    if (terrainDestructible() && isGrass(tileAt(f.x, f.y)))
+      charTile(Math.floor(f.y / CONFIG.tileSize), Math.floor(f.x / CONFIG.tileSize));
     // Fire-patch embers: 8 particles/second, rise upward
     f.emberTimer = (f.emberTimer || 0) + dt;
     while (f.emberTimer >= 1/8) {
@@ -7624,14 +7639,14 @@ function updateDynamites(dt) {
     const nx = d.x + d.vx * dt;
     const tx = tileAt(nx, d.y);
     if      (tx === TILE.WATER)              splashed = true;
-    else if (tx === TILE.ROCK || tx === TILE.TREE || tx === TILE.HUT) { d.vx *= -0.65; struck = true; }
+    else if (tileStopsShots(tx)) { d.vx *= -0.65; struck = true; }
     else d.x = Math.max(0, Math.min(CONFIG.canvasW - 1, nx));
 
     if (!splashed) {
       const ny = d.y + d.vy * dt;
       const ty = tileAt(d.x, ny);
       if      (ty === TILE.WATER)              splashed = true;
-      else if (ty === TILE.ROCK || ty === TILE.TREE || ty === TILE.HUT) { d.vy *= -0.65; struck = true; }
+      else if (tileStopsShots(ty)) { d.vy *= -0.65; struck = true; }
       else d.y = Math.max(0, Math.min(CONFIG.rows * CONFIG.tileSize - 1, ny));
     }
 
@@ -7738,9 +7753,13 @@ function clearTilesInBlast(x, y, radius) {
       const row = tr + dr, col = tc + dc;
       if (row < 0 || row >= CONFIG.rows || col < 0 || col >= CONFIG.cols) continue;
       const t = tileMap.get(row, col);
-      if (t !== TILE.ROCK && t !== TILE.TREE && t !== TILE.HUT) continue;
+      if (!tileStopsShots(t) && !isGrass(t)) continue;
       const wx = (col + 0.5) * CONFIG.tileSize, wy = (row + 0.5) * CONFIG.tileSize;
-      if (dist2(x, y, wx, wy) < r2) tileMap.set(row, col, TILE.EMPTY);
+      if (dist2(x, y, wx, wy) >= r2) continue;
+      // Grass chars rather than clearing, so it grows back; an oak goes whole.
+      if (isGrass(t)) tileMap.set(row, col, TILE.ASH);
+      else if (t === TILE.OAK) for (const [r, c] of oakCells(tileMap, row, col)) tileMap.set(r, c, TILE.EMPTY);
+      else tileMap.set(row, col, TILE.EMPTY);
     }
   }
 }
@@ -8020,11 +8039,11 @@ function updateSatchels(dt) {
 
     const nx = s.x + s.vx * dt, tx = tileAt(nx, s.y);
     if (tx === TILE.WATER) { events.emit({ type: 'SPLASH', x: s.x, y: s.y }); satchels.splice(i, 1); continue; }
-    if (tx === TILE.ROCK || tx === TILE.TREE || tx === TILE.HUT) s.vx *= -0.65; else s.x = nx;
+    if (tileStopsShots(tx)) s.vx *= -0.65; else s.x = nx;
 
     const ny = s.y + s.vy * dt, ty = tileAt(s.x, ny);
     if (ty === TILE.WATER) { events.emit({ type: 'SPLASH', x: s.x, y: s.y }); satchels.splice(i, 1); continue; }
-    if (ty === TILE.ROCK || ty === TILE.TREE || ty === TILE.HUT) s.vy *= -0.65; else s.y = ny;
+    if (tileStopsShots(ty)) s.vy *= -0.65; else s.y = ny;
 
     // Same drag as dynamite, so it rolls and settles on the same rhythm.
     s.vx *= 0.985; s.vy *= 0.985;
@@ -8796,7 +8815,7 @@ function updateBossEntrance(dt) {
     e.treesBurned = true;
     for (let r = 0; r < CONFIG.rows; r++)
       for (let c = 0; c < CONFIG.cols; c++)
-        if (tileMap.get(r, c) === TILE.TREE) tileMap.set(r, c, TILE.ASH);
+        if (tileMap.get(r, c) === TILE.TREE || tileMap.get(r, c) === TILE.OAK) charTile(r, c);
     // A few dramatic fire bursts across the arena
     for (let k = 0; k < 8; k++) {
       const bx = (2 + Math.random()*(CONFIG.cols-4)) * CONFIG.tileSize;
@@ -16613,6 +16632,8 @@ function render(t) {
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
     if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
+    // Tall grass's front blades, over the feet of whoever stands in it.
+    tileLayer.drawTops(ctx);
     // Over every body, because half of what sells a blast is that it briefly
     // hides what it went off on. Under the floaters, so the damage numbers
     // still read through it.
@@ -17704,7 +17725,7 @@ export function boot() {
   rawCtx = canvas.getContext('2d');
   ctx = rawCtx;
 
-  tileLayer      = new StaticTileLayer(tileMap, tileLayout);
+  tileLayer      = new StaticTileLayer(tileMap, tileLayout, TILE_THEMES.forest, TILE_TOP_THEMES.forest);
   tileOverlay    = new AnimatedTileOverlay(tileMap, tileLayout);
   vignetteCanvas = makeVignette(CONFIG.canvasW, CONFIG.canvasH, CONFIG.hudHeight);
 
@@ -17747,7 +17768,7 @@ export function boot() {
   events.on(e => {
     switch (e.type) {
       case 'MAP_GENERATED':
-        tileLayer.usePainters(TILE_THEMES[e.kind]);
+        tileLayer.usePainters(TILE_THEMES[e.kind], TILE_TOP_THEMES[e.kind]);
         tileOverlay.setPalette(ANIMATED_THEMES[e.kind]);
         break;
     }

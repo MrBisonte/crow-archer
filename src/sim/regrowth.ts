@@ -8,7 +8,8 @@
  * arena stops being a place and becomes a floor.
  *
  * This is the other direction, and only for what burned: ash becomes a sapling,
- * a sapling becomes a tree. Rock and huts stay gone, because "the stonework
+ * a sapling becomes a tree. Burnt grass skips the sapling and comes back as the
+ * kind that burned, after the sprout delay. Rock and huts stay gone, because "the stonework
  * reassembles" is a different and much stranger claim than "it grew back".
  *
  * Pure simulation. It owns no canvas and draws nothing — a tile changing is
@@ -17,7 +18,7 @@
  */
 
 import { MAP_RULES, type MapKind } from './arena-map';
-import { TILE, tilePassable, type TileId, type TileMap } from './tilemap';
+import { TILE, isGrass, tilePassable, type TileId, type TileMap } from './tilemap';
 
 /**
  * How long the two stages take, in seconds, and how much tiles differ from
@@ -60,6 +61,12 @@ interface Pending {
   /** Seconds still to wait. */
   left: number;
   stage: Stage;
+  /**
+   * Burnt grass: the kind it grows straight back into after the sprout delay,
+   * in place of a sapling. A meadow, a flower bed or tall grass is not cover, so
+   * it has no sapling stage to pass through.
+   */
+  grass?: TileId;
 }
 
 /**
@@ -113,8 +120,8 @@ export class Regrowth {
     this.#kind = kind;
     this.#rules = rules;
     this.#occupied = occupied;
-    map.onChange((r, c, _old, tile) => {
-      if (tile === TILE.ASH) this.#schedule(r, c, 'sprout');
+    map.onChange((r, c, old, tile) => {
+      if (tile === TILE.ASH) this.#schedule(r, c, 'sprout', isGrass(old) ? old : undefined);
       // Anything else on a tile this was waiting on means something took the
       // tile back. `tick` would drop it on the next pass anyway; dropping it
       // here keeps the map from holding entries for a burnt-over patch.
@@ -173,7 +180,10 @@ export class Regrowth {
       // stepping a whole stage at once gets the answer sixty small steps give.
       let spend = dt;
       for (let entry = this.#pending.get(index); entry !== undefined;) {
-        const { from, to, next } = STAGE_TILES[entry.stage];
+        const stage = STAGE_TILES[entry.stage];
+        const { from } = stage;
+        const to = entry.grass ?? stage.to;
+        const next = entry.grass === undefined ? stage.next : null;
         // Something else has had this tile since it was scheduled.
         if (this.#map.get(row, col) !== from) {
           this.#pending.delete(index);
@@ -202,11 +212,12 @@ export class Regrowth {
     }
   }
 
-  #schedule(row: number, col: number, stage: Stage): void {
+  #schedule(row: number, col: number, stage: Stage, grass?: TileId): void {
     if (!this.active) return;
     this.#pending.set(this.#index(row, col), {
       left: regrowthDelay(this.#rules, stage, row, col),
       stage,
+      ...(grass === undefined ? {} : { grass }),
     });
   }
 
