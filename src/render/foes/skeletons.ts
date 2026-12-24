@@ -86,8 +86,9 @@ const INK = '#0C0A08';
 
 // ── Parts ───────────────────────────────────────────────────────────────────
 //
-// Each part is drawn facing +x. The skull is 11x10 with the eye socket at
-// (7, 5); its jaw is a separate piece so it can hang open.
+// Each part is drawn facing +x. The skull is 13x11 with the eye lights
+// centred at (4, 5) and (9, 5) (`EYES_IN_SKULL`); its jaw is a separate piece
+// so it can hang open.
 
 const SKULL_A = [
   '...HHHHHH....',
@@ -118,7 +119,6 @@ const SKULL_B = [
   '..SSHDHDHDH..',
 ];
 
-/** The eye socket in a skull, for an eye that has gone dim or out. */
 /** The cells of the two eye lights within a skull: the far socket, then the near one. */
 const EYE_CELLS: readonly Cell[] = [
   { x: 4, y: 5 }, { x: 5, y: 5 }, { x: 4, y: 6 }, { x: 5, y: 6 },
