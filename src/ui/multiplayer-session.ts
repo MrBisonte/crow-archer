@@ -19,6 +19,7 @@ import { WsTransport, type WsTransportOptions } from '../net/ws-transport';
 import { LobbyController, type MatchStartInfo } from './lobby-controller';
 import { DEFAULT_NAME } from './lobby-menu';
 import { paintFrame, paintNotice, type Screen } from './lobby-screen';
+import type { MatchCue } from './match-cues';
 import { MatchView, type AimInput } from './match-view';
 
 /** Remembered display name. Per-profile naming is a later phase. */
@@ -51,6 +52,7 @@ async function copyInvite(code: RoomCode): Promise<string> {
 
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
+  readonly #play: (cue: MatchCue) => void;
   readonly #connectTo: (options: WsTransportOptions) => Transport;
   #transport: Transport | null = null;
   #controller: LobbyController | null = null;
@@ -62,14 +64,19 @@ export class MultiplayerSession {
   /** The room to join as soon as the socket is live: an invite's, or the one the player was in when it was lost. */
   #room: RoomCode | null;
 
-  /** `connectTo` makes the connection, so a test can hand over one with no socket. */
+  /**
+   * `play` makes a match heard. `connectTo` makes the connection, so a test can
+   * hand over one with no socket.
+   */
   constructor(
     canvas: HTMLCanvasElement,
     invited: RoomCode | null,
+    play: (cue: MatchCue) => void,
     connectTo = (options: WsTransportOptions): Transport => new WsTransport(options),
   ) {
     this.#canvas = canvas;
     this.#room = invited;
+    this.#play = play;
     this.#connectTo = connectTo;
   }
 
@@ -220,6 +227,7 @@ export class MultiplayerSession {
       win: started.win,
       seed: started.seed,
       you: this.#controller?.state.userSlot ?? 0,
+      play: this.#play,
     });
   }
 

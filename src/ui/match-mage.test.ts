@@ -58,9 +58,10 @@ function mageAt(x: number, y: number, lag = 0) {
   let now = 1000;
   let tick = INTRO_TICKS;
   let sent: InputCommand | undefined;
+  const heard: string[] = [];
   const view = new MatchView({
     ctx, canvasW: 1760, canvasH: 1120, starts, you: 0, mode: 'deathmatch', win: { kind: 'frags', target: 10 },
-    seed: SEED, mapKind: 'forest', now: () => now,
+    seed: SEED, mapKind: 'forest', now: () => now, play: (cue) => heard.push(cue),
     transport: { send: (m: { cmd: InputCommand }) => { sent = m.cmd; } } as unknown as Transport,
   });
   const body = () => world.snapshot().find((e) => e.id === 0)!;
@@ -101,7 +102,7 @@ function mageAt(x: number, y: number, lag = 0) {
     for (let r = 0; r < map.rows; r++) for (let c = 0; c < map.cols; c++) if (map.get(r, c) !== view.ground.map.get(r, c)) n++;
     return n;
   };
-  return { run, stall, body, differ, radii, words, placed, held: () => sent !== undefined && hasButton(sent, Button.SNIPE) };
+  return { run, stall, body, differ, radii, words, placed, heard, held: () => sent !== undefined && hasButton(sent, Button.SNIPE) };
 }
 
 /** An open spot in the forest with cover within `near` of it and room to blink right. */
@@ -138,6 +139,7 @@ describe('the mage in a match', () => {
     mage.run(6);
     expect(mage.radii).toContain(STORM_BLAST_RADIUS);
     mage.run(60);
+    expect(mage.heard).toEqual(['storm']);
     expect(mage.radii).not.toContain(STORM_BLAST_RADIUS);
     expect(mage.differ()).toBe(0);
   });

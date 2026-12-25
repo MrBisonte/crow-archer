@@ -11170,6 +11170,21 @@ function sndAnnounce() {
   setTimeout(() => zzfx(.26, 0, 880, 0, .04, .08, 2), 70);
 }
 
+/**
+ * What each thing heard in a multiplayer match sounds like: the sound single
+ * player gives the same event, where it has one.
+ * @type {Readonly<Record<import('../ui/match-cues').MatchCue, unknown>>}
+ */
+const MATCH_SOUNDS = {
+  struck:  sndBossHit,     // you, so the heavier thud of the two
+  landed:  sndHitCrow,
+  blocked: sndMiss,        // a hit that did no damage
+  died:    sndGameover,
+  felled:  sndGuardDown,
+  blast:   sndExplosion,
+  storm:   sndLightning,
+};
+
 // ── GAMIFICATION MODULES ──────────────────────────────────────────────────────
 
 // ── FORESHADOW: sky tint + atmospheric banners at kill milestones ─────────────
@@ -17048,7 +17063,7 @@ let multiplayerSession = null;
 let invitedCode = null;
 
 function openMultiplayer() {
-  multiplayerSession = new MultiplayerSession(canvas, invitedCode);
+  multiplayerSession = new MultiplayerSession(canvas, invitedCode, (cue) => playSound(MATCH_SOUNDS[cue]));
   // Connecting is async; the screen draws its own connecting and failure states
   void multiplayerSession.open();
 }

@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_WIN_CONDITION, type ServerMessage } from '../net/protocol';
+import { DEFAULT_WIN_CONDITION, EntityKind, type ServerMessage } from '../net/protocol';
 import { Team } from '../sim/team';
 import { MultiplayerSession } from './multiplayer-session';
 import { FakeTransport, recorder } from './screen-testkit';
@@ -36,7 +36,8 @@ async function connected(invited: string | null = null) {
   const servers: FakeTransport[] = [];
   const { ctx, drawn } = recorder();
   const canvas = { width: 1760, height: 1088, getContext: () => ctx } as unknown as HTMLCanvasElement;
-  const session = new MultiplayerSession(canvas, invited, () => {
+  const heard: string[] = [];
+  const session = new MultiplayerSession(canvas, invited, (cue) => heard.push(cue), () => {
     const server = new FakeTransport();
     servers.push(server);
     return server;
@@ -57,7 +58,7 @@ async function connected(invited: string | null = null) {
   const lose = (): void => { server().state = 'error'; session.frame({}); };
   /** Presses Enter, and waits out the handshake. */
   const retry = async (): Promise<void> => { session.press('Enter'); await Promise.resolve(); await Promise.resolve(); };
-  return { session, server, servers, says, enter, lose, retry };
+  return { session, server, servers, says, enter, lose, retry, heard };
 }
 
 it('says that the server refused, and why, when it answered with a refusal', async () => {
@@ -69,13 +70,33 @@ it('says that the server refused, and why, when it answered with a refusal', asy
     refusing.error = 'refused';
     return Promise.reject(new Error('This page and the server are different versions. Reload.'));
   };
-  const session = new MultiplayerSession(canvas, null, () => refusing);
+  const session = new MultiplayerSession(canvas, null, () => {}, () => refusing);
   await session.open();
   session.frame({});
   const said = drawn.map((d) => d.text);
   expect(said).toContain('THE SERVER REFUSED THIS PAGE');
   expect(said).toContain('THIS PAGE AND THE SERVER ARE DIFFERENT VERSIONS. RELOAD.');
   expect(said).not.toContain('THE SERVER DID NOT ANSWER');
+});
+
+describe('a match', () => {
+  it('is heard: a hit on you, on the frame its snapshot arrives', async () => {
+    const { enter, server, session, heard } = await connected();
+    enter();
+    server().deliver(matchStart);
+    const at = (tick: number, hp: number): void => {
+      server().deliver({ type: 'SNAPSHOT', snap: {
+        tick, acks: [], scores: { a: 0, b: 0 },
+        entities: [{ id: 0, kind: EntityKind.PLAYER, x: 200, y: 200, hp, state: 0 }],
+      } });
+      session.frame({});
+    };
+    at(300, 9);
+    expect(heard).toEqual([]);
+    at(302, 8);
+    at(304, 8);
+    expect(heard).toEqual(['struck']);
+  });
 });
 
 describe('losing the server', () => {

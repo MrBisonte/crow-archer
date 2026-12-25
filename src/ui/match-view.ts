@@ -44,6 +44,7 @@ import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
 import { ShotLaunches, type LastShot } from './shot-launches';
 import { StormCasts } from './storm-casts';
 import { BlinkWatch } from './blink-watch';
+import { MatchCues, type MatchCue } from './match-cues';
 import { paintPowerDraw } from '../render/archer-fx';
 import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
 import { BLINK_FX_SECS, STORM_FX_SECS, paintBlinkArrival, paintLightningStorm } from '../render/wizard-fx';
@@ -198,6 +199,8 @@ export interface MatchViewOptions {
   mapKind: MapKind;
   /** Injected so the interpolation clock is the same one the tests drive. */
   now?: () => number;
+  /** Makes one thing heard. The game owns the sounds. */
+  play?: (cue: MatchCue) => void;
 }
 
 export class MatchView {
@@ -210,6 +213,9 @@ export class MatchView {
   readonly #mode: GameMode;
   readonly #win: WinCondition;
   readonly #now: () => number;
+  readonly #play: (cue: MatchCue) => void;
+  /** What there is to hear, until the next frame plays it. */
+  readonly #cues: MatchCues;
   readonly #input: LocalInput;
   readonly #predictor: Predictor;
   readonly #interpolator: Interpolator;
@@ -262,6 +268,8 @@ export class MatchView {
     this.#mode = options.mode;
     this.#win = options.win;
     this.#now = options.now ?? (() => performance.now());
+    this.#play = options.play ?? (() => {});
+    this.#cues = new MatchCues(options.you);
     this.#openedAt = this.#now();
     this.#input = new LocalInput(() => this.#raw);
     this.#predictor = new Predictor({
@@ -337,7 +345,8 @@ export class MatchView {
     this.#interpolator.push(snap, this.#now());
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
-    this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
+    const fresh = this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
+    this.#cues.bodies(snap.entities, fresh);
     this.#storms.observe(snap.entities, (id) => this.#starts.find((s) => s.id === id)?.character === 'wizard');
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
@@ -368,6 +377,7 @@ export class MatchView {
       this.#tick(keys, aim);
     }
 
+    for (const cue of this.#cues.take()) this.#play(cue);
     this.#draw();
   }
 
@@ -516,7 +526,9 @@ export class MatchView {
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.BLAST || this.#cleared.has(e.id)) continue;
       this.#cleared.add(e.id);
-      this.#terrain.destroyArea(e.x, e.y, this.#storms.has(e.id) ? STORM_BLAST_RADIUS : DYNAMITE_BLAST_RADIUS);
+      const storm = this.#storms.has(e.id);
+      this.#terrain.destroyArea(e.x, e.y, storm ? STORM_BLAST_RADIUS : DYNAMITE_BLAST_RADIUS);
+      this.#cues.blast(e, snap.tick, storm ? 'storm' : 'blast');
     }
   }
 
