@@ -30,15 +30,21 @@ describe('meetingPoint', () => {
     expect(at.x).toBeCloseTo(AT.x + 100, 6);
   });
 
-  it('is where the target is now when it cannot be caught, a blink included', () => {
-    for (const speed of [SHOT, 9000]) {
-      const at = meetingPoint(FROM, AT, { x: 0, y: speed }, SHOT, LONG);
-      expect({ x: at.x, y: at.y }, 'speed ' + speed).toEqual(AT);
+  it('is as far ahead as it may look when a faster target gets away', () => {
+    for (const v of [{ x: 0, y: 500 }, { x: 500, y: 0 }, { x: 0, y: SHOT }, { x: SHOT, y: 0 }]) {
+      const at = meetingPoint(FROM, AT, v, SHOT, 1);
+      expect(at, JSON.stringify(v)).toEqual({ x: AT.x + v.x, y: AT.y + v.y, secs: 1 });
     }
   });
 
-  it('is finite from on top of the target', () => {
-    const at = meetingPoint(AT, AT, { x: 0, y: 200 }, SHOT, LONG);
-    expect(Number.isFinite(at.x + at.y + at.secs)).toBe(true);
+  it('meets a faster target that runs at the shot', () => {
+    for (const speed of [SHOT, 500]) {
+      const at = meetingPoint(FROM, AT, { x: -speed, y: 0 }, SHOT, LONG);
+      expect(at.secs, 'speed ' + speed).toBeCloseTo(180 / (SHOT + speed), 9);
+    }
+  });
+
+  it('is right here from on top of the target', () => {
+    expect(meetingPoint(AT, AT, { x: 0, y: 200 }, SHOT, LONG)).toEqual({ ...AT, secs: 0 });
   });
 });

@@ -126,9 +126,8 @@ Their health and the damage of a hit do not change. CALM has none of them.
 |---|---|
 | `bossLeadOdds` | 0.5 |
 | `bossChargeLeadSecs` | 1.2 |
-| `darkKnightChargeSpeed` | 460 |
-| `darkKnightCunningChargeSpeed` | 400 |
-| `darkArcherBombMinFuse` | 0.25 |
+| `heroRunSpeedMax` | 1000 |
+| `darkKnightChargeSpeed` | 400 |
 | `darkArcherDodgeInterval` | 4 |
 | `darkArcherDodgeSecs` | 0.3 |
 | `darkArcherDodgeSpeed` | 260 |
@@ -136,8 +135,12 @@ Their health and the damage of a hit do not change. CALM has none of them.
 | `darkArcherSeekInterval` | 0.8 |
 | `darkArcherSeekSpeedMult` | 2 |
 
+These are the values on FAST. `PACE_PRESETS` in `src/legacy/game.js` holds the
+ones that change with the rung.
+
 `bossLeadOdds` is the share of charges and bombs that go where a running hero
-will be. The Dark Archer's volleys have odds of their own, `darkArcherLeadOdds`:
+will be. A hero faster than a shot is led as far as the shot flies. A hero faster
+than `heroRunSpeedMax` has blinked, and is not led. The Dark Archer's volleys have odds of their own, `darkArcherLeadOdds`:
 0 on CALM, 0.5 on FAST and 0.7 on NIGHTMARE. A boss that always leads is one a
 zigzag beats for nothing, so no rung goes to 1.
 

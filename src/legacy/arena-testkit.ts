@@ -33,13 +33,13 @@ export function clearArena(): void {
 }
 
 /**
- * Opens a boss fight on bare ground: the hero in the middle, the boss of
- * `stage` circling `radius` to the east of him, every summon left out.
+ * Opens a boss fight on bare ground: `hero` in the middle, the boss of `stage`
+ * circling `radius` to the east of him, every summon left out.
  */
-export function openBossFight(pace: string, stage: number, radius: number): void {
+export function openBossFight(pace: string, stage: number, radius: number, hero = 'archer'): void {
   const c = g.config() as { canvasW: number; rows: number; tileSize: number };
   g.setPace(pace);
-  g.pick('archer');
+  g.pick(hero);
   g.go('playing');
   g.generateMap('castle');
   clearArena();

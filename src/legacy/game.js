@@ -522,10 +522,10 @@ const CONFIG = {
   bossDazeSlow1Duration: 1.5, bossDazeSlow1Speed: 0.33,
   bossDazeSlow2Duration: 1.5, bossDazeSlow2Speed: 0.66,
 
-  // What every boss knows on this rung: a row of BOSS_TACTICS. The pace preset
-  // owns it. The odds are the share of bombs and charges that go where a
-  // running hero will be, and the seconds are how far ahead a charge looks.
-  bossTactics: 'cunning', bossLeadOdds: 0.5, bossChargeLeadSecs: 1.2,
+  // The share of bombs and charges that go where a running hero will be, which
+  // the pace preset owns, and how far ahead a charge looks. A hero who covers
+  // ground faster than `heroRunSpeedMax` blinked, and is not running anywhere.
+  bossLeadOdds: 0.5, bossChargeLeadSecs: 1.2, heroRunSpeedMax: 1000,
 
   // Dark bosses (castle stage 2/3). They reuse the crow king's orbit/charge
   // engine and burn/knockback handling; the shield-window mechanic is
@@ -534,10 +534,10 @@ const CONFIG = {
   darkArcherContactDamage: 1,     // weak up close — an archer that got caught
   darkArcherVolleyInterval: 2.2, darkArcherVolleyCount: 3,
   darkArcherVolleySpread: Math.PI / 14, darkArcherBoltSpeed: 380, darkArcherBoltDamage: 1,
-  // The share of his volleys aimed ahead of a running hero, and how close he
-  // circles. The pace preset owns both.
-  darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150,
-  // On cunning tactics he steps off the line of the hero's shots: how often at
+  // The share of his volleys aimed ahead of a running hero, how close he
+  // circles, and his row of ARCHER_FOOTWORK. The pace preset owns all three.
+  darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150, darkArcherFootwork: 'evasive',
+  // On evasive footwork he steps off the line of the hero's shots: how often at
   // most, for how long, how fast, and how far ahead of the hit he sees it.
   darkArcherDodgeInterval: 4, darkArcherDodgeSecs: 0.3, darkArcherDodgeSpeed: 260, darkArcherDodgeNotice: 0.4,
   // With the bow drawn and rock in the way he goes looking for a clear shot:
@@ -547,18 +547,17 @@ const CONFIG = {
   // detonates in a radius, the same bow-and-dynamite split the real archer
   // carries.
   // A bomb thrown ahead of him bursts where it meets him, so its fuse is cut
-  // to the flight, down to a floor that still leaves time to see it.
+  // to the flight.
   darkArcherBombInterval: 4.5, darkArcherBombFuse: 1.1, darkArcherBombSpeed: 220,
-  darkArcherBombMinFuse: 0.25,
   darkArcherBombDamage: 2, darkArcherBombRadius: 55,
   darkArcherSkeletonInterval: 7,  // summons one ice skeleton on this cadence
 
   darkKnightHP: 16,
   darkKnightOrbitDuration: 1.2,   // short lead-in, spends most of its time charging
-  darkKnightChargeSpeed: 460, darkKnightContactDamage: 3,
-  // Slower on cunning tactics, which is what he pays for charging ahead of a
-  // running hero: at 460 the lead made him about a fifth harder, not smarter.
-  darkKnightCunningChargeSpeed: 400,
+  // The pace preset owns his charge speed. It is slower on the rungs where he
+  // charges ahead of a running hero, which is what he pays for it: at calm's 460
+  // the lead made him about a fifth harder, not smarter.
+  darkKnightChargeSpeed: 400, darkKnightContactDamage: 3,
   // Secondary, on its own cooldown: a whirlwind halt between charges, the
   // same spear-and-whirlwind split the real knight carries.
   darkKnightWhirlwindInterval: 6, darkKnightWhirlwindDuration: 1.4,
@@ -1157,7 +1156,7 @@ const CONFIG = {
  * the same cadence, up to the same cap. A first cut tuned those down and the
  * easier rungs came out boring rather than kinder, which is the whole lesson:
  * what was making the game unwinnable was never how many crows there were, it
- * was what happened when one noticed you. So the rows below differ on seven
+ * was what happened when one noticed you. So the rows below differ on eight
  * things and the crowd is not one of them:
  *
  *   - how fast a crow that has seen you closes, normal and white
@@ -1169,7 +1168,9 @@ const CONFIG = {
  *   - how long the crow king opens untouchable (`bossShieldInitialDuration`)
  *   - how the dark archer aims: how often ahead of a running hero
  *     (`darkArcherLeadOdds`) and from how close (`darkArcherOrbitRadius`)
- *   - what every boss knows (`bossTactics`, see BOSS_TACTICS)
+ *   - how the dark archer moves (`darkArcherFootwork`)
+ *   - how often a bomb or a charge goes ahead of a running hero
+ *     (`bossLeadOdds`), and how fast the dark knight charges
  *
  * The bosses are the one place `nightmare` is harder than the game that
  * shipped. Calm keeps their old aim, their old charges and his old distance.
@@ -1203,22 +1204,26 @@ const PACE_PRESETS = {
   //                crows  every  cap  | the chase: normal, white, how long, how much worse it gets
   //                                   | the answer: in flight, arrows, charges, refill
   //                                   | the mistake: rubber band, i-frames | the wait: his opening shield
-  //                                   | the bosses: how often the dark archer leads, how close he circles, their tactics
+  //                                   | the bosses: how often the dark archer leads, how close he circles, his footwork,
+  //                                   | how often a bomb or a charge leads, the dark knight's charge
   calm:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 150, whiteCrowPassiveSpeed:  90, whiteCrowAggroSpeed: 190, crowAggroTimeout: 3.5, crowAggroMultCap: 1,
                maxArrowsInFlight: 5, baseArrows: 18, baseDynamites: 5, arrowRestore: 6,
                handicap: 60, playerHitFlashSecs: 0.5, bossShieldInitialDuration: 3,
-               darkArcherLeadOdds: 0, darkArcherOrbitRadius: 180, bossTactics: 'plain' },
+               darkArcherLeadOdds: 0, darkArcherOrbitRadius: 180, darkArcherFootwork: 'steady',
+               bossLeadOdds: 0, darkKnightChargeSpeed: 460 },
   fast:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 175, whiteCrowPassiveSpeed: 105, whiteCrowAggroSpeed: 240, crowAggroTimeout: 5,   crowAggroMultCap: 1.5,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
                handicap: 30, playerHitFlashSecs: 0.4, bossShieldInitialDuration: 3,
-               darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150, bossTactics: 'cunning' },
+               darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150, darkArcherFootwork: 'evasive',
+               bossLeadOdds: 0.5, darkKnightChargeSpeed: 400 },
   nightmare: { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 200, whiteCrowPassiveSpeed: 120, whiteCrowAggroSpeed: 300, crowAggroTimeout: 7,   crowAggroMultCap: 2,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
                handicap:  0, playerHitFlashSecs: 0.3, bossShieldInitialDuration: 10,
-               darkArcherLeadOdds: 0.7, darkArcherOrbitRadius: 120, bossTactics: 'cunning' },
+               darkArcherLeadOdds: 0.7, darkArcherOrbitRadius: 120, darkArcherFootwork: 'evasive',
+               bossLeadOdds: 0.5, darkKnightChargeSpeed: 400 },
 };
 
 /**
@@ -1268,7 +1273,9 @@ function applyPace(name) {
   CONFIG.bossShieldInitialDuration = preset.bossShieldInitialDuration;
   CONFIG.darkArcherLeadOdds    = preset.darkArcherLeadOdds;
   CONFIG.darkArcherOrbitRadius = preset.darkArcherOrbitRadius;
-  CONFIG.bossTactics           = preset.bossTactics;
+  CONFIG.darkArcherFootwork    = preset.darkArcherFootwork;
+  CONFIG.bossLeadOdds          = preset.bossLeadOdds;
+  CONFIG.darkKnightChargeSpeed = preset.darkKnightChargeSpeed;
   // The ranger's ceiling has to sit above the archer's cap, or it becomes the
   // tighter of the two and paces him again -- which is the bug the magazine
   // replaced, arriving from the other side. Checked here because a preset is
@@ -9833,7 +9840,7 @@ function updateBoss(dt) {
     if (boss.bstate === 'orbit') {
       boss.stateTimer += dt;
       const orbitRadius = boss.kind === 'dark_archer' ? CONFIG.darkArcherOrbitRadius : CONFIG.bossOrbitRadius;
-      const orbitSpeed = boss.kind === 'dark_archer' ? BOSS_TACTICS[CONFIG.bossTactics].archerOrbitSpeed(dt) : CONFIG.bossOrbitSpeed;
+      const orbitSpeed = boss.kind === 'dark_archer' ? ARCHER_FOOTWORK[CONFIG.darkArcherFootwork](dt) : CONFIG.bossOrbitSpeed;
       boss.orbitAngle += orbitSpeed * bossSpeedMod() / orbitRadius * dt;
       // Close the gap to the target radius instead of snapping onto it — see enterOrbit.
       const radiusDecay = Math.exp(-dt / CONFIG.bossOrbitRadiusEaseTau);
@@ -9854,8 +9861,7 @@ function updateBoss(dt) {
       if (dist < 12) {
         enterOrbit();
       } else {
-        const chargeSpeed = chargeSpeedOf(boss.kind);
-        const spd = chargeSpeed * bossSpeedMod() * dt;
+        const spd = chargeSpeedOf(boss.kind) * bossSpeedMod() * dt;
         boss.x += (dx/dist)*spd; boss.y += (dy/dist)*spd;
         if (dist2(boss.x, boss.y, player.x, player.y) < CONFIG.bossRadius*CONFIG.bossRadius) {
           damagePlayer(contactDamage); events.emit({ type: 'BOSS_CONTACT' });
@@ -9894,35 +9900,13 @@ function orbitSpot(angle) {
   };
 }
 
-/**
- * What a boss knows, by rung. `plain` is how every boss fought when the game
- * shipped. `cunning` does not hit harder: it is harder to predict.
- *
- * One row per name a preset may carry in `bossTactics`, so a third set of
- * tactics is a row here rather than a test at every place a boss decides.
- */
-const BOSS_TACTICS = {
-  plain: {
-    leadOdds: () => 0,
-    knightChargeSpeed: () => CONFIG.darkKnightChargeSpeed,
-    archerOrbitSpeed: () => CONFIG.bossOrbitSpeed,
-  },
-  cunning: {
-    leadOdds: () => CONFIG.bossLeadOdds,
-    knightChargeSpeed: () => CONFIG.darkKnightCunningChargeSpeed,
-    archerOrbitSpeed: evasiveOrbitSpeed,
-  },
-};
-
-for (const [rung, preset] of Object.entries(PACE_PRESETS)) {
-  if (!BOSS_TACTICS[preset.bossTactics])
-    throw new Error(`BOSS_TACTICS has no row for '${preset.bossTactics}', which PACE_PRESETS.${rung} names`);
-}
-
-/** How fast a boss of `kind` charges on this rung. */
+/** How fast a boss of `kind` charges. */
 function chargeSpeedOf(kind) {
-  return kind === 'dark_knight' ? BOSS_TACTICS[CONFIG.bossTactics].knightChargeSpeed() : CONFIG.bossChargeSpeed;
+  return kind === 'dark_knight' ? CONFIG.darkKnightChargeSpeed : CONFIG.bossChargeSpeed;
 }
+
+/** The dark archer's speed round his circle, by the footwork the rung names. */
+const ARCHER_FOOTWORK = { steady: () => CONFIG.bossOrbitSpeed, evasive: evasiveOrbitSpeed };
 
 /**
  * The dark archer's speed round his circle this step, negative to go the other
@@ -9961,10 +9945,12 @@ function evasiveOrbitSpeed(dt) {
  * Notes how fast the hero is moving, for a strike that aims ahead of him.
  *
  * Read off the ground he covered rather than off the keys, so a hero pushing
- * into a wall counts as standing still, which he is.
+ * into a wall counts as standing still, which he is. A blink is one step of
+ * enormous speed rather than a run, so it counts as standing where it landed.
  */
 function watchHero(b, dt) {
-  b.heroVelocity = { x: (player.x - b.heroAt.x) / dt, y: (player.y - b.heroAt.y) / dt };
+  const v = { x: (player.x - b.heroAt.x) / dt, y: (player.y - b.heroAt.y) / dt };
+  b.heroVelocity = Math.hypot(v.x, v.y) > CONFIG.heroRunSpeedMax ? { x: 0, y: 0 } : v;
   b.heroAt = { x: player.x, y: player.y };
 }
 
@@ -9973,7 +9959,7 @@ function watchHero(b, dt) {
  * strikes, or null when this one goes where he stands.
  *
  * Some and not all, because a boss who always leads is one a zigzag beats for
- * nothing. Odds of 0 draw no number, so plain tactics leave the dice alone.
+ * nothing. Odds of 0 draw no number, so calm leaves the dice alone.
  */
 function heroAhead(odds, speed, maxSecs) {
   if (odds <= 0 || Math.random() >= odds) return null;
@@ -10015,18 +10001,18 @@ function fireBossVolley() {
  * The dark archer's secondary: a slow lobbed bomb that detonates in a radius
  * at the end of its fuse, on its own cooldown alongside the volley — the
  * same bow-and-dynamite split the real archer's kit has. Aimed at the
- * player's position at throw time, same as the ice bolt, unless his tactics
- * throw it ahead: then it bursts where it meets a hero who keeps running.
+ * player's position at throw time, same as the ice bolt, except on the
+ * `bossLeadOdds` it goes ahead: then it bursts where it meets a hero who keeps running.
  */
 function fireBossBomb() {
-  const ahead = heroAhead(BOSS_TACTICS[CONFIG.bossTactics].leadOdds(), CONFIG.darkArcherBombSpeed, CONFIG.darkArcherBombFuse);
+  const ahead = heroAhead(CONFIG.bossLeadOdds, CONFIG.darkArcherBombSpeed, CONFIG.darkArcherBombFuse);
   const at = ahead ?? player;
   const ang = Math.atan2(at.y - boss.y, at.x - boss.x);
   hostileBolts.push({
     x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
     vx: Math.cos(ang) * CONFIG.darkArcherBombSpeed,
     vy: Math.sin(ang) * CONFIG.darkArcherBombSpeed,
-    life: ahead ? Math.max(CONFIG.darkArcherBombMinFuse, ahead.secs) : CONFIG.darkArcherBombFuse,
+    life: ahead ? ahead.secs : CONFIG.darkArcherBombFuse,
     damage: CONFIG.darkArcherBombDamage, freezeSecs: 0,
     blastRadius: CONFIG.darkArcherBombRadius,
   });
@@ -10138,8 +10124,8 @@ function updateCommander(dt) {
   b.chargeCD -= dt;
   if (b.chargeCD <= 0) {
     b.charge = CONFIG.commanderChargeSecs;
-    const ahead = heroAhead(BOSS_TACTICS[CONFIG.bossTactics].leadOdds(), CONFIG.commanderChargeSpeed, CONFIG.commanderChargeSecs);
-    b.chargeAngle = ahead ? Math.atan2(ahead.y - b.y, ahead.x - b.x) : Math.atan2(dy, dx);
+    const at = heroAhead(CONFIG.bossLeadOdds, CONFIG.commanderChargeSpeed, CONFIG.commanderChargeSecs) ?? player;
+    b.chargeAngle = Math.atan2(at.y - b.y, at.x - b.x);
     b.chargeCD = CONFIG.commanderChargeMinGap
       + Math.random() * CONFIG.commanderChargeGapSpread;
     events.emit({ type: 'BOSS_CHARGE' });
@@ -10170,7 +10156,7 @@ function spawnBossBats() {
 }
 
 function startBossCharge() {
-  const at = heroAhead(BOSS_TACTICS[CONFIG.bossTactics].leadOdds(), chargeSpeedOf(boss.kind), CONFIG.bossChargeLeadSecs) ?? player;
+  const at = heroAhead(CONFIG.bossLeadOdds, chargeSpeedOf(boss.kind), CONFIG.bossChargeLeadSecs) ?? player;
   const angle = Math.atan2(at.y - boss.y, at.x - boss.x);
   boss.chargeTarget = { x: at.x + Math.cos(angle)*60, y: at.y + Math.sin(angle)*60 };
   boss.bstate = 'charge'; boss.stateTimer = 0;

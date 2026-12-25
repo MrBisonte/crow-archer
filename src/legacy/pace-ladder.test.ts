@@ -89,6 +89,7 @@ const KNOBS: { key: string; harder: 'up' | 'down' }[] = [
   { key: 'crowAggroMultCap', harder: 'up' },
   { key: 'bossShieldInitialDuration', harder: 'up' },
   { key: 'darkArcherLeadOdds', harder: 'up' },
+  { key: 'bossLeadOdds', harder: 'up' },
   { key: 'darkArcherOrbitRadius', harder: 'down' },
   { key: 'crowEscalationInterval', harder: 'down' },
   { key: 'maxArrowsInFlight', harder: 'down' },

@@ -7,6 +7,7 @@
  * src/sim/lead-shot.test.ts and src/sim/orbit-turns.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHARACTER_STATS } from '../sim/arena';
 import { TILE, type TileId } from '../sim/tilemap';
 import { openBossFight, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
@@ -30,8 +31,8 @@ const boss = (): Boss => g.boss() as unknown as Boss;
 const player = (): { x: number; y: number } => g.player() as unknown as { x: number; y: number };
 const keys = (): Record<string, boolean> => g.keys() as Record<string, boolean>;
 
-function open(pace: string, stage: number, radius = 180): void {
-  openBossFight(pace, stage, radius);
+function open(pace: string, stage: number, radius = 180, hero = 'archer'): void {
+  openBossFight(pace, stage, radius, hero);
   boss().volleyCD = 999;
   boss().bombCD = 999;
   boss().whirlwindCD = 999;
@@ -76,6 +77,25 @@ describe('the dark archer\'s bomb', () => {
     }
   });
 
+  it('goes ahead of every hero, the one who outruns it included', () => {
+    for (const hero of Object.keys(CHARACTER_STATS)) {
+      open('fast', ARCHER, 180, hero);
+      rollAlways(0);
+      runDown();
+      expect(bomb().off, hero).toBeGreaterThan(0.2);
+      vi.restoreAllMocks();
+    }
+    expect(CHARACTER_STATS.ranger.speed, 'or this covers nobody').toBeGreaterThan(fig('darkArcherBombSpeed'));
+  });
+
+  it('goes where a hero lands from a blink, not on down the same line', () => {
+    open('fast', ARCHER);
+    rollAlways(0);
+    stepPast(2);
+    player().y += 120;
+    expect(bomb().off).toBeCloseTo(0, 5);
+  });
+
   it('bursts sooner at a hero who runs to meet it', () => {
     open('fast', ARCHER);
     rollAlways(0);
@@ -83,9 +103,7 @@ describe('the dark archer\'s bomb', () => {
     runDown();
     const gap = boss().y - player().y;
     expect(gap, 'the archer is in his way').toBeGreaterThan(80);
-    const { life } = bomb();
-    expect(life).toBeLessThan(gap / fig('darkArcherBombSpeed'));
-    expect(life).toBeGreaterThan(fig('darkArcherBombMinFuse') - 0.05);
+    expect(bomb().life).toBeLessThan(gap / fig('darkArcherBombSpeed'));
   });
 
   it('goes where he stands on the others, with its whole fuse', () => {
@@ -154,10 +172,13 @@ describe('a boss who charges', () => {
       stepPast(1);
       return Math.hypot(boss().x - from.x, boss().y - from.y) * 60;
     };
-    expect(speed('calm')).toBeCloseTo(fig('darkKnightChargeSpeed'), 3);
-    for (const pace of RUNGS_THAT_SCHEME)
-      expect(speed(pace), pace).toBeCloseTo(fig('darkKnightCunningChargeSpeed'), 3);
-    expect(fig('darkKnightCunningChargeSpeed')).toBeLessThan(fig('darkKnightChargeSpeed'));
+    const calm = speed('calm');
+    expect(calm).toBeCloseTo(fig('darkKnightChargeSpeed'), 3);
+    for (const pace of RUNGS_THAT_SCHEME) {
+      const here = speed(pace);
+      expect(here, pace).toBeCloseTo(fig('darkKnightChargeSpeed'), 3);
+      expect(here, pace).toBeLessThan(calm);
+    }
   });
 
   it('does not wait for the hero outside the arena', () => {

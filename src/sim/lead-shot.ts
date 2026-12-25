@@ -10,28 +10,22 @@ export interface Vec {
   readonly y: number;
 }
 
-/** A meeting place, and how long a shot takes to reach it. */
-export interface Meeting extends Vec {
-  readonly secs: number;
-}
-
 /**
  * Where something leaving `from` at `speed` meets a target that keeps running,
- * looking at most `maxSecs` ahead. A target that turns afterwards is missed.
+ * and the seconds until it does. A target that turns afterwards is missed.
  *
- * A target at least as fast as the shot is met where it stands. No heading is
- * sure to meet it, and a blink is one step of enormous speed rather than a run.
+ * It looks at most `maxSecs` ahead. When nothing can meet the target by then,
+ * the answer is where the target will be at that moment.
  */
-export function meetingPoint(from: Vec, target: Vec, velocity: Vec, speed: number, maxSecs: number): Meeting {
+export function meetingPoint(from: Vec, target: Vec, velocity: Vec, speed: number, maxSecs: number): Vec & { readonly secs: number } {
   const dx = target.x - from.x, dy = target.y - from.y;
   const { x: vx, y: vy } = velocity;
-  if (Math.hypot(vx, vy) >= speed) {
-    return { x: target.x, y: target.y, secs: Math.min(maxSecs, Math.hypot(dx, dy) / speed) };
-  }
-  // |d + v t| = speed * t. The target is the slower of the two, so the
-  // quadratic has exactly one root ahead of now.
-  const gain = speed * speed - vx * vx - vy * vy;
+  const gapSq = dx * dx + dy * dy;
+  // |d + v t| = speed * t, written so that it holds whichever is the faster.
+  // A target that gets away leaves no root, or none ahead of now.
   const along = dx * vx + dy * vy;
-  const secs = Math.min(maxSecs, (along + Math.sqrt(along * along + gain * (dx * dx + dy * dy))) / gain);
+  const root = Math.sqrt(along * along + (speed * speed - vx * vx - vy * vy) * gapSq);
+  const meets = gapSq === 0 ? 0 : root > along ? gapSq / (root - along) : Infinity;
+  const secs = Math.min(maxSecs, meets);
   return { x: target.x + vx * secs, y: target.y + vy * secs, secs };
 }
