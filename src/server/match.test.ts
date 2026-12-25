@@ -5,7 +5,8 @@ import { Button } from '../sim/input';
 import { MovementWorld } from '../sim/movement-world';
 import type { EntitySnapshot, PlayerStart, RoomView, WinCondition } from '../net/protocol';
 import type { Kill, World } from '../sim/world';
-import { GRACE_TICKS, Match, TICKS_PER_SNAPSHOT, TICK_HZ } from './match';
+import { INTRO_TICKS } from '../net/match-intro';
+import { GRACE_TICKS, LOAD_WAIT_TICKS, Match, TICKS_PER_SNAPSHOT, TICK_HZ } from './match';
 import { DEFAULT_WIN_CONDITION } from '../net/protocol';
 
 const room: RoomView = {
@@ -25,7 +26,8 @@ const starts: PlayerStart[] = [
   { id: 1, character: 'wizard', team: Team.A, x: 400, y: 300 },
 ];
 
-const newMatch = () => new Match(room, new MovementWorld(starts));
+/** A match already being played: the intro has tests of its own below. */
+const newMatch = () => new Match(room, new MovementWorld(starts), 0);
 
 /**
  * A world that reports whatever kills a test queues, and does nothing else.
@@ -164,6 +166,59 @@ describe('Match', () => {
     });
   });
 
+  describe('the intro', () => {
+    const press = (seq: number, buttons = 0) => ({ seq, buttons, aimAngle: 0 });
+    const run = (m: Match, ticks: number): void => { for (let i = 0; i < ticks; i++) m.step(); };
+    const xOf = (m: Match, id: number) => m.entities().find((e) => e.id === id)!.x;
+
+    it('holds the count until everyone has loaded, and says who is where meanwhile', () => {
+      const intro = new Match(room, new MovementWorld(starts));
+      intro.recordInput(0, press(1));
+      run(intro, 60);
+      expect(intro.tick).toBe(0);
+      expect(stepToSnapshot(intro).entities).toHaveLength(2);
+      intro.recordInput(1, press(1));
+      run(intro, 1);
+      expect(intro.tick).toBe(1);
+    });
+
+    it('stops waiting for a player whose page never answers', () => {
+      const intro = new Match(room, new MovementWorld(starts));
+      run(intro, LOAD_WAIT_TICKS);
+      expect(intro.tick).toBe(0);
+      run(intro, 1);
+      expect(intro.tick).toBe(1);
+    });
+
+    it('does not wait for a player who left', () => {
+      const intro = new Match(room, new MovementWorld(starts));
+      intro.recordInput(0, press(1));
+      intro.dropSeat(1);
+      run(intro, 1);
+      expect(intro.tick).toBe(1);
+    });
+
+    it('moves nobody before the end of it, whatever they hold', () => {
+      const intro = new Match(room, new MovementWorld(starts));
+      intro.recordInput(0, press(1, Button.RIGHT));
+      intro.recordInput(1, press(1, Button.RIGHT));
+      run(intro, INTRO_TICKS);
+      expect(xOf(intro, 0)).toBe(200);
+      run(intro, 1);
+      expect(xOf(intro, 0)).toBeGreaterThan(200);
+    });
+
+    it('takes nothing off a time limit', () => {
+      const timed = new Match({ ...room, win: { kind: 'time', minutes: 5 } }, new KillingWorld());
+      timed.recordInput(0, press(1));
+      timed.recordInput(1, press(1));
+      run(timed, INTRO_TICKS + 5 * 60 * TICK_HZ - 1);
+      expect(timed.result).toBeNull();
+      run(timed, 1);
+      expect(timed.result).not.toBeNull();
+    });
+  });
+
   describe('scoring and ending', () => {
     /** A room playing to a given win condition, with two opposed seats. */
     const duel = (win: WinCondition): { match: Match; world: KillingWorld } => {
@@ -177,7 +232,7 @@ describe('Match', () => {
         ],
       };
       const world = new KillingWorld();
-      return { match: new Match(room2, world), world };
+      return { match: new Match(room2, world, 0), world };
     };
 
     it('starts level', () => {

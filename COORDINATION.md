@@ -4,9 +4,9 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-24`, cut from `master` at `aa8e7e5`.**
-Round 23 merged as PR #63: the map art round. Round 24 is open. It
-gathers every branch that `master` does not hold yet. The
+**Current round: `integration/round-25`, cut from `master` at `5945a17`.**
+Round 24 merged as PR #64: the player experience round. Round 25 is open. It
+starts with the 3, 2, 1, FIGHT count before a match. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -58,15 +58,15 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `aa8e7e5`, `STALE` otherwise. `In r24` is whether Merger has merged
+`master` at `5945a17`, `STALE` otherwise. `In r25` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r24 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r25 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-24` | Gather the player experience branches; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `aa8e7e5` (PR #63). Feature branches merge here, never to `origin`. Merged feat/invite-link c2e7157. Merged feat/lobby-menu a379d50, before Alex's play check. Merged feat/first-two-minutes e39a068, before Alex's play check. Typecheck 0, 4075 of 4075 tests, build 700,846 B. Merged feat/lobby-menu ae8aa0c, four review fixes. Merged feat/lobby-menu b85139b, asked for by Alex. Alex approved b8e0997 for the push. |
-| `Player experience` | `feat/invite-link` | Copy a link to a room from the lobby; a page opened from it joins the room | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-invite-link`, cut from `master` `aa8e7e5`. No protocol change. Touches the keydown listener, the end of `boot()`, `openMultiplayer()` and `closeMultiplayer()` in `game.js`, and the lobby in `src/ui`. Independent of `feat/first-two-minutes`. A review found three defects, all fixed: a copy Safari may refuse, an invite lost when the server did not answer, and a link that connected to a server it named with no key pressed. Alex handed it over on 12-25. Gates on `aa8e7e5`: typecheck 0, full suite green, build 0. Not checked: a real clipboard copy, and Safari. |
-| `Player experience` | `feat/lobby-menu` | Rework the multiplayer lobby: rows, arrows and mouse in place of a letter per setting | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-invite-link`, stacked on `feat/invite-link` `c2e7157`: merge that one first. No wire change; `teamFor` moved from `src/server/room.ts` to `src/net/protocol.ts` so the lobby draws open seats by the same rule. Touches the keydown and click listeners and `CHAR_PANELS` hooks in `game.js`, and the lobby in `src/ui`. Waits for Alex to try it. Not checked: Safari, a full match played to its end, and four players. |
-| `first-two-minutes` | `feat/first-two-minutes` | Retry at the crow king, his shorter opening shield, end-screen goals, CALM for a new player | `finished` | `see tip` | current | yes | 2026-12-25 | Cut from `master` `20fcfce` (PR #62), worktree `labs/robinhood-first-two-minutes`. Not pushed. Touches `game.js` (pace presets, `transitionTo`, `initGame`, `drawGameOver`), `src/sim/best-scores.ts` and both manuals. NIGHTMARE keeps the 10 s shield. A review found two retry defects, both fixed with tests: a run left stuck in the castle, and a score of 0 beside 10 kills. A pick now reads its return screen when it opens. Gates: typecheck 0; 136 files, 3818 passed, 35 todo. Blocked on the play test by Alex, who hands it over after it. |
+| `Merger` | `integration/round-25` | Bring in the match count; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5945a17` (PR #64). Feature branches merge here, never to `origin`.  Picked the match count 637a1a0 from feat/lobby-menu. Picked the redrawn count ad6296f from feat/lobby-menu. Its look waits for Alex. Picked the lesson 92c3437. Added the lost connection screen. Picked the letters cache 615a58a. Picked the blink and storm fix f5d49c2. Merged docs/manual-blink 38ff4f2. Fixed a dead player not recognised on the match screen. Fixed the blink readout under network delay. Protocol version 9, and a refused page says why. Merged feat/dark-archer-aim 68a257d, asked for by Alex. |
+| `Player experience` | `feat/lobby-menu` | Count 3, 2, 1, FIGHT before a match | `finished` | `see tip` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Round 24 squashed the rest of the branch, so its one new commit `637a1a0` is picked, not merged. New work starts on a new branch from `master`. No message change; the server changes, so `fly deploy` follows the merge. |
+| `Player experience` | `docs/manual-blink` | The blink's wait and refusal in the web manual | `finished` | `see tip` | current | no | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Cut from the tip of `integration/round-25` at `81edbee`. One table row in `docs/manual.html`; no code. |
+| `Dark archer aim` | `feat/dark-archer-aim` | The dark archer aims ahead of a running hero, circles closer and holds his volley behind a wall, by difficulty | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-dark-archer-aim`, cut from `master` `5945a17` (PR #64) for round 25. Not pushed. Single player only, no protocol change. Touches `updateBoss`, `fireBossVolley` and `PACE_PRESETS` in `game.js`. Alex keeps the difficulty numbers (2026-12-25). Ready to merge. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -148,6 +148,9 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #64** (`5945a17`): round 24, the player experience round. An invite
+  link, a new multiplayer lobby, and a retry at the crow king. `fly deploy`
+  follows the merge. Not seen in a match between two people.
 - **PR #63** (`aa8e7e5`): round 23, the map art round. Castle, maze, cavern
   and bastion have their own pixel art and ground detail. Protocol version 8;
   `fly deploy` follows the merge. Not seen in a match between two people.

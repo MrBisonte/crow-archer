@@ -973,11 +973,12 @@ export class BattleWorld implements World {
     const burst = f.burst;
     if (!burst) return;
     if (burst.tickTimer <= 0) {
-      // Same visual marker a blast uses: the client has already learned to
-      // clear terrain wherever one of these appears, and a spinning or
-      // crackling AoE landing is exactly that same "something happened here,
-      // and the client was not told directly" problem.
-      this.#blasts.push({ id: this.#nextBlastId++, x: f.x, y: f.y, left: BLAST_TICKS });
+      // A client clears its own ground wherever one of these appears, so only
+      // a burst that breaks ground may send one. The blink's pulse breaks none,
+      // and marking it left a client without trees the server still had.
+      if (burst.spec.destroysTerrain) {
+        this.#blasts.push({ id: this.#nextBlastId++, x: f.x, y: f.y, left: BLAST_TICKS });
+      }
       this.#blastAt(f.x, f.y, burst.spec.radius, this.#damageOf(f, burst.spec.damage), f.team, f.id, kills, burst.spec.destroysTerrain);
       burst.tickTimer = Math.max(1, burst.spec.tickIntervalTicks);
     } else {
@@ -1215,7 +1216,8 @@ export class BattleWorld implements World {
       this.#dropFrom(c);
       return false;
     });
-    if (destroysTerrain) this.terrain.destroyArea(x, y, radius);
+    // From the whole pixel, because that is the place a client is told.
+    if (destroysTerrain) this.terrain.destroyArea(Math.round(x), Math.round(y), radius);
   }
 
   // -------------------------------------------------------------------------

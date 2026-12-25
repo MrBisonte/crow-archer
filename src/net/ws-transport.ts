@@ -12,6 +12,8 @@ import {
 } from './protocol';
 import type { Transport, TransportError, TransportState } from './transport';
 
+const DIFFERENT_VERSIONS = 'This page and the server are different versions. Reload.';
+
 export interface WsTransportOptions {
   /** The server's URL, e.g. `ws://localhost:8082` or `wss://example.com`. */
   url: string;
@@ -85,6 +87,13 @@ export class WsTransport implements Transport {
           this.#socket = socket;
           this.#state = 'connected';
           resolve();
+        } else if (msg.type === 'ERROR' && this.#state === 'connecting') {
+          socket.close();
+          this.#state = 'error';
+          this.#error = 'refused';
+          clearTimeout(timeout);
+          // Either side can be the old one, so the server's own text would blame the wrong half.
+          reject(new Error(msg.code === 'VERSION_MISMATCH' ? DIFFERENT_VERSIONS : msg.message));
         } else {
           this.#queue.push(msg);
         }

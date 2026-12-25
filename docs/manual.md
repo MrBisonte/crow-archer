@@ -157,8 +157,8 @@ when one notices you: how fast it closes, how long it stays on you, and how much
 faster than that the escalation clock is allowed to make it. Plus two that are
 about surviving the hit rather than avoiding it -- HANDICAP's strength and the
 window after a hit in which nothing else can land -- the Crow King's opening
-shield, and the ammo, which is the one thing that moves in your favour on the
-easier rungs.
+shield, how the Dark Archer aims, and the ammo, which is the one thing that moves
+in your favour on the easier rungs.
 
 The white crow is the figure that mattered. At 300 it is faster than every hero
 on the roster (the ranger is quickest at 250, the knight slowest at 150), and the
@@ -169,7 +169,9 @@ the wizard and knight still cannot, and it never gets faster than it started.
 NIGHTMARE is not a new difficulty. It is the game as it shipped through round 9,
 figure for figure -- the version the ladder exists because nobody was winning --
 and `src/legacy/pace-ladder.test.ts` fails if a tune moves it, or if an easier
-rung ever thins the field out instead. `PACE_PRESETS` in `src/legacy/game.js` is
+rung ever thins the field out instead. The Dark Archer is the one exception: on
+NIGHTMARE he aims all the way ahead of a running hero and circles closer than he
+shipped, and CALM keeps his old aim. `PACE_PRESETS` in `src/legacy/game.js` is
 the one home for every figure a rung carries.
 
 ### Single-player
@@ -217,7 +219,7 @@ kind so every new threat starts light and ends heavy:
 There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses
 skip the Crow King's shield entirely, every hit lands. The dark archer
-keeps its distance, firing three-bolt volleys and lobbing an occasional
+keeps its distance, firing three-bolt volleys when it can see you and lobbing an occasional
 bomb that explodes in a radius; the dark knight closes the gap fast,
 charging often and sometimes halting into a whirlwind between charges.
 Both summon one skeleton every so often too, ice from the archer and fire
@@ -340,7 +342,7 @@ flowchart LR
 | | Health | Movement | Attack | Shield |
 |---|---|---|---|---|
 | **Crow King** | 10 | Orbits the player, charges periodically | Screeches to aggro white crows, summons bats | Three phases, see [Game loop](#game-loop) |
-| **Dark Archer** | 12 | Orbits at range, never closes in | Three-bolt volley, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
+| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you and aimed ahead of a runner on FAST and NIGHTMARE, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
 | **Dark Knight** | 16 | Short lead-in, then charges often, sometimes halting into a whirlwind | Higher contact damage than the Crow King's charge, plus a summoned fire skeleton | None, every hit lands |
 | **Minotaur** | none in the maze, 20 in the bastion | Hunts you through the maze, charges on sight, smashes the wall he hits | Contact, and more of it mid-charge | None; in the maze hits only stun him, in the bastion they stun *and* wound |
 
@@ -370,9 +372,9 @@ Every fifteen seconds or so a **crow** drifts across. It dies to one hit and dro
 
 1. Open the server's URL and press **M**.
 2. One player presses **H** to host. The lobby shows a four-letter code and a **COPY INVITE LINK** row: a friend who opens the link goes straight in. Without the link, everyone else presses **J** and types the code, which joins on the fourth letter.
-3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row to step it on, or its left arrow to step it back. Everyone picks a hero. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready.
+3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row to step it on, or its left arrow to step it back. Everyone picks a hero. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready: when everyone's arena has loaded, the screen counts **3 - 2 - 1 - FIGHT!**, and nobody can move or shoot until it is over. If the server goes away, the screen says **CONNECTION LOST**: **Enter** reconnects and tries the same room, **Esc** goes back to the title.
 
-Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
+Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. **Shift** is the third ability. The wizard's blink shows its wait at the top of the screen, and says **NOWHERE TO LAND** when cover is too close to blink at. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
 
 Any team split works: 1v1, 2v1 and 2v2 all start, and seats spawn on opposite sides of whatever map came up.
 

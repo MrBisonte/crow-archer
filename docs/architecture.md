@@ -238,6 +238,9 @@ sequenceDiagram
     Server->>Match: MATCH_START (mapKind, seed)
     Match->>Match: Terrain.fromSeed(seed, mapKind)
     Match->>Match: StaticTileLayer(TILE_THEMES[mapKind])
+    Match->>Server: first INPUT (this client has loaded)
+    Note over Server: tick 0 until every client has loaded, or for 5 s
+    Server-->>Match: SNAPSHOT (tick 1 to 225: 3, 2, 1, FIGHT, nobody moves)
 ```
 
 Single-player's mode (`SinglePlayerMode`, `'brawl' | 'waves' | 'siege'`, in

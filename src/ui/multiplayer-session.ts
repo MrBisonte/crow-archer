@@ -14,7 +14,8 @@
 import { inviteLink } from '../net/invite-link';
 import type { RoomCode } from '../net/protocol';
 import { defaultServerUrl } from '../net/server-url';
-import { WsTransport } from '../net/ws-transport';
+import type { Transport } from '../net/transport';
+import { WsTransport, type WsTransportOptions } from '../net/ws-transport';
 import { LobbyController, type MatchStartInfo } from './lobby-controller';
 import { DEFAULT_NAME } from './lobby-menu';
 import { paintFrame, paintNotice, type Screen } from './lobby-screen';
@@ -23,8 +24,11 @@ import { MatchView, type AimInput } from './match-view';
 /** Remembered display name. Per-profile naming is a later phase. */
 const NAME_KEY = 'crowArcher.playerName';
 
-/** How the session is getting on, for the screen to report. */
-export type SessionPhase = 'connecting' | 'live' | 'failed';
+/**
+ * How the session is getting on, for the screen to report. `failed` never
+ * reached the server, `lost` had it and then did not.
+ */
+export type SessionPhase = 'connecting' | 'live' | 'failed' | 'lost';
 
 /** What the lobby says when there is no link to send. */
 const NO_LINK = 'COPY FAILED, SHARE THE CODE';
@@ -47,22 +51,35 @@ async function copyInvite(code: RoomCode): Promise<string> {
 
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
-  #transport: WsTransport | null = null;
+  readonly #connectTo: (options: WsTransportOptions) => Transport;
+  #transport: Transport | null = null;
   #controller: LobbyController | null = null;
   #match: MatchView | null = null;
   #phase: SessionPhase = 'connecting';
   #failure = '';
+  #wasLive = false;
 
-  /** The room an invite link named, joined as soon as the socket is live. */
-  readonly #invited: RoomCode | null;
+  /** The room to join as soon as the socket is live: an invite's, or the one the player was in when it was lost. */
+  #room: RoomCode | null;
 
-  constructor(canvas: HTMLCanvasElement, invited: RoomCode | null) {
+  /** `connectTo` makes the connection, so a test can hand over one with no socket. */
+  constructor(
+    canvas: HTMLCanvasElement,
+    invited: RoomCode | null,
+    connectTo = (options: WsTransportOptions): Transport => new WsTransport(options),
+  ) {
     this.#canvas = canvas;
-    this.#invited = invited;
+    this.#room = invited;
+    this.#connectTo = connectTo;
   }
 
   get phase(): SessionPhase {
     return this.#phase;
+  }
+
+  /** Whether it ever reached the server, which is when an invite counts as used. */
+  get wasLive(): boolean {
+    return this.#wasLive;
   }
 
   get failure(): string {
@@ -121,7 +138,7 @@ export class MultiplayerSession {
       params.get('name') ?? localStorage.getItem(NAME_KEY) ?? DEFAULT_NAME;
     localStorage.setItem(NAME_KEY, name);
 
-    const transport = new WsTransport({ url, name });
+    const transport = this.#connectTo({ url, name });
     this.#transport = transport;
     this.#controller = new LobbyController({
       transport, canvas: this.#canvas, copyInvite, now: () => performance.now(),
@@ -130,7 +147,8 @@ export class MultiplayerSession {
     try {
       await transport.connect();
       this.#phase = 'live';
-      if (this.#invited) this.#controller?.joinRoom(this.#invited);
+      this.#wasLive = true;
+      if (this.#room) this.#controller?.joinRoom(this.#room);
     } catch (err) {
       this.#phase = 'failed';
       this.#failure = err instanceof Error ? err.message : String(err);
@@ -143,6 +161,12 @@ export class MultiplayerSession {
    * than a frame still counts.
    */
   frame(keys: Record<string, boolean>, aim?: AimInput): void {
+    // Before anything is sent this frame, because a send on a closed socket throws.
+    if (this.#phase === 'live' && this.#transport?.state === 'error') this.#lose();
+    if (this.#phase === 'lost') {
+      this.#drawLost();
+      return;
+    }
     if (this.#phase === 'failed') {
       this.#drawFailure();
       return;
@@ -173,6 +197,14 @@ export class MultiplayerSession {
     this.#controller.frame();
   }
 
+  /** The server went away. The lobby and the match go with it, and only the room's code is kept. */
+  #lose(): void {
+    this.#phase = 'lost';
+    this.#room = this.#controller?.state.roomCode ?? null;
+    this.#controller = null;
+    this.#match = null;
+  }
+
   /** Swaps the lobby screens for the match view once the server says play began. */
   #openMatch(started: MatchStartInfo): void {
     const ctx = this.#canvas.getContext('2d');
@@ -193,7 +225,7 @@ export class MultiplayerSession {
 
   /** One key, from its own event. Answers whether the player is done with multiplayer. */
   press(key: string): 'stay' | 'leave' {
-    if (this.#phase === 'failed' && key === 'Enter') {
+    if ((this.#phase === 'failed' || this.#phase === 'lost') && key === 'Enter') {
       this.#phase = 'connecting';
       void this.open();
       return 'stay';
@@ -247,12 +279,22 @@ export class MultiplayerSession {
     paintNotice(s, 'CONTACTING THE SERVER', s.h / 2, 'waiting');
   }
 
+  #drawLost(): void {
+    const s = this.#screen();
+    if (!s) return;
+    paintFrame(s, 'CONNECTION LOST', 'ENTER  RECONNECT     ESC  BACK TO TITLE', 'wrong');
+    paintNotice(s, 'THE SERVER STOPPED, OR THE NETWORK DROPPED', s.h / 2 - 40, 'waiting');
+    if (this.#room) paintNotice(s, `ENTER TRIES ROOM ${this.#room} AGAIN`, s.h / 2 + 10, 'waiting');
+  }
+
   #drawFailure(): void {
     const s = this.#screen();
     if (!s) return;
     paintFrame(s, 'MULTIPLAYER', 'ENTER  TRY AGAIN     ESC  BACK TO TITLE');
-    paintNotice(s, 'THE SERVER DID NOT ANSWER', s.h / 2 - 40, 'wrong');
+    const refused = this.#transport?.error === 'refused';
+    paintNotice(s, refused ? 'THE SERVER REFUSED THIS PAGE' : 'THE SERVER DID NOT ANSWER', s.h / 2 - 40, 'wrong');
     paintNotice(s, this.#failure.toUpperCase().slice(0, 60), s.h / 2 + 10, 'wrong');
+    if (refused) return;
     paintNotice(s, 'RUNNING THE GAME YOURSELF?  START ONE WITH  npm run server', s.h / 2 + 90, 'waiting');
   }
 }

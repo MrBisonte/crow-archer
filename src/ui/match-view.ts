@@ -22,6 +22,7 @@ import {
   AbilityPhase,
   SECONDARY_AMMO_MAX,
   type PlayerVisualState,
+  isDead,
   unpackPlayerState,
   unpackShotState,
   ShotFlavourCode,
@@ -41,23 +42,29 @@ import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
 import { ShotLaunches, type LastShot } from './shot-launches';
+import { StormCasts } from './storm-casts';
+import { BlinkWatch } from './blink-watch';
 import { paintPowerDraw } from '../render/archer-fx';
 import { paintChargeDash, paintChargeTelegraph } from '../render/knight-fx';
-import { BLINK_FX_SECS, paintBlinkArrival } from '../render/wizard-fx';
+import { BLINK_FX_SECS, STORM_FX_SECS, paintBlinkArrival, paintLightningStorm } from '../render/wizard-fx';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintMark } from '../render/mark-fx';
 import { clamp01 } from '../render/stamps';
 import * as FIGURES from '../sim/weapon-figures';
 
+import { paintIntro } from '../render/match-intro-fx';
+import { introAt, playedSecs, type Intro } from '../net/match-intro';
 import { Interpolator } from '../net/interpolation';
 import { Predictor } from '../net/prediction';
-import { LocalInput, type RawInput } from '../sim/input';
+import { NO_LANDING } from '../sim/blink';
+import { Button, LocalInput, hasButton, type RawInput } from '../sim/input';
 import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_RADIUS } from '../sim/arena';
 import {
   DYNAMITE_BLAST_RADIUS,
   DYNAMITE_CARRIED,
   DYNAMITE_CHARGE_TICKS,
   SATCHEL_CARRIED,
+  STORM_BLAST_RADIUS,
   secondaryWeapon,
   type Secondary,
 } from '../sim/weapons';
@@ -109,6 +116,9 @@ export const HUD_HEIGHT = 32;
 
 /** How wide the five health pips are together. */
 const HEALTH_BAR_WIDTH = 22;
+
+/** How long a wait for the other players goes unsaid. A shorter one would only flash the words. */
+const QUIET_WAIT_MS = 500;
 
 /** Ticks per second, the rate the server counts in. */
 const TICK_RATE = 60;
@@ -212,6 +222,8 @@ export class MatchView {
   /** Walk cycle per body, and where and when (ms) each was last seen to move, to advance it. */
   readonly #walkPhase = new Map<number, number>();
   readonly #lastSeen = new Map<number, { x: number; y: number; steppedAt: number }>();
+  /** When this match opened on this client. */
+  readonly #openedAt: number;
   /** When the last frame ran, so ticks are owed against the clock. */
   #lastFrameAt: number | null = null;
   /** Simulated time owed but not yet stepped, carried between frames. */
@@ -223,6 +235,10 @@ export class MatchView {
   readonly #phases = new AbilityPhases();
   /** Which body fired each shot and when, for the release pose and the height it leaves at. */
   readonly #launches = new ShotLaunches();
+  /** Which blasts are storms, for how they are drawn and how much ground they clear. */
+  readonly #storms = new StormCasts();
+  /** This client's own blink: null for every hero without one. */
+  readonly #blink: BlinkWatch | null;
   /** This character's second weapon, which the mode and the character decide. */
   readonly #secondary: Secondary;
   /** This character's own max health, for the fallback before a snapshot arrives. */
@@ -246,6 +262,7 @@ export class MatchView {
     this.#mode = options.mode;
     this.#win = options.win;
     this.#now = options.now ?? (() => performance.now());
+    this.#openedAt = this.#now();
     this.#input = new LocalInput(() => this.#raw);
     this.#predictor = new Predictor({
       world: new MovementWorld(options.starts),
@@ -270,6 +287,7 @@ export class MatchView {
     const mine = options.starts.find((s) => s.id === options.you);
     this.#secondary = secondaryWeapon(mine?.character ?? 'archer', options.mode);
     this.#ownMaxHp = CHARACTER_STATS[mine?.character ?? 'archer'].maxHp;
+    this.#blink = mine?.character === 'wizard' ? new BlinkWatch() : null;
   }
 
   /** The most recent snapshot applied, for the dev hook. */
@@ -285,6 +303,11 @@ export class MatchView {
   /** Where this client draws itself, and where its simulation says it is. */
   get predicted() {
     return { drawn: this.#predictor.self(), settled: this.#predictor.settled() };
+  }
+
+  /** The ground as this client has it, for the dev hook and for tests to hold against the server's. */
+  get ground(): Terrain {
+    return this.#terrain;
   }
 
   /**
@@ -315,8 +338,13 @@ export class MatchView {
     // A hit is inferred from health falling between snapshots. The wire carries
     // no cosmetics, so this is where a landed arrow becomes something visible.
     this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
+    this.#storms.observe(snap.entities, (id) => this.#starts.find((s) => s.id === id)?.character === 'wizard');
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
+    const acked = snap.acks.find((a) => a.id === this.#you)?.seq;
+    if (acked !== undefined) {
+      this.#blink?.answered(acked, unpackPlayerState(this.#ownState()), snap.tick, this.#now());
+    }
   }
 
   /**
@@ -355,11 +383,16 @@ export class MatchView {
   #tick(keys: Record<string, boolean>, aim: AimInput): void {
     // A dead player is ignored by the server, so holding a key while waiting to
     // respawn would predict a walk that every snapshot then takes back.
-    this.#raw = rawInputFrom(keys, aim, {
-      dead: this.#ownState() === PlayerState.DEAD,
-      carriesSecondary: this.#secondary.kind !== 'none',
-      aimAngle: this.#angleTo(aim),
-    });
+    // The same holds before play begins. A tick still sends, because the first
+    // input is what tells the server this client has loaded.
+    const aimAngle = this.#angleTo(aim);
+    this.#raw = this.#intro().beat === 'play'
+      ? rawInputFrom(keys, aim, {
+          dead: isDead(this.#ownState()),
+          carriesSecondary: this.#secondary.kind !== 'none',
+          aimAngle,
+        })
+      : { ...blankInput(), aimAngle };
 
     // A held throw winds up at the same rate the server counts it, so the bar
     // and the distance agree. Only dynamite has a wind-up: the satchel's
@@ -372,10 +405,16 @@ export class MatchView {
     const cmd = this.#input.sample();
     try {
       this.#transport.send({ type: 'INPUT', cmd });
+      this.#blink?.sent(cmd.seq, hasButton(cmd, Button.SNIPE), this.#latest?.tick ?? 0);
       this.#predictor.predict(cmd);
     } catch {
       // A closed socket is the session's business, not every tick's
     }
+  }
+
+  /** Where in its 3, 2, 1, FIGHT the match is, by the newest snapshot. */
+  #intro(): Intro {
+    return introAt(this.#latest?.tick ?? 0);
   }
 
   /** This client's own entity as the server last described it. */
@@ -433,7 +472,10 @@ export class MatchView {
       if (e.kind === EntityKind.PLAYER && e.id !== this.#you) this.#drawBody(e, loopT);
     }
     for (const e of visible) {
-      if (e.kind === EntityKind.BLAST) this.#drawBlast(e);
+      if (e.kind === EntityKind.BLAST) {
+        if (this.#storms.has(e.id)) this.#drawStorm(e, now);
+        else this.#drawBlast(e);
+      }
       if (e.kind === EntityKind.BURN) this.#drawBurn(e);
     }
 
@@ -453,7 +495,12 @@ export class MatchView {
     this.#tiles.drawTops(ctx);
 
     this.#drawEffects();
+    if (me) this.#drawBlinkRefusal(me, now);
     this.#drawHud();
+    const intro = this.#intro();
+    if (intro.beat !== 'wait' || now - this.#openedAt > QUIET_WAIT_MS) {
+      paintIntro(ctx, intro, this.#canvasW, this.#canvasH);
+    }
   }
 
   /**
@@ -469,7 +516,7 @@ export class MatchView {
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.BLAST || this.#cleared.has(e.id)) continue;
       this.#cleared.add(e.id);
-      this.#terrain.destroyArea(e.x, e.y, DYNAMITE_BLAST_RADIUS);
+      this.#terrain.destroyArea(e.x, e.y, this.#storms.has(e.id) ? STORM_BLAST_RADIUS : DYNAMITE_BLAST_RADIUS);
     }
   }
 
@@ -699,6 +746,32 @@ export class MatchView {
     ctx.globalAlpha = 1;
   }
 
+  /** A mage's storm, with the lightning single player strikes it with, at the reach it hits in a match. */
+  #drawStorm(e: EntitySnapshot, now: number): void {
+    paintLightningStorm(this.#ctx, {
+      x: e.x,
+      y: e.y + HUD_HEIGHT,
+      radius: STORM_BLAST_RADIUS,
+      age: this.#storms.secsDrawn(e.id, now) / STORM_FX_SECS,
+    });
+  }
+
+  /** Why the last blink did nothing, over the body that stayed where it was. */
+  #drawBlinkRefusal(at: { x: number; y: number }, now: number): void {
+    const age = this.#blink?.refusal(now) ?? null;
+    if (age === null) return;
+    const ctx = this.#ctx;
+    ctx.globalAlpha = 1 - age;
+    ctx.fillStyle = '#F0C830';
+    ctx.font = 'bold 14px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    // Kept on the canvas: a blink is refused at the edge of the map more than anywhere.
+    const half = ctx.measureText(NO_LANDING).width / 2 + 6;
+    const x = Math.min(Math.max(at.x, half), this.#canvasW - half);
+    ctx.fillText(NO_LANDING, x, Math.max(HUD_HEIGHT + 14, at.y + HUD_HEIGHT - headroom('wizard') - 12 - age * 20));
+    ctx.globalAlpha = 1;
+  }
+
   /**
    * A tile catching fire — one flare-up sized to the tile it hit, not the
    * expanding blast wave #drawBlast draws. `state` is the same sixteenths
@@ -794,7 +867,7 @@ export class MatchView {
    * the controls.
    */
   #centreLine(own: EntitySnapshot | undefined): string {
-    if (own?.state === PlayerState.DEAD) return 'DOWN  ·  BACK SHORTLY';
+    if (own && isDead(own.state)) return 'DOWN  ·  BACK SHORTLY';
     if (this.#mode === 'coop') return 'CO-OP  ·  ARROWS PASS THROUGH ALLIES  ·  NO CROWS YET';
     return 'ARROWS MOVE  ·  CLICK OR SPACE TO SHOOT';
   }
@@ -838,6 +911,7 @@ export class MatchView {
       `HP ${Math.round(own?.hp ?? this.#ownMaxHp)}` +
         (mine?.shielded ? '  SHLD' : '') +
         (this.#secondary.kind !== 'none' ? `  ${this.#secondaryHudText(mine?.secondaryAmmo ?? 0)}` : '') +
+        this.#blinkHudText() +
         (this.#windUp > 0 ? `  CHARGING ${Math.round(this.#windUp * 100)}%` : ''),
       8,
       20,
@@ -875,6 +949,13 @@ export class MatchView {
     }
   }
 
+  /** The blink's own readout, beside the storm's: ready, or the seconds left. */
+  #blinkHudText(): string {
+    if (!this.#blink) return '';
+    const left = this.#blink.secsLeft(this.#latest?.tick ?? 0);
+    return left > 0 ? `  BLINK ${left}` : '  BLINK READY';
+  }
+
   /**
    * The score, and whichever of the two limits is in force.
    *
@@ -886,7 +967,7 @@ export class MatchView {
     const { a, b } = this.#latest?.scores ?? { a: 0, b: 0 };
     const score = `A ${a} - ${b} B`;
     if (this.#win.kind === 'frags') return `${score}  /${this.#win.target}`;
-    const left = Math.max(0, this.#win.minutes * 60 - (this.#latest?.tick ?? 0) / TICK_RATE);
+    const left = Math.max(0, this.#win.minutes * 60 - playedSecs(this.#latest?.tick ?? 0));
     const mins = Math.floor(left / 60);
     const secs = Math.floor(left % 60);
     return `${score}  ${mins}:${String(secs).padStart(2, '0')}`;
