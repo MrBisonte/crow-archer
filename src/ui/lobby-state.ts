@@ -137,6 +137,13 @@ function expectsRoom(state: LobbyState, code: RoomCode): boolean {
   }
 }
 
+/** Whether someone else came into the room between two states of it. Your own way in is not one. */
+export function someoneJoined(before: LobbyState, after: LobbyState): boolean {
+  if (before.screen !== 'lobby' || after.screen !== 'lobby') return false;
+  const seated = new Set(before.roomView?.slots.map((s) => s.id));
+  return after.roomView?.slots.some((s) => !seated.has(s.id)) ?? false;
+}
+
 /**
  * Pure state transition. Returns the new state and any messages that should be
  * sent to the server.

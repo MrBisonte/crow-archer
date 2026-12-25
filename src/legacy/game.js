@@ -11284,6 +11284,9 @@ const sndDoorOpen      = [.6,  .1,   70, 0, .3,  .5,  4, 1, 40];        // low b
 const sndWaveHeld      = [.4,  .05, 520, 0, .08, .22, 1, 1, 120];      // triangle rising — the line held
 const sndGuardDown     = [.35, .05, 300, 0, .05, .12, 2, 1, -220];     // sawtooth dropping — a body going down
 const sndTowerFell     = [.7,  .1,   80, 0, .2,  .4,  4, 1, -30];      // low bit noise — masonry collapsing
+// A sine chime that jumps up a fifth. One voice, not two with a timer between
+// them: a browser holds timers back in a tab behind another one.
+const sndJoined        = [.35, 0,   660, 0, .14, .3,  0, 1, 0, 0, 330, .1];
 const sndTorchLight    = [.3,  .3,  420, 0, .06, .18, 4, 1, 90];        // bit noise, rising — a strike catching
 
 /**
@@ -11310,6 +11313,7 @@ const sndTorchLight    = [.3,  .3,  420, 0, .06, .18, 4, 1, 90];        // bit n
  */
 const SOUND_PLAYBACK = new Map([
   [sndEmpty,       'fixed'],  // the dry click for "that did nothing" — a UI answer
+  [sndJoined,      'fixed'],  // someone came into your room, heard from another tab
   [sndArm,         'fixed'],  // the arm confirm blip — the same
   [sndBossScreech, 'fixed'],  // the Crow King's signature, and the minotaur's roar
 ]);
@@ -11333,9 +11337,9 @@ function sndAnnounce() {
 }
 
 /**
- * What each thing heard in a multiplayer match sounds like: the sound single
- * player gives the same event, where it has one.
- * @type {Readonly<Record<import('../ui/match-cues').MatchCue, unknown>>}
+ * What each thing heard in multiplayer sounds like: the sound single player
+ * gives the same event, where it has one.
+ * @type {Readonly<Record<import('../ui/multiplayer-session').SessionCue, unknown>>}
  */
 const MATCH_SOUNDS = {
   struck:  sndBossHit,     // you, so the heavier thud of the two
@@ -11345,6 +11349,7 @@ const MATCH_SOUNDS = {
   felled:  sndGuardDown,
   blast:   sndExplosion,
   storm:   sndLightning,
+  joined:  sndJoined,
 };
 
 // ── GAMIFICATION MODULES ──────────────────────────────────────────────────────

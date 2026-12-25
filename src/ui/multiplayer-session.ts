@@ -19,6 +19,7 @@ import { WsTransport, type WsTransportOptions } from '../net/ws-transport';
 import { LobbyController, type MatchStartInfo } from './lobby-controller';
 import { DEFAULT_NAME } from './lobby-menu';
 import { paintFrame, paintNotice, type Screen } from './lobby-screen';
+import { someoneJoined } from './lobby-state';
 import type { MatchCue } from './match-cues';
 import { MatchView, type AimInput } from './match-view';
 
@@ -30,6 +31,9 @@ const NAME_KEY = 'crowArcher.playerName';
  * reached the server, `lost` had it and then did not.
  */
 export type SessionPhase = 'connecting' | 'live' | 'failed' | 'lost';
+
+/** What the multiplayer screens can make heard: a match's own cues, and a player coming into the room. */
+export type SessionCue = MatchCue | 'joined';
 
 /** What the lobby says when there is no link to send. */
 const NO_LINK = 'COPY FAILED, SHARE THE CODE';
@@ -52,7 +56,7 @@ async function copyInvite(code: RoomCode): Promise<string> {
 
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
-  readonly #play: (cue: MatchCue) => void;
+  readonly #play: (cue: SessionCue) => void;
   readonly #connectTo: (options: WsTransportOptions) => Transport;
   #transport: Transport | null = null;
   #controller: LobbyController | null = null;
@@ -65,13 +69,13 @@ export class MultiplayerSession {
   #room: RoomCode | null;
 
   /**
-   * `play` makes a match heard. `connectTo` makes the connection, so a test can
+   * `play` makes a cue heard. `connectTo` makes the connection, so a test can
    * hand over one with no socket.
    */
   constructor(
     canvas: HTMLCanvasElement,
     invited: RoomCode | null,
-    play: (cue: MatchCue) => void,
+    play: (cue: SessionCue) => void,
     connectTo = (options: WsTransportOptions): Transport => new WsTransport(options),
   ) {
     this.#canvas = canvas;
@@ -145,7 +149,7 @@ export class MultiplayerSession {
       params.get('name') ?? localStorage.getItem(NAME_KEY) ?? DEFAULT_NAME;
     localStorage.setItem(NAME_KEY, name);
 
-    const transport = this.#connectTo({ url, name });
+    const transport = this.#connectTo({ url, name, onMessage: () => this.#hearRoom() });
     this.#transport = transport;
     this.#controller = new LobbyController({
       transport, canvas: this.#canvas, copyInvite, now: () => performance.now(),
@@ -202,6 +206,18 @@ export class MultiplayerSession {
 
     if (aim) this.#controller.hover(aim.x, aim.y);
     this.#controller.frame();
+  }
+
+  /**
+   * Reads the room as each message arrives, not on the next frame: the player
+   * waiting for a friend is often in another tab, where there are no frames.
+   * A match is left to its frames, which open and close its view in order.
+   */
+  #hearRoom(): void {
+    if (!this.#controller || this.#match) return;
+    const before = this.#controller.state;
+    this.#controller.poll();
+    if (someoneJoined(before, this.#controller.state)) this.#play('joined');
   }
 
   /** The server went away. The lobby and the match go with it, and only the room's code is kept. */

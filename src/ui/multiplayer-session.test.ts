@@ -37,8 +37,8 @@ async function connected(invited: string | null = null) {
   const { ctx, drawn } = recorder();
   const canvas = { width: 1760, height: 1088, getContext: () => ctx } as unknown as HTMLCanvasElement;
   const heard: string[] = [];
-  const session = new MultiplayerSession(canvas, invited, (cue) => heard.push(cue), () => {
-    const server = new FakeTransport();
+  const session = new MultiplayerSession(canvas, invited, (cue) => heard.push(cue), ({ onMessage }) => {
+    const server = new FakeTransport(onMessage);
     servers.push(server);
     return server;
   });
@@ -96,6 +96,38 @@ describe('a match', () => {
     at(302, 8);
     at(304, 8);
     expect(heard).toEqual(['struck']);
+  });
+});
+
+describe('someone coming into the room', () => {
+  const seats = (...ids: number[]): ServerMessage => ({
+    ...room,
+    slots: ids.map((id) => ({ id, name: 'PLAYER', character: 'archer', ready: false, team: Team.A })),
+  });
+
+  it('is heard with no frame drawn, as in a tab behind another one', async () => {
+    const { enter, server, heard } = await connected();
+    enter();
+    expect(heard).toEqual([]);
+    server().deliver(seats(0, 1));
+    expect(heard).toEqual(['joined']);
+  });
+
+  it('is heard for a seat that was left and taken again', async () => {
+    const { enter, server, heard } = await connected();
+    enter();
+    for (const ids of [[0, 1], [0], [0, 1]]) server().deliver(seats(...ids));
+    expect(heard).toEqual(['joined', 'joined']);
+  });
+
+  it('is not heard for you, for a change in the room, or for a player who leaves', async () => {
+    const { session, server, heard } = await connected();
+    session.press('h');
+    server().deliver(seats(0, 1, 2));
+    server().deliver({ ...seats(0, 1, 2), mapKind: 'bastion' } as ServerMessage);
+    server().deliver(seats(0, 2));
+    session.frame({});
+    expect(heard).toEqual([]);
   });
 });
 
