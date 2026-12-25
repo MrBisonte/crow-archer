@@ -3,44 +3,29 @@
  *
  * He used to shoot at where the hero stood, on a timer, through walls or not.
  * The arithmetic of a led shot is in src/sim/lead-shot.test.ts; what is held
- * here is that the boss uses it, and that the pace ladder sets how much.
+ * here is that the boss uses it, and that the pace ladder sets how often.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TILE, type TileId } from '../sim/tilemap';
-import { clearArena, stepPast } from './arena-testkit';
+import { openBossFight, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 
 interface Archer { x: number; y: number; bstate: string; volleyCD: number; bombCD: number; skeletonCD: number;
   orbitAngle: number; orbitRadius: number }
 interface Bolt { x: number; y: number; vx: number; vy: number; blastRadius: number }
-interface Figures { tileSize: number; canvasW: number; rows: number; darkArcherOrbitRadius: number }
+interface Figures { tileSize: number; canvasW: number; rows: number; darkArcherOrbitRadius: number; darkArcherLeadOdds: number }
 
 const cfg = (): Figures => g.config() as unknown as Figures;
 const boss = (): Archer => g.boss() as unknown as Archer;
 const player = (): { x: number; y: number } => g.player() as unknown as { x: number; y: number };
 const volley = (): Bolt[] => (g.hostileBolts() as Bolt[]).filter((b) => b.blastRadius === 0);
 
-/** Opens the fight on bare ground: hero in the middle, the archer due east. */
+/** Opens the fight at the rung's own distance, with only the volley under test. */
 function open(pace: string): void {
   g.setPace(pace);
-  g.pick('archer');
-  g.go('playing');
-  g.generateMap('castle');
-  clearArena();
-  g.spawnBossNow(2);
-  const p = player(), b = boss();
-  p.x = cfg().canvasW / 2;
-  p.y = (cfg().rows * cfg().tileSize) / 2;
-  g.go('boss_fight');
-  b.bstate = 'orbit';
-  b.orbitAngle = 0;
-  b.orbitRadius = cfg().darkArcherOrbitRadius;
-  b.x = p.x + b.orbitRadius;
-  b.y = p.y;
-  // Only the volley is under test, so the bomb and the summons wait.
-  b.bombCD = 999;
-  b.skeletonCD = 999;
-  b.volleyCD = 999;
+  openBossFight(pace, 2, cfg().darkArcherOrbitRadius);
+  boss().bombCD = 999;
+  boss().volleyCD = 999;
 }
 
 /**
@@ -76,6 +61,7 @@ const ahead = ({ heading, direct }: { heading: number; direct: number }): number
 describe('how the dark archer aims', () => {
   beforeEach(() => { g.healHero(); });
   afterEach(() => {
+    vi.restoreAllMocks();
     (g.keys() as Record<string, boolean>)['ArrowDown'] = false;
     g.setPace('fast');
   });
@@ -85,13 +71,18 @@ describe('how the dark archer aims', () => {
     expect(ahead(volleyAtARunner())).toBeCloseTo(0, 5);
   });
 
-  it('shoots ahead of a running hero on fast, and further ahead on nightmare', () => {
-    open('fast');
-    const fast = ahead(volleyAtARunner());
-    open('nightmare');
-    const nightmare = ahead(volleyAtARunner());
-    expect(fast).toBeGreaterThan(0.05);
-    expect(nightmare).toBeGreaterThan(fast);
+  it('leads a running hero with the share of volleys the rung sets', () => {
+    // The roll the volley makes, either side of the rung's own figure.
+    for (const pace of ['fast', 'nightmare']) {
+      open(pace);
+      const odds = cfg().darkArcherLeadOdds;
+      const roll = vi.spyOn(Math, 'random');
+      roll.mockReturnValue(odds - 0.01);
+      expect(ahead(volleyAtARunner()), pace + ', a led volley').toBeGreaterThan(0.1);
+      open(pace);
+      roll.mockReturnValue(odds);
+      expect(ahead(volleyAtARunner()), pace + ', a straight one').toBeCloseTo(0, 5);
+    }
   });
 
   it('shoots straight at a hero who stands still, on every rung', () => {

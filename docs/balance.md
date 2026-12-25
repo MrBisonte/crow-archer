@@ -117,6 +117,47 @@ keys are deleted, and `bossHpFor()` loses the
 `selectedChar === 'wizard' ? … : selectedChar === 'knight' ? … : …` chain
 that read them.
 
+## Boss tactics
+
+FAST and NIGHTMARE give the bosses tactics that make them harder to predict.
+Their health and the damage of a hit do not change. CALM has none of them.
+
+| Figure | Value |
+|---|---|
+| `bossLeadOdds` | 0.5 |
+| `bossChargeLeadSecs` | 1.2 |
+| `darkKnightChargeSpeed` | 460 |
+| `darkKnightCunningChargeSpeed` | 400 |
+| `darkArcherBombMinFuse` | 0.25 |
+| `darkArcherDodgeInterval` | 4 |
+| `darkArcherDodgeSecs` | 0.3 |
+| `darkArcherDodgeSpeed` | 260 |
+| `darkArcherDodgeNotice` | 0.4 |
+| `darkArcherSeekInterval` | 0.8 |
+| `darkArcherSeekSpeedMult` | 2 |
+
+`bossLeadOdds` is the share of charges and bombs that go where a running hero
+will be. The Dark Archer's volleys have odds of their own, `darkArcherLeadOdds`:
+0 on CALM, 0.5 on FAST and 0.7 on NIGHTMARE. A boss that always leads is one a
+zigzag beats for nothing, so no rung goes to 1.
+
+Mean damage taken in 30 seconds, in the castle, with the archer. Each cell is 60
+fights for each of five ways of moving: standing still, long straight runs, a
+zigzag, sidestepping what comes, and wandering. The hero does not shoot and no
+other enemy is on the field. The 95% margin is 0.3 for the first two bosses, 0.6
+for the Dark Knight and 2.0 for the Commander.
+
+| Boss | FAST, before | FAST, after | NIGHTMARE, before | NIGHTMARE, after |
+|---|---|---|---|---|
+| Crow King | 9.9 | 10.0 | 9.9 | 10.2 |
+| Dark Archer | 9.8 | 8.5 | 10.5 | 10.1 |
+| Dark Knight | 20.0 | 20.7 | 20.0 | 20.8 |
+| Commander | 38.9 | 39.5 | 47.5 | 48.3 |
+
+The averages hide what moved. The Dark Knight on FAST goes from 19.6 to 25.0
+against long straight runs, and from 11.6 to 8.1 against a zigzag. The Dark
+Archer waits half as long with his bow drawn: 1.4 s of every 30 becomes 0.7 s.
+
 ## What the multiplier does not touch
 
 `bossDamageMult` scales boss damage and nothing else. That is not a

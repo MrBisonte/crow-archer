@@ -10,24 +10,28 @@ export interface Vec {
   readonly y: number;
 }
 
+/** A meeting place, and how long a shot takes to reach it. */
+export interface Meeting extends Vec {
+  readonly secs: number;
+}
+
 /**
- * The heading, in radians, that sends a shot from `from` to meet `target`.
+ * Where something leaving `from` at `speed` meets a target that keeps running,
+ * looking at most `maxSecs` ahead. A target that turns afterwards is missed.
  *
- * `lead` is how much of the target's velocity to believe, 0 to 1. At 0 the
- * shot goes where the target stands now. At 1 it meets a target that keeps
- * running, and a target that turns after the shot leaves is missed.
- *
- * A target at least as fast as the shot gets a straight aim. No heading is
+ * A target at least as fast as the shot is met where it stands. No heading is
  * sure to meet it, and a blink is one step of enormous speed rather than a run.
  */
-export function leadHeading(from: Vec, target: Vec, velocity: Vec, shotSpeed: number, lead: number): number {
+export function meetingPoint(from: Vec, target: Vec, velocity: Vec, speed: number, maxSecs: number): Meeting {
   const dx = target.x - from.x, dy = target.y - from.y;
-  if (Math.hypot(velocity.x, velocity.y) >= shotSpeed) return Math.atan2(dy, dx);
-  const vx = velocity.x * lead, vy = velocity.y * lead;
-  // |d + v t| = shotSpeed * t. The target is the slower of the two, so the
+  const { x: vx, y: vy } = velocity;
+  if (Math.hypot(vx, vy) >= speed) {
+    return { x: target.x, y: target.y, secs: Math.min(maxSecs, Math.hypot(dx, dy) / speed) };
+  }
+  // |d + v t| = speed * t. The target is the slower of the two, so the
   // quadratic has exactly one root ahead of now.
-  const gain = shotSpeed * shotSpeed - vx * vx - vy * vy;
+  const gain = speed * speed - vx * vx - vy * vy;
   const along = dx * vx + dy * vy;
-  const secs = (along + Math.sqrt(along * along + gain * (dx * dx + dy * dy))) / gain;
-  return Math.atan2(dy + vy * secs, dx + vx * secs);
+  const secs = Math.min(maxSecs, (along + Math.sqrt(along * along + gain * (dx * dx + dy * dy))) / gain);
+  return { x: target.x + vx * secs, y: target.y + vy * secs, secs };
 }
