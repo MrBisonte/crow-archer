@@ -17021,7 +17021,7 @@ function openMultiplayer() {
 }
 
 function closeMultiplayer() {
-  if (multiplayerSession?.phase === 'live') invitedCode = null;
+  if (multiplayerSession?.wasLive) invitedCode = null;
   multiplayerSession?.close();
   multiplayerSession = null;
 }

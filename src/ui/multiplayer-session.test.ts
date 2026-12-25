@@ -1,0 +1,110 @@
+/**
+ * What a player sees when the server goes away: the screen says so, and Enter
+ * goes back to the room they were in.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { DEFAULT_WIN_CONDITION, type ServerMessage } from '../net/protocol';
+import { Team } from '../sim/team';
+import { MultiplayerSession } from './multiplayer-session';
+import { FakeTransport, recorder } from './screen-testkit';
+
+beforeAll(() => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('location', { search: '', href: 'http://localhost/', protocol: 'http:', host: 'localhost', hostname: 'localhost' });
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => saved.get(k) ?? null,
+    setItem: (k: string, v: string) => { saved.set(k, v); },
+  });
+  vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => recorder().ctx }) });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
+
+const room: ServerMessage = {
+  type: 'ROOM_STATE', you: 0, code: 'QRTZ', mode: 'deathmatch', mapKind: 'forest', host: 0,
+  win: DEFAULT_WIN_CONDITION,
+  slots: [{ id: 0, name: 'PLAYER', character: 'archer', ready: false, team: Team.A }],
+};
+const matchStart: ServerMessage = {
+  type: 'MATCH_START', seed: 1, mode: 'deathmatch', mapKind: 'forest', win: DEFAULT_WIN_CONDITION,
+  starts: [{ id: 0, character: 'archer', team: Team.A, x: 200, y: 200 }],
+};
+
+/** A session whose every connection is a fake one, newest last. */
+async function connected(invited: string | null = null) {
+  const servers: FakeTransport[] = [];
+  const { ctx, drawn } = recorder();
+  const canvas = { width: 1760, height: 1088, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  const session = new MultiplayerSession(canvas, invited, () => {
+    const server = new FakeTransport();
+    servers.push(server);
+    return server;
+  });
+  await session.open();
+  const server = (): FakeTransport => servers[servers.length - 1]!;
+  const says = (text: string): boolean => {
+    drawn.length = 0;
+    session.frame({});
+    return drawn.some((d) => d.text.includes(text));
+  };
+  const enter = (): void => {
+    session.press('h');
+    server().deliver(room);
+    session.frame({});
+  };
+  /** The server stops, which a client learns from the state of its socket. */
+  const lose = (): void => { server().state = 'error'; session.frame({}); };
+  /** Presses Enter, and waits out the handshake. */
+  const retry = async (): Promise<void> => { session.press('Enter'); await Promise.resolve(); await Promise.resolve(); };
+  return { session, server, servers, says, enter, lose, retry };
+}
+
+describe('losing the server', () => {
+  it('says so in the lobby', async () => {
+    const { enter, lose, says } = await connected();
+    enter();
+    expect(says('CONNECTION LOST')).toBe(false);
+    lose();
+    expect(says('CONNECTION LOST')).toBe(true);
+    expect(says('ENTER  RECONNECT')).toBe(true);
+  });
+
+  it('says so in a match, where every tick sends', async () => {
+    const { enter, server, lose, says, session } = await connected();
+    enter();
+    server().deliver(matchStart);
+    session.frame({});
+    expect(session.matchStart()).not.toBeNull();
+    lose();
+    expect(session.matchStart()).toBeNull();
+    expect(says('CONNECTION LOST')).toBe(true);
+  });
+
+  it('asks for the same room again on Enter', async () => {
+    const { enter, lose, retry, server, servers, session } = await connected();
+    enter();
+    lose();
+    await retry();
+    expect(servers).toHaveLength(2);
+    expect(session.phase).toBe('live');
+    expect(server().sent).toEqual([{ type: 'JOIN_ROOM', code: 'QRTZ' }]);
+  });
+
+  it('does not go back to an invited room that the player had left', async () => {
+    const { enter, lose, retry, server, session } = await connected('QRTZ');
+    enter();
+    session.press('Escape');
+    lose();
+    await retry();
+    expect(server().sent).toEqual([]);
+  });
+
+  it('leaves on Escape, and remembers that the invite was used', async () => {
+    const { enter, lose, session } = await connected('QRTZ');
+    enter();
+    lose();
+    expect(session.press('Escape')).toBe('leave');
+    expect(session.wasLive).toBe(true);
+  });
+});
