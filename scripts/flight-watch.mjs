@@ -1,4 +1,4 @@
-// Follows the newest flight-recorder log and prints one line per thing worth
+// Follows the flight-recorder logs in a directory and prints one line per thing worth
 // a human's (or a monitoring agent's) attention: alarms, uncaught errors,
 // page hellos and goodbyes, state transitions — and a HANG line of its own
 // when the beats stop mid-run, which is the one failure the page cannot
@@ -6,7 +6,9 @@
 // so the output volume is "events", not "telemetry".
 //
 // Usage: node scripts/flight-watch.mjs [logDir]   (default: _flightlogs)
-// Pairs with src/dev/flight-sink.ts, which writes what this reads.
+// Pairs with src/dev/flight-files.ts, which names what this reads: one file per
+// page load, so every open page is a file of its own and all of them are
+// followed. Each line starts with the first 8 characters of the page load id.
 
 import { openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,82 +26,100 @@ const RUNNING_STATES = ['playing', 'boss_fight'];
 
 const dir = process.argv[2] ?? '_flightlogs';
 
-let file = null;
-let offset = 0;
-let partial = '';
-let lastBeatSrv = 0;     // the last beat's OWN server timestamp, not read time
-let lastBeatVis = null;  // 'visible' | 'hidden' — a hidden tab beats ~1/min
-let lastState = null;    // pulse.state of the last beat
-let hangSaid = false;
+/** One entry per file, by name. Filled by the first poll that finds a file. */
+const followed = new Map();
+
+function follower(name, offset) {
+  return {
+    tag: /_([0-9A-Za-z-]{8})[0-9A-Za-z-]*\.jsonl$/.exec(name)?.[1] ?? '',
+    offset,
+    partial: '',
+    lastBeatSrv: 0,     // the last beat's OWN server timestamp, not read time
+    lastBeatVis: null,  // 'visible' | 'hidden' — a hidden tab beats ~1/min
+    lastState: null,    // pulse.state of the last beat
+    hangSaid: false,
+  };
+}
 
 function stamp() {
   return new Date().toTimeString().slice(0, 8);
 }
 
-function say(line) {
-  console.log(`[${stamp()}] ${line}`);
+function say(line, f) {
+  console.log(`[${stamp()}] ${f?.tag ? `${f.tag} ` : ''}${line}`);
 }
 
-/** The newest session file, or null while the sink has not written one. */
-function newestLog() {
+/** Every log with its size and last write; empty while the sink has written none. */
+function logs() {
   let names;
   try { names = readdirSync(dir).filter((n) => n.endsWith('.jsonl')); }
-  catch { return null; }
-  let best = null;
-  for (const n of names) {
-    const p = join(dir, n);
-    const m = statSync(p).mtimeMs;
-    if (best === null || m > best.m) best = { p, m };
-  }
-  return best === null ? null : best.p;
+  catch { return []; }
+  return names.flatMap((name) => {
+    const s = statSync(join(dir, name), { throwIfNoEntry: false });
+    return s === undefined ? [] : [{ name, size: s.size, mtimeMs: s.mtimeMs }];
+  });
 }
 
-function handle(rec) {
+/** Attaching replays the newest file from its start and takes every other one
+ * from its end. A file that appears later is read from its start. */
+function attach(found) {
+  const newest = found.reduce((a, b) => (b.mtimeMs > a.mtimeMs ? b : a));
+  for (const { name, size } of found) {
+    followed.set(name, follower(name, name === newest.name ? 0 : size));
+  }
+  say(`following ${join(dir, newest.name)}`);
+}
+
+function handle(rec, f) {
   const k = rec.kind;
   if (k === 'beat') {
-    lastBeatSrv = rec.srv ?? Date.now();
-    lastBeatVis = rec.vis ?? 'visible';
-    if (rec.pulse) lastState = rec.pulse.state;
-    if (hangSaid) { say('beats resumed'); hangSaid = false; }
+    f.lastBeatSrv = rec.srv ?? Date.now();
+    f.lastBeatVis = rec.vis ?? 'visible';
+    if (rec.pulse) f.lastState = rec.pulse.state;
+    if (f.hangSaid) { say('beats resumed', f); f.hangSaid = false; }
     for (const e of rec.events ?? []) {
-      if (e.source === 'transitionTo') say(`state ${e.message}`);
-      if (e.level === 'error') say(`ERROR ${e.source}: ${e.message}`);
+      if (e.source === 'transitionTo') say(`state ${e.message}`, f);
+      if (e.level === 'error') say(`ERROR ${e.source}: ${e.message}`, f);
     }
     return;
   }
   if (k === 'alarm') {
     const p = rec.pulse ?? {};
-    say(`ALARM ${rec.class} — state=${p.state} t=${p.t} held=${p.held} map=${p.map} char=${p.char}`);
+    say(`ALARM ${rec.class} — state=${p.state} t=${p.t} held=${p.held} map=${p.map} char=${p.char}`, f);
     return;
   }
-  if (k === 'err') { say(`UNCAUGHT ${rec.msg}`); return; }
-  if (k === 'hello') { say(`page connected: ${rec.href}`); lastState = null; return; }
-  if (k === 'bye') { say('page closed (clean goodbye)'); lastState = null; hangSaid = false; return; }
+  if (k === 'err') { say(`UNCAUGHT ${rec.msg}`, f); return; }
+  if (k === 'hello') { say(`page connected: ${rec.href}`, f); f.lastState = null; return; }
+  if (k === 'bye') { say('page closed (clean goodbye)', f); f.lastState = null; f.hangSaid = false; return; }
 }
 
 function readNew() {
-  const current = newestLog();
-  if (current === null) return;
-  if (current !== file) {
-    file = current;
-    offset = 0;
-    partial = '';
-    say(`following ${file}`);
+  const found = logs();
+  if (found.length === 0) return;
+  if (followed.size === 0) attach(found);
+  for (const { name, size } of found) {
+    if (!followed.has(name)) {
+      followed.set(name, follower(name, 0));
+      say(`following ${join(dir, name)}`);
+    }
+    const f = followed.get(name);
+    if (size > f.offset) readFrom(join(dir, name), size, f);
   }
-  const size = statSync(file).size;
-  if (size <= offset) return;
-  const fd = openSync(file, 'r');
-  const buf = Buffer.alloc(size - offset);
-  readSync(fd, buf, 0, buf.length, offset);
+}
+
+/** Handles what one file gained since the last read. */
+function readFrom(path, size, f) {
+  const fd = openSync(path, 'r');
+  const buf = Buffer.alloc(size - f.offset);
+  readSync(fd, buf, 0, buf.length, f.offset);
   closeSync(fd);
-  offset = size;
-  const text = partial + buf.toString('utf8');
-  const lines = text.split('\n');
-  partial = lines.pop() ?? '';
+  f.offset = size;
+  const lines = (f.partial + buf.toString('utf8')).split('\n');
+  f.partial = lines.pop() ?? '';
   for (const line of lines) {
     if (line.trim() === '') continue;
-    try { handle(JSON.parse(line)); }
-    catch { say(`unparsable line: ${line.slice(0, 80)}`); }
+    try { handle(JSON.parse(line), f); }
+    catch { say(`unparsable line: ${line.slice(0, 80)}`, f); }
   }
 }
 
@@ -125,11 +145,11 @@ function hangDue({ now, lastBeatSrv, lastBeatVis, lastState, hangSaid }) {
   return gap > HANG_AFTER_MS && gap < STALE_MS;
 }
 
-function checkHang() {
-  if (!hangDue({ now: Date.now(), lastBeatSrv, lastBeatVis, lastState, hangSaid })) return;
-  hangSaid = true;
-  const quiet = (Date.now() - lastBeatSrv) / 1000;
-  say(`HANG? no beat for ${quiet.toFixed(1)}s mid-run — main thread likely hung; last state=${lastState}`);
+function checkHang(f) {
+  if (!hangDue({ now: Date.now(), ...f })) return;
+  f.hangSaid = true;
+  const quiet = (Date.now() - f.lastBeatSrv) / 1000;
+  say(`HANG? no beat for ${quiet.toFixed(1)}s mid-run — main thread likely hung; last state=${f.lastState}`, f);
 }
 
 /** One runnable check for the freshness gate: `node flight-watch.mjs --selftest`. */
@@ -155,4 +175,4 @@ function selfTest() {
 if (process.argv.includes('--selftest')) selfTest();
 
 say(`watching ${dir} for flight logs`);
-setInterval(() => { readNew(); checkHang(); }, POLL_MS);
+setInterval(() => { readNew(); for (const f of followed.values()) checkHang(f); }, POLL_MS);

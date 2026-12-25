@@ -751,6 +751,25 @@ describe('receiving a flight record', () => {
     expect(written[0]?.['srv']).toBeGreaterThanOrEqual(before);
   });
 
+  it('keeps one file per page load, across a restart', async () => {
+    const beat = (cid: string) => post(JSON.stringify({ cid, kind: 'beat' }));
+    await beat('aaaaaaaa');
+    await beat('bbbbbbbb');
+    await server.close();
+    server = await startServer({ port: 0, flightDir: dir });
+    await beat('aaaaaaaa');
+
+    const names = (await readdir(dir)).sort();
+    expect(names).toHaveLength(2);
+    const ofA = names.find((n) => n.endsWith('_aaaaaaaa.jsonl')) as string;
+    expect((await readFile(join(dir, ofA), 'utf8')).trim().split('\n')).toHaveLength(2);
+  });
+
+  it('writes nothing outside the directory for a hostile page load id', async () => {
+    expect((await post(JSON.stringify({ cid: '../../escaped', kind: 'beat' }))).status).toBe(204);
+    expect(await readdir(dir)).toEqual([expect.stringMatching(/^session-[0-9TZ-]+\.jsonl$/)]);
+  });
+
   it('writes nothing at all until a record arrives', async () => {
     // A directory made at startup would appear beside every server anyone
     // ever starts, including each of the dozens this suite starts.
