@@ -189,9 +189,28 @@ export function stamp(payload: Record<string, unknown>): Record<string, unknown>
   return { cid: CLIENT_ID, ...payload };
 }
 
+/** What a record keeps of the page's query string. */
+const KEPT_QUERY = '?rec=1';
+
+/**
+ * One record as sent, with the page's query string taken out of every text.
+ *
+ * The notice says a play is published without a name, and `?name=` carries one.
+ * The build is one inlined page, so the address is in more than `hello.href`:
+ * every frame of a stack trace and the file of an error name it too.
+ */
+export function encodeRecord(
+  payload: Record<string, unknown>, page: { readonly search: string; readonly hash: string },
+): string {
+  if (page.search === '') return JSON.stringify(payload);
+  return JSON.stringify(payload, (_key, value: unknown) => (typeof value === 'string'
+    ? value.replaceAll(page.search + page.hash, KEPT_QUERY).replaceAll(page.search, KEPT_QUERY)
+    : value));
+}
+
 function send(payload: Record<string, unknown>, urgent = false): void {
   if (failures >= MAX_SEND_FAILURES) return;
-  const body = JSON.stringify(stamp(payload));
+  const body = encodeRecord(stamp(payload), location);
   // Read per send rather than once at module load: this module is imported by
   // tests in node, where there is no `location` to ask.
   const url = flightEndpoint(location);
