@@ -5908,7 +5908,9 @@ function updatePlayer(dt) {
 
   // ── Knight spear swing hit-detection ────────────────────────────────────
   // Double-strike spear swing: two quick hits, one in each half of the animation.
-  // Check both the tip and a mid-point so a crow can't slip through the shaft.
+  // Checked at points along the shaft so a crow can't slip through it. The Fire
+  // Sword is twice as long, so it takes more of them: with only the spear's
+  // two it misses whoever stands within 75 px of him.
   if (selectedChar === 'knight' && knightSpearSwing > 0) {
     const swingWas = knightSpearSwing;
     knightSpearSwing = Math.max(0, knightSpearSwing - dt);
@@ -5921,10 +5923,9 @@ function updatePlayer(dt) {
     const ang        = player.aimAngle;             // always world-space, no flip needed
     const tipX  = player.x + Math.cos(ang) * tipDist;
     const tipY  = player.y + Math.sin(ang) * tipDist;
-    const midX  = player.x + Math.cos(ang) * tipDist * 0.6;
-    const midY  = player.y + Math.sin(ang) * tipDist * 0.6;
-    const hitR2 = 22 * 22;
-    const inReach = (e) => dist2(tipX, tipY, e.x, e.y) < hitR2 || dist2(midX, midY, e.x, e.y) < hitR2;
+    const shaft = (fsActive ? [1, 0.8, 0.6, 0.45, 0.3] : [1, 0.6])
+      .map((along) => ({ x: player.x + (tipX - player.x) * along, y: player.y + (tipY - player.y) * along }));
+    const inReach = (e, radius = 22) => shaft.some((at) => dist2(at.x, at.y, e.x, e.y) < radius ** 2);
 
     for (let j = crows.length - 1; j >= 0; j--) {
       const c = crows[j];
@@ -5958,9 +5959,7 @@ function updatePlayer(dt) {
       events.emit({ type: 'MELEE_HIT', x: s.x, y: s.y, kind: 'spear', fire: fsActive });
     }
     // Boss: hit once in first half (phase 1), reset and hit again in second half (phase 2)
-    const canHitBoss = bossInPlay() && !boss.shield &&
-        (dist2(tipX, tipY, boss.x, boss.y) < CONFIG.bossHitRadius ** 2 ||
-         dist2(midX, midY, boss.x, boss.y) < CONFIG.bossHitRadius ** 2);
+    const canHitBoss = bossInPlay() && !boss.shield && inReach(boss, CONFIG.bossHitRadius);
 
     if (phase2 && knightSpearPhase2Hit === false && canHitBoss) {
       knightSpearPhase2Hit = true;
