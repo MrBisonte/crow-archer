@@ -7,35 +7,12 @@
  * here lands exactly one hit, so what is read off the pool is that hit.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { audio, removeWindow } from './counting-audio';
 import { mulberry32 } from '../sim/rng';
 import { stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 
-/**
- * Every sound the game starts, counted at the browser's end of the synth.
- *
- * Hoisted because game.js makes its AudioContext once, as it loads. The suite
- * runs in node, where there is none and the synth returns early. `window` exists
- * only for that load, so nothing else can mistake this for a browser.
- */
-const audio = vi.hoisted(() => {
-  const heard = { started: 0 };
-  class CountingContext {
-    state = 'running';
-    destination = {};
-    createBuffer(_channels: number, length: number) {
-      return { getChannelData: () => new Float32Array(length) };
-    }
-    createBufferSource() {
-      return { buffer: null, connect: () => {}, start: () => { heard.started += 1; } };
-    }
-  }
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true, value: { AudioContext: CountingContext },
-  });
-  return heard;
-});
-Reflect.deleteProperty(globalThis, 'window');
+removeWindow();
 
 interface Boss { kind: string; x: number; y: number; hp: number; shield?: boolean; dazeTimer: number; knockX: number; knockY: number }
 interface Body { x: number; y: number; swingCD: number; shotCD: number; guard: { kind: string } }
@@ -145,6 +122,33 @@ describe('an ally against a siege boss', () => {
       for (let shot = 0; shot < 3; shot++) arrowAt(b, {});
       expect(audio.started).toBe(3);
     } finally { clock.mockRestore(); }
+  });
+
+  it('is worth more against a boss the ranger has marked', () => {
+    const b = open(8, 'ranger');
+    g.setMomentum(1);
+    g.mark();
+    expect(g.rangerMark()).not.toBeNull();
+    const before = b.hp;
+    arrowAt(b, { allied: true, damage: 1 });
+    const crit = (g.config() as { rangerMarkCritMult: number }).rangerMarkCritMult;
+    expect(crit).toBeGreaterThan(1);
+    expect(before - b.hp).toBeCloseTo(worth() * crit, 6);
+  });
+
+  it('is worth more against a boss held in the net under HOLDFAST', () => {
+    const talents = g.talents() as { resetRun: () => void; sealCapstone: (id: string) => void };
+    talents.resetRun();
+    const b = open(8, 'ranger') as Boss & { netHold: number };
+    try {
+      talents.sealCapstone('holdfast');
+      b.netHold = 1;
+      const before = b.hp;
+      arrowAt(b, { allied: true, damage: 1 });
+      const held = (g.config() as { rangerHoldfastMult: number }).rangerHoldfastMult;
+      expect(held).toBeGreaterThan(1);
+      expect(before - b.hp).toBeCloseTo(worth() * held, 6);
+    } finally { talents.resetRun(); }
   });
 
   it('neither dazes nor shoves him, which is the hero\'s to do', () => {
