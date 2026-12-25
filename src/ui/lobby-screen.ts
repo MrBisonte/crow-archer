@@ -46,10 +46,10 @@ const ROW_BOX: Record<RowId, { readonly y: number; readonly h: number }> = {
   host: { y: 400, h: 110 },
   join: { y: 540, h: 110 },
   invite: { y: 176, h: 58 },
-  hero: { y: 610, h: 58 },
-  mode: { y: 680, h: 58 },
-  map: { y: 750, h: 58 },
-  win: { y: 820, h: 58 },
+  hero: { y: 594, h: 96 },
+  mode: { y: 700, h: 56 },
+  map: { y: 766, h: 56 },
+  win: { y: 832, h: 56 },
   ready: { y: 900, h: 76 },
 };
 const ROW_W = 1240;
@@ -131,7 +131,8 @@ function paintPressRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, loo
 }
 
 function paintValueRow(ctx: CanvasRenderingContext2D, row: MenuRow, r: Rect, look: Look): void {
-  const mid = r.y + r.h / 2;
+  const mid = row.note ? r.y + 30 : r.y + r.h / 2;
+  if (row.note) write(ctx, row.note, r.x + r.w / 2, r.y + r.h - 24, SMALL, QUIET);
   write(ctx, row.label, r.x + 24, mid, 32, QUIET, 'left');
   write(ctx, row.value, valueCentre(r), mid, 32, look.ink);
   if (row.use === 'locked') {
