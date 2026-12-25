@@ -43,7 +43,7 @@ import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
 import { ShotLaunches, type LastShot } from './shot-launches';
-import { StormCasts } from './storm-casts';
+import { StormCasts, isStorm } from './storm-casts';
 import { BlinkWatch } from './blink-watch';
 import { MatchCues, type MatchCue } from './match-cues';
 import { paintPowerDraw } from '../render/archer-fx';
@@ -240,7 +240,7 @@ export class MatchView {
   readonly #phases = new AbilityPhases();
   /** Which body fired each shot and when, for the release pose and the height it leaves at. */
   readonly #launches = new ShotLaunches();
-  /** Which blasts are storms, for how they are drawn. */
+  /** How long each storm has been on screen, for how it is drawn. */
   readonly #storms = new StormCasts();
   /** This client's own blink: null for every hero without one. */
   readonly #blink: BlinkWatch | null;
@@ -346,7 +346,6 @@ export class MatchView {
     // no cosmetics, so this is where a landed arrow becomes something visible.
     const fresh = this.#effects.observe(snap, this.#now(), (id) => this.#starts.find((s) => s.id === id)?.team);
     this.#cues.bodies(snap.entities, fresh);
-    this.#storms.observe(snap.entities, (id) => this.#starts.find((s) => s.id === id)?.character === 'wizard');
     this.#applyBlasts(snap);
     this.#applyBurns(snap);
     const acked = snap.acks.find((a) => a.id === this.#you)?.seq;
@@ -482,7 +481,7 @@ export class MatchView {
     }
     for (const e of visible) {
       if (e.kind === EntityKind.BLAST) {
-        if (this.#storms.has(e.id)) this.#drawStorm(e, now);
+        if (isStorm(e)) this.#drawStorm(e, now);
         else this.#drawBlast(e);
       }
       if (e.kind === EntityKind.BURN) this.#drawBurn(e);
@@ -527,7 +526,7 @@ export class MatchView {
       this.#cleared.add(e.id);
       const { radius } = unpackBlastState(e.state);
       this.#terrain.destroyArea(e.x, e.y, radius);
-      this.#cues.blast({ x: e.x, y: e.y, radius }, snap.tick, this.#storms.has(e.id) ? 'storm' : 'blast');
+      this.#cues.blast({ x: e.x, y: e.y, radius }, snap.tick, isStorm(e) ? 'storm' : 'blast');
     }
   }
 

@@ -63,7 +63,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r27 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 |
+| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 picked the storm size cut e6d378b |
 | `Player experience` | `refactor/storm-by-size` | Tell a storm from other blasts by its size | `finished` | `e6d378b` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. |
 | `Player experience` | `feat/lobby-join-sound` | A chime when a player comes into the room | `finished` | `424701f` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. Alex heard the chime. |
 
