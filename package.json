@@ -23,7 +23,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.1.5",
     "vite-plugin-singlefile": "^2.3.3",
-    "vitest": "^4.1.10"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "rot-js": "^2.2.1",
