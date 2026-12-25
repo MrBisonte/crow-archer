@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { INTRO_TICKS } from '../net/match-intro';
-import { EntityKind, type PlayerStart } from '../net/protocol';
+import { EntityKind, type PlayerStart, type Snapshot } from '../net/protocol';
 import type { Transport } from '../net/transport';
 import { Terrain } from '../sim/arena-map';
 import { BattleWorld } from '../sim/battle-world';
@@ -43,8 +43,11 @@ afterAll(() => { Reflect.deleteProperty(globalThis, 'document'); });
 const TICK_MS = 1000 / 60;
 const SEED = 7;
 
-/** A mage at `x`, `y` in the forest, his world and his screen, stepped together. */
-function mageAt(x: number, y: number) {
+/**
+ * A mage at `x`, `y` in the forest, his world and his screen, stepped together.
+ * What one sends the other arrives `lag` ticks later.
+ */
+function mageAt(x: number, y: number, lag = 0) {
   const starts: PlayerStart[] = [
     { id: 0, character: 'wizard', team: Team.A, x, y },
     { id: 1, character: 'archer', team: Team.B, x: 1700, y: 1000 },
@@ -61,10 +64,20 @@ function mageAt(x: number, y: number) {
     transport: { send: (m: { cmd: InputCommand }) => { sent = m.cmd; } } as unknown as Transport,
   });
   const body = () => world.snapshot().find((e) => e.id === 0)!;
-  const show = () => view.apply({
-    tick, entities: world.snapshot(), acks: [{ id: 0, seq: sent?.seq ?? 0 }], scores: { a: 0, b: 0 },
-  });
+  /** Commands on their way to the server, and snapshots on their way back. */
+  const up: { due: number; cmd: InputCommand }[] = [];
+  const down: { due: number; snap: Snapshot }[] = [];
+  /** The newest command the server has, which is the only one it runs. */
+  let latest: InputCommand | undefined;
+  let heldUpTo = 0;
+  const show = (): void => {
+    const acks = [{ id: 0, seq: latest?.seq ?? 0 }];
+    down.push({ due: tick + lag, snap: { tick, entities: world.snapshot(), acks, scores: { a: 0, b: 0 } } });
+    while (down[0] && down[0].due <= tick) view.apply(down.shift()!.snap);
+  };
   show();
+  /** Holds every command sent in the next `ticks` back, to arrive in one burst. */
+  const stall = (ticks: number): void => { heldUpTo = tick + ticks; };
   /** Runs `ticks` with `keys` held, aiming `dx`, `dy` from the body. */
   const run = (ticks: number, keys: Record<string, boolean> = {}, dx = 300, dy = 0): void => {
     for (let i = 0; i < ticks; i++) {
@@ -74,7 +87,9 @@ function mageAt(x: number, y: number) {
       const at = body();
       sent = undefined;
       view.frame(keys, { x: at.x + dx, y: at.y + dy + HUD_HEIGHT, fire: false, special: false });
-      if (sent) world.step(1 / 60, new Map([[0, sent as InputCommand]]));
+      if (sent) up.push({ due: Math.max(tick + lag, heldUpTo), cmd: sent });
+      while (up[0] && up[0].due <= tick) latest = up.shift()!.cmd;
+      if (latest) world.step(1 / 60, new Map([[0, latest]]));
       tick++;
       show();
     }
@@ -86,7 +101,7 @@ function mageAt(x: number, y: number) {
     for (let r = 0; r < map.rows; r++) for (let c = 0; c < map.cols; c++) if (map.get(r, c) !== view.ground.map.get(r, c)) n++;
     return n;
   };
-  return { run, body, differ, radii, words, placed, held: () => sent !== undefined && hasButton(sent, Button.SNIPE) };
+  return { run, stall, body, differ, radii, words, placed, held: () => sent !== undefined && hasButton(sent, Button.SNIPE) };
 }
 
 /** An open spot in the forest with cover within `near` of it and room to blink right. */
@@ -155,6 +170,34 @@ describe('the mage in a match', () => {
     expect(mage.words.find((w) => w.startsWith('HP'))).toContain('BLINK READY');
     mage.run(90, {}, -300);
     expect(mage.words).not.toContain('NOWHERE TO LAND');
+  });
+
+  it('starts the count again for a blink pressed just before the screen says ready', () => {
+    const at = spotByCover(DYNAMITE_BLAST_RADIUS);
+    const mage = mageAt(at.x, at.y, 3);
+    const line = () => mage.words.find((w) => w.startsWith('HP')) ?? '';
+    mage.run(8);
+    mage.run(12, { Shift: true });
+    for (let i = 0; i < 400 && !line().includes('BLINK 1'); i++) mage.run(1);
+    mage.run(57);
+    expect(line()).toContain('BLINK 1');
+    const from = mage.body().x;
+    mage.run(12, { Shift: true }, -300);
+    expect(from - mage.body().x).toBeGreaterThan(100);
+    expect(line()).toContain('BLINK 6');
+  });
+
+  it('does not blame the ground for a tap the server never ran', () => {
+    const at = spotByCover(DYNAMITE_BLAST_RADIUS);
+    const mage = mageAt(at.x, at.y);
+    mage.run(2);
+    const from = mage.body().x;
+    mage.stall(8);
+    mage.run(3, { Shift: true });
+    const said: string[] = [];
+    for (let i = 0; i < 20; i++) { mage.run(1); said.push(...mage.words); }
+    expect(mage.body().x).toBe(from);
+    expect(said).not.toContain('NOWHERE TO LAND');
   });
 
   it('puts no blast on the wire for a pulse that breaks no ground', () => {

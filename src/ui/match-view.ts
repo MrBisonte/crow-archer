@@ -343,7 +343,7 @@ export class MatchView {
     this.#applyBurns(snap);
     const acked = snap.acks.find((a) => a.id === this.#you)?.seq;
     if (acked !== undefined) {
-      this.#blink?.answered(acked, unpackPlayerState(this.#ownState()).ability, this.#now());
+      this.#blink?.answered(acked, unpackPlayerState(this.#ownState()), snap.tick, this.#now());
     }
   }
 
@@ -405,7 +405,7 @@ export class MatchView {
     const cmd = this.#input.sample();
     try {
       this.#transport.send({ type: 'INPUT', cmd });
-      this.#blink?.sent(cmd.seq, hasButton(cmd, Button.SNIPE), this.#now());
+      this.#blink?.sent(cmd.seq, hasButton(cmd, Button.SNIPE), this.#latest?.tick ?? 0);
       this.#predictor.predict(cmd);
     } catch {
       // A closed socket is the session's business, not every tick's
@@ -952,7 +952,7 @@ export class MatchView {
   /** The blink's own readout, beside the storm's: ready, or the seconds left. */
   #blinkHudText(): string {
     if (!this.#blink) return '';
-    const left = this.#blink.secsLeft(this.#now());
+    const left = this.#blink.secsLeft(this.#latest?.tick ?? 0);
     return left > 0 ? `  BLINK ${left}` : '  BLINK READY';
   }
 
