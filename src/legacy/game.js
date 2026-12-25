@@ -25,6 +25,7 @@ import {
 } from '../sim/towers';
 import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
+import { leadHeading } from '../sim/lead-shot';
 import { escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
@@ -521,6 +522,9 @@ const CONFIG = {
   darkArcherContactDamage: 1,     // weak up close — an archer that got caught
   darkArcherVolleyInterval: 2.2, darkArcherVolleyCount: 3,
   darkArcherVolleySpread: Math.PI / 14, darkArcherBoltSpeed: 380, darkArcherBoltDamage: 1,
+  // How far ahead of a running hero he aims, 0 to 1, and how close he circles.
+  // The pace preset owns both.
+  darkArcherLead: 0.5, darkArcherOrbitRadius: 150,
   // Secondary, on its own cooldown alongside the volley: a lobbed bomb that
   // detonates in a radius, the same bow-and-dynamite split the real archer
   // carries.
@@ -1129,7 +1133,7 @@ const CONFIG = {
  * the same cadence, up to the same cap. A first cut tuned those down and the
  * easier rungs came out boring rather than kinder, which is the whole lesson:
  * what was making the game unwinnable was never how many crows there were, it
- * was what happened when one noticed you. So the rows below differ on five
+ * was what happened when one noticed you. So the rows below differ on six
  * things and the crowd is not one of them:
  *
  *   - how fast a crow that has seen you closes, normal and white
@@ -1139,6 +1143,11 @@ const CONFIG = {
  *   - `handicap` and `playerHitFlashSecs`, which are about surviving the hit
  *     rather than about avoiding it
  *   - how long the crow king opens untouchable (`bossShieldInitialDuration`)
+ *   - how the dark archer aims: how far ahead of a running hero
+ *     (`darkArcherLead`) and from how close (`darkArcherOrbitRadius`)
+ *
+ * The dark archer is the one place `nightmare` is harder than the game that
+ * shipped. Calm keeps his old aim and his old distance.
  *
  * The white crow is the figure that mattered. At 300 it is faster than every
  * hero on the roster -- the ranger is quickest at 250 and the knight slowest at
@@ -1169,18 +1178,22 @@ const PACE_PRESETS = {
   //                crows  every  cap  | the chase: normal, white, how long, how much worse it gets
   //                                   | the answer: in flight, arrows, charges, refill
   //                                   | the mistake: rubber band, i-frames | the wait: his opening shield
+  //                                   | the dark archer: how far he leads, how close he circles
   calm:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 150, whiteCrowPassiveSpeed:  90, whiteCrowAggroSpeed: 190, crowAggroTimeout: 3.5, crowAggroMultCap: 1,
                maxArrowsInFlight: 5, baseArrows: 18, baseDynamites: 5, arrowRestore: 6,
-               handicap: 60, playerHitFlashSecs: 0.5, bossShieldInitialDuration: 3 },
+               handicap: 60, playerHitFlashSecs: 0.5, bossShieldInitialDuration: 3,
+               darkArcherLead: 0, darkArcherOrbitRadius: 180 },
   fast:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 175, whiteCrowPassiveSpeed: 105, whiteCrowAggroSpeed: 240, crowAggroTimeout: 5,   crowAggroMultCap: 1.5,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
-               handicap: 30, playerHitFlashSecs: 0.4, bossShieldInitialDuration: 3 },
+               handicap: 30, playerHitFlashSecs: 0.4, bossShieldInitialDuration: 3,
+               darkArcherLead: 0.5, darkArcherOrbitRadius: 150 },
   nightmare: { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 200, whiteCrowPassiveSpeed: 120, whiteCrowAggroSpeed: 300, crowAggroTimeout: 7,   crowAggroMultCap: 2,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
-               handicap:  0, playerHitFlashSecs: 0.3, bossShieldInitialDuration: 10 },
+               handicap:  0, playerHitFlashSecs: 0.3, bossShieldInitialDuration: 10,
+               darkArcherLead: 1, darkArcherOrbitRadius: 120 },
 };
 
 /**
@@ -1228,6 +1241,8 @@ function applyPace(name) {
   // Time in which no shot can land. The easier rungs cut it; nightmare keeps
   // the wait it shipped with, like every other figure it holds.
   CONFIG.bossShieldInitialDuration = preset.bossShieldInitialDuration;
+  CONFIG.darkArcherLead        = preset.darkArcherLead;
+  CONFIG.darkArcherOrbitRadius = preset.darkArcherOrbitRadius;
   // The ranger's ceiling has to sit above the archer's cap, or it becomes the
   // tighter of the two and paces him again -- which is the bug the magazine
   // replaced, arriving from the other side. Checked here because a preset is
@@ -9303,6 +9318,8 @@ function spawnBoss() {
     boss = {
       ...common, shield: false,
       volleyCD: CONFIG.darkArcherVolleyInterval, volley: Volley.NONE_YET,
+      // Where the hero stood on his last step, and the velocity read from it.
+      heroAt: { x: player.x, y: player.y }, heroVelocity: { x: 0, y: 0 },
       bombCD: CONFIG.darkArcherBombInterval,
       skeletonCD: CONFIG.darkArcherSkeletonInterval,
     };
@@ -9677,6 +9694,7 @@ function updateBoss(dt) {
   // and none of what follows: no shield window, no orbit, no volleys.
   if (boss.kind === 'minotaur') { updateMinotaur(dt); return; }
   if (boss.kind === 'commander') { updateCommander(dt); return; }
+  if (boss.kind === 'dark_archer') watchHero(boss, dt);
 
   // ── Shield phase machine — crow king only ────────────────────────────────
   // Rolling 30s window: reset shield-use counter each window
@@ -9730,8 +9748,10 @@ function updateBoss(dt) {
           if (dist2(boss.x, boss.y, player.x, player.y) < CONFIG.bossScreechRange**2) damagePlayer(1);
         }
       } else if (boss.kind === 'dark_archer' && boss.bstate === 'orbit') {
-        boss.volleyCD -= dt;
-        if (boss.volleyCD <= 0) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; boss.volley = Volley.LOOSED; fireBossVolley(); }
+        // Drawn and waiting at zero: he looses only when he can see the hero,
+        // so a volley is never spent on the rock between them.
+        boss.volleyCD = Math.max(0, boss.volleyCD - dt);
+        if (boss.volleyCD <= 0 && seesPlayerFrom(boss.x, boss.y, Infinity)) { boss.volleyCD = CONFIG.darkArcherVolleyInterval; boss.volley = Volley.LOOSED; fireBossVolley(); }
         boss.bombCD -= dt;
         if (boss.bombCD <= 0) { boss.bombCD = CONFIG.darkArcherBombInterval; fireBossBomb(); }
         boss.skeletonCD -= dt;
@@ -9755,11 +9775,12 @@ function updateBoss(dt) {
 
     if (boss.bstate === 'orbit') {
       boss.stateTimer += dt;
-      const angSpd = CONFIG.bossOrbitSpeed * bossSpeedMod() / CONFIG.bossOrbitRadius;
+      const orbitRadius = boss.kind === 'dark_archer' ? CONFIG.darkArcherOrbitRadius : CONFIG.bossOrbitRadius;
+      const angSpd = CONFIG.bossOrbitSpeed * bossSpeedMod() / orbitRadius;
       boss.orbitAngle += angSpd * dt;
       // Close the gap to the target radius instead of snapping onto it — see enterOrbit.
       const radiusDecay = Math.exp(-dt / CONFIG.bossOrbitRadiusEaseTau);
-      boss.orbitRadius = CONFIG.bossOrbitRadius + (boss.orbitRadius - CONFIG.bossOrbitRadius) * radiusDecay;
+      boss.orbitRadius = orbitRadius + (boss.orbitRadius - orbitRadius) * radiusDecay;
       boss.x = Math.max(CONFIG.bossRadius, Math.min(CONFIG.canvasW - CONFIG.bossRadius, player.x + Math.cos(boss.orbitAngle) * boss.orbitRadius));
       boss.y = Math.max(CONFIG.bossRadius, Math.min(CONFIG.rows * CONFIG.tileSize - CONFIG.bossRadius, player.y + Math.sin(boss.orbitAngle) * boss.orbitRadius));
       if (dist2(boss.x, boss.y, player.x, player.y) < CONFIG.bossRadius*CONFIG.bossRadius) { damagePlayer(contactDamage); events.emit({ type: 'BOSS_CONTACT' }); }
@@ -9808,12 +9829,24 @@ function updateBoss(dt) {
 }
 
 /**
- * The dark archer's ranged attack: a narrow spread of magic bolts aimed at
- * the player's current position. Pushed onto the shared hostileBolts array
+ * Notes how fast the hero is moving, for a shot that aims ahead of him.
+ *
+ * Read off the ground he covered rather than off the keys, so a hero pushing
+ * into a wall counts as standing still, which he is.
+ */
+function watchHero(b, dt) {
+  b.heroVelocity = { x: (player.x - b.heroAt.x) / dt, y: (player.y - b.heroAt.y) / dt };
+  b.heroAt = { x: player.x, y: player.y };
+}
+
+/**
+ * The dark archer's ranged attack: a narrow spread of magic bolts aimed ahead
+ * of a running hero, by as much as the pace preset's `darkArcherLead` says.
+ * Pushed onto the shared hostileBolts array
  * — see its declaration for why that is not the player's arrows.
  */
 function fireBossVolley() {
-  const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
+  const ang = leadHeading(boss, boss.heroAt, boss.heroVelocity, CONFIG.darkArcherBoltSpeed, CONFIG.darkArcherLead);
   const count = CONFIG.darkArcherVolleyCount, half = (count - 1) / 2;
   for (let i = 0; i < count; i++) {
     const a = ang + (i - half) * CONFIG.darkArcherVolleySpread;
@@ -9831,7 +9864,7 @@ function fireBossVolley() {
  * The dark archer's secondary: a slow lobbed bomb that detonates in a radius
  * at the end of its fuse, on its own cooldown alongside the volley — the
  * same bow-and-dynamite split the real archer's kit has. Aimed at the
- * player's position at throw time, same as the volley and the ice bolt;
+ * player's position at throw time, same as the ice bolt; unlike the volley,
  * it does not lead the target.
  */
 function fireBossBomb() {

@@ -119,6 +119,11 @@ describe('the dark archer', () => {
 
   it('shows the release on the step a volley flies', () => {
     const boss = drawing();
+    // He looses only when he can see the hero, so he stands on open ground.
+    clearArena();
+    const hero = g.player() as unknown as { x: number; y: number };
+    boss.x = hero.x + 100;
+    boss.y = hero.y;
     boss.volleyCD = 1e-6;
     stepPast(1);
     expect(g.bossPoseKey()).toBe('attack3');
