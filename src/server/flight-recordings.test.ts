@@ -20,7 +20,9 @@ let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'crow-recordings-')); });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
-/** Sets the last write of a recording to `age` before NOW. */
+/** Sets the last write of a recording to `age` before NOW. Whole seconds only:
+ * a file time is set as a fraction of a second, and Linux can read one back a
+ * millisecond early. */
 const setAge = (name: string, age: number) =>
   utimes(join(dir, name), new Date(NOW - age), new Date(NOW - age));
 
@@ -54,7 +56,7 @@ describe('listRecordings', () => {
   });
 
   it('closes a recording 60 minutes after its last write', async () => {
-    await record('a\n', CLOSED_AFTER_MS - 1);
+    await record('a\n', CLOSED_AFTER_MS - 1000);
     expect((await listRecordings(dir, NOW))[0]?.closed).toBe(false);
     await setAge(NAME, CLOSED_AFTER_MS);
     expect((await listRecordings(dir, NOW))[0]?.closed).toBe(true);
@@ -118,7 +120,7 @@ describe('deleteCopied', () => {
   const confirm = (text: string) => confirmCopy(dir, NAME, sha(text));
 
   it('deletes a recording that is old and confirmed, and its confirmation', async () => {
-    await record('a\n', KEEP_MS + 1);
+    await record('a\n', KEEP_MS + 1000);
     await confirm('a\n');
     expect(await deleteCopied(dir, NOW)).toEqual({ deleted: [NAME], failed: [] });
     expect(await readdir(dir)).toEqual([]);
@@ -134,15 +136,15 @@ describe('deleteCopied', () => {
     await record('a\n', KEEP_MS + DAY_MS);
     await confirm('a\n');
     await appendFile(join(dir, NAME), 'b\n');
-    await setAge(NAME, KEEP_MS + 1);
+    await setAge(NAME, KEEP_MS + 1000);
     expect((await deleteCopied(dir, NOW)).deleted).toEqual([]);
     expect(await recordingsLeft()).toEqual([NAME]);
   });
 
   it('keeps a recording whose content changed at the same size and time', async () => {
-    await record('a\n', KEEP_MS + 1);
+    await record('a\n', KEEP_MS + 1000);
     await confirm('a\n');
-    await record('b\n', KEEP_MS + 1);
+    await record('b\n', KEEP_MS + 1000);
     expect((await deleteCopied(dir, NOW)).deleted).toEqual([]);
   });
 
@@ -154,13 +156,13 @@ describe('deleteCopied', () => {
   });
 
   it('keeps an old recording whose confirmation is damaged', async () => {
-    await record('a\n', KEEP_MS + 1);
+    await record('a\n', KEEP_MS + 1000);
     await writeFile(join(dir, `${NAME}.copied`), '{"sha256":');
     expect((await deleteCopied(dir, NOW)).deleted).toEqual([]);
   });
 
   it('applies the same rule to a recording with the old name', async () => {
-    await record('a\n', KEEP_MS + 1, OLD_NAME);
+    await record('a\n', KEEP_MS + 1000, OLD_NAME);
     expect((await deleteCopied(dir, NOW)).deleted).toEqual([]);
     await confirmCopy(dir, OLD_NAME, sha('a\n'));
     expect((await deleteCopied(dir, NOW)).deleted).toEqual([OLD_NAME]);
