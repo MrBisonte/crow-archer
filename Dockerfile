@@ -7,6 +7,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# The commit a recording names as its build. .dockerignore keeps .git out and
+# this image has no git, so the deploy passes it in:
+#   fly deploy --build-arg GIT_COMMIT=$(git rev-parse --short=7 HEAD)
+# Without it the build still passes, and recordings say `+unknown`.
+ARG GIT_COMMIT
 RUN npm run build && npm run build:server
 
 FROM node:22-alpine

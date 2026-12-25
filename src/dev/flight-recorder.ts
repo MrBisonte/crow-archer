@@ -30,6 +30,12 @@ import { log } from '../sim/log';
 import type { LogEvent } from '../sim/log';
 
 import { flightEndpoint } from './flight-path';
+import {
+  NOTICE_VERSION, noticeFontPx, recordingCode, showRecordingNotice,
+} from './recording-notice';
+
+/** The build this page came from. vite.config.ts injects it. */
+declare const __BUILD_ID__: string;
 
 /** What `devHooks.pulse()` answers once a beat: the run's vitals in one read. */
 export interface Pulse {
@@ -127,6 +133,8 @@ const MAX_EVENTS_PER_BEAT = 400;
 const MAX_SEND_FAILURES = 5;
 
 let started = false;
+/** Set by startFlightRecorder, before the first record is sent. */
+let updateNotice: (state: string | null, visibleMs: number) => void = () => {};
 let hooks: GameHooks | null = null;
 let lastEventId = 0;
 let rafCount = 0;
@@ -150,12 +158,13 @@ function drain(): readonly LogEvent[] {
  * `crypto.randomUUID` needs a secure context, which localhost is, but a plain
  * http:// LAN address is not. The fallback keeps the recorder working there
  * rather than throwing on boot in the one situation you most want telemetry.
+ * It is random from its first character, because the first 8 are the code a
+ * player quotes to have a recording deleted.
  */
 export function mintClientId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `cid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** This page load's id, fixed for as long as the page lives. */
@@ -218,8 +227,10 @@ function raise(kind: AlarmClass, cur: Pulse, h: GameHooks): void {
 
 function watch(): void {
   const h = gameHooks();
-  if (h === null) return;
+  const visibleMs = document.visibilityState === 'visible' ? WATCH_MS : 0;
+  if (h === null) { updateNotice(null, visibleMs); return; }
   const cur = h.pulse();
+  updateNotice(cur.state, visibleMs);
   const ticked = rafCount > rafSeen;
   rafSeen = rafCount;
   const alarm = classify(lastSample, cur, ticked, document.visibilityState === 'visible');
@@ -264,9 +275,22 @@ function installErrorHooks(): void {
   });
 }
 
+/** The first record of a page load. */
+export function helloPayload(
+  page: { readonly href: string; readonly ua: string; readonly dpr: number },
+  wall: number,
+): Record<string, unknown> {
+  return { kind: 'hello', wall, ...page, build: __BUILD_ID__, notice: NOTICE_VERSION };
+}
+
 export function startFlightRecorder(): void {
   if (started) return;
   started = true;
+  // First, and allowed to throw: a page that cannot show the notice must not
+  // record, and nothing has been sent or hooked at this point.
+  updateNotice = showRecordingNotice(
+    document, recordingCode(CLIENT_ID), noticeFontPx(innerWidth, screen.width),
+  );
   installErrorHooks();
   // Debug is the floor a human testing session wants — src/sim/log.ts says so
   // — and it is what makes the per-second trace summary and the EventBus feed
@@ -284,8 +308,7 @@ export function startFlightRecorder(): void {
   requestAnimationFrame(tick);
   setInterval(watch, WATCH_MS);
   setInterval(beat, BEAT_MS);
-  send({
-    kind: 'hello', wall: Date.now(), href: location.href,
-    ua: navigator.userAgent, dpr: devicePixelRatio,
-  });
+  send(helloPayload(
+    { href: location.href, ua: navigator.userAgent, dpr: devicePixelRatio }, Date.now(),
+  ));
 }

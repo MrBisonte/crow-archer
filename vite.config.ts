@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 import { WS_PATH } from './src/net/protocol';
+import { version } from './package.json';
+import { buildId, gitCommit } from './src/dev/build-id';
 import { flightSink } from './src/dev/flight-sink';
 
 /** Where `npm run server` listens, which is what the dev proxy forwards to. */
@@ -11,6 +13,10 @@ const SERVER_PORT = 8082;
 // "download one file and play" property with no network access at runtime.
 export default defineConfig({
   plugins: [viteSingleFile(), flightSink()],
+  // Read by src/dev/flight-recorder.ts, which sends it as `hello.build`.
+  define: {
+    __BUILD_ID__: JSON.stringify(buildId(version, process.env['GIT_COMMIT'], gitCommit)),
+  },
   server: {
     port: 8081,
     // In production one process serves the page and the socket, so the client

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { FLIGHT_PATH, flightEndpoint } from './flight-path';
-import { classify, clientId, mintClientId, stamp } from './flight-recorder';
+import { classify, clientId, helloPayload, mintClientId, stamp } from './flight-recorder';
 import type { Pulse } from './flight-recorder';
 
 /** A healthy mid-brawl sample; each case states only what it breaks. */
@@ -103,6 +103,19 @@ describe('where the recorder posts', () => {
   });
 });
 
+describe('the hello record', () => {
+  const hello = helloPayload({ href: 'https://example.test/?rec=1', ua: 'agent', dpr: 2 }, 42);
+
+  it('carries the build and the version of the notice the player saw', () => {
+    expect(hello).toMatchObject({ kind: 'hello', wall: 42, notice: 1 });
+    expect(hello['build']).toMatch(/^\d+\.\d+\.\d+\+([0-9a-f]{7}|unknown)$/);
+  });
+
+  it('keeps the fields older readers use', () => {
+    expect(hello).toMatchObject({ href: 'https://example.test/?rec=1', ua: 'agent', dpr: 2 });
+  });
+});
+
 describe('the page load id', () => {
   it('mints a fresh id every time it is asked', () => {
     expect(mintClientId()).not.toBe(mintClientId());
@@ -110,6 +123,19 @@ describe('the page load id', () => {
 
   it('mints something non-empty', () => {
     expect(mintClientId().length).toBeGreaterThan(8);
+  });
+
+  it('starts with 8 random characters where crypto.randomUUID is missing', () => {
+    // A plain http:// LAN page has no randomUUID. Its recording code is the
+    // first 8 characters, so a time stamp there gives two players one code.
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const codes = new Set(Array.from({ length: 50 }, () => mintClientId().slice(0, 8)));
+      expect(codes.size).toBe(50);
+      expect(mintClientId()).toMatch(/^[0-9A-Za-z-]{8,64}$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('holds one id for the life of the page', () => {
