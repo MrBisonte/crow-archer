@@ -32,6 +32,7 @@ import { BattleWorld } from '../sim/battle-world';
 import { noiseFor } from '../sim/noise';
 import type { WorldFactory } from '../sim/world';
 import { FileClientPage, type ClientPage } from './client-page';
+import { FlightBudget, senderOf } from './flight-budget';
 import { answerRecordings, isRecordingsPath } from './flight-read-routes';
 import { deleteCopied } from './flight-recordings';
 import { checkStorage, storageGuard, webhookNotifier, type Notify }
@@ -152,7 +153,7 @@ export interface ServerOptions {
    * Where flight records are appended. Injected for the same reason again: a
    * test needs a directory it owns. The deployment passes a volume mount.
    */
-  flightDir?: string;
+  flightDir?: string | undefined;
   /**
    * Whether the volume has room for another record. Injected so a test can say
    * "full" without filling a disk.
@@ -165,6 +166,13 @@ export interface ServerOptions {
    * FLIGHT_READ_KEY; without it those routes answer 503.
    */
   flightReadKey?: string | undefined;
+  /**
+   * The header in which a proxy names the client's address. Without it the
+   * address is the socket's, which behind a proxy is the proxy's own.
+   */
+  clientAddressHeader?: string | undefined;
+  /** Page load files at a time. Injected so a test can reach the limit. */
+  maxPageLoads?: number;
   /** The clock for recordings: receive times, ages and cleanup. */
   now?: () => number;
 }
@@ -227,7 +235,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
 
   const flightDir = options.flightDir ?? DEFAULT_FLIGHT_DIR;
   const now = options.now ?? Date.now;
-  const flightLog = openFlightLog(flightDir, now());
+  const flightLog = openFlightLog(flightDir, now(), options.maxPageLoads);
+  const flightBudget = new FlightBudget();
   const readOptions = { dir: flightDir, key: options.flightReadKey, now };
 
   // One tab left open writes a record a second, about 86 MB a day, and a full
@@ -263,6 +272,15 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   // hold a test suite open for a day.
   firstCheck.unref();
   dailyCheck.unref();
+
+  /** Who a request counts against in the hourly limits. */
+  const senderFor = (req: IncomingMessage): string => {
+    const header = options.clientAddressHeader;
+    // The last one, which is the proxy's: what a client sent comes before it.
+    const named = header === undefined
+      ? undefined : req.headers[header]?.toString().split(',').at(-1)?.trim();
+    return senderOf(named || (req.socket.remoteAddress ?? ''));
+  };
 
   /**
    * Takes one flight record from the page (src/dev/flight-recorder.ts).
@@ -307,6 +325,10 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
         // than blaming the disk, and before writing, which is the point.
         if (!await flightAccepts()) {
           res.writeHead(507, cors).end();
+          return;
+        }
+        if (!flightBudget.takes(senderFor(req), record, receivedAt)) {
+          res.writeHead(429, cors).end();
           return;
         }
         return flightLog.append(record, receivedAt).then(
@@ -566,20 +588,25 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   });
 }
 
+/** How the deployment, or a shell, configures the server. */
+export function optionsFromEnv(env: NodeJS.ProcessEnv): ServerOptions {
+  return {
+    // PORT is what every host this deploys to assigns, so it is read and not
+    // configured. 8082 is the local default the client falls back to.
+    port: Number(env['PORT'] ?? 8082),
+    // FLIGHT_LOG_DIR is a volume mount in the deployment so a restart does not
+    // take the log with it; unset, records land where the dev sink's do.
+    flightDir: env['FLIGHT_LOG_DIR'],
+    flightReadKey: env['FLIGHT_READ_KEY'],
+    clientAddressHeader: env['CLIENT_ADDRESS_HEADER'],
+  };
+}
+
 // Run only when invoked directly, so importing this file in a test is free.
 // pathToFileURL rather than string building: a Windows path becomes
 // file:///C:/... with three slashes, which no hand-rolled template gets right.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // PORT is what every host this deploys to assigns, so it is read and not
-  // configured. 8082 is the local default the client falls back to.
-  const port = Number(process.env['PORT'] ?? 8082);
-  // FLIGHT_LOG_DIR is a volume mount in the deployment so a restart does not
-  // take the log with it; unset, records land where the dev sink's do.
-  void startServer({
-    port,
-    flightDir: process.env['FLIGHT_LOG_DIR'],
-    flightReadKey: process.env['FLIGHT_READ_KEY'],
-  }).then((server) => {
+  void startServer(optionsFromEnv(process.env)).then((server) => {
     process.stdout.write(`crow-archer on http://localhost:${server.port} (socket ${WS_PATH})\n`);
   });
 }

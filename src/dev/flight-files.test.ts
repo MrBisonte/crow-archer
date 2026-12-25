@@ -1,10 +1,10 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { openFlightLog } from './flight-files';
+import { CLOSED_AFTER_MS, openFlightLog } from './flight-files';
 
 const CID = '06c7a45a-a550-468f-836b-729691f60b54';
 const START = Date.parse('2026-12-25T00:00:00.000Z');
@@ -46,6 +46,49 @@ describe('openFlightLog', () => {
     await openFlightLog(dir, FIRST + 5000).append({ line: 'b', cid: CID }, FIRST + 6000);
     expect(await files()).toEqual([PER_LOAD]);
     expect(await text(PER_LOAD)).toBe('a\nb\n');
+  });
+
+  describe('a page load whose file is closed', () => {
+    const LATER = FIRST + 1000 + CLOSED_AFTER_MS;
+    const SECOND = `session-2026-12-25T02-02-04-456Z_${CID}.jsonl`;
+
+    it('gets a new file, and the closed one stays as it is', async () => {
+      const log = openFlightLog(dir, START);
+      await log.append({ line: 'a', cid: CID }, FIRST);
+      await log.append({ line: 'b', cid: CID }, FIRST + 1000);
+      await log.append({ line: 'c', cid: CID }, LATER);
+      await log.append({ line: 'd', cid: CID }, LATER + 1);
+      expect(await files()).toEqual([PER_LOAD, SECOND]);
+      expect(await text(PER_LOAD)).toBe('a\nb\n');
+      expect(await text(SECOND)).toBe('c\nd\n');
+    });
+
+    it('keeps the file it has up to the last moment', async () => {
+      const log = openFlightLog(dir, START);
+      await log.append({ line: 'a', cid: CID }, FIRST + 1000);
+      await log.append({ line: 'b', cid: CID }, LATER - 1);
+      expect(await files()).toHaveLength(1);
+    });
+
+    it('is told from the file time after a restart', async () => {
+      await writeFile(join(dir, PER_LOAD), 'a\n');
+      await utimes(join(dir, PER_LOAD), new Date(FIRST + 1000), new Date(FIRST + 1000));
+      await openFlightLog(dir, START).append({ line: 'b', cid: CID }, LATER);
+      expect(await files()).toEqual([PER_LOAD, SECOND]);
+    });
+
+    it('counts both files toward the limit, until the old one is forgotten', async () => {
+      const log = openFlightLog(dir, START, 2);
+      await log.append({ line: 'a', cid: CID }, FIRST + 1000);
+      await log.append({ line: 'b', cid: CID }, LATER);
+      await log.append({ line: 'c', cid: 'cccccccc' }, LATER);
+      expect(await text(PER_PROCESS)).toBe('c\n');
+      log.forget(PER_LOAD.replace('03-456Z', '04-456Z'));
+      await log.append({ line: 'd', cid: CID }, LATER + 1);
+      await log.append({ line: 'e', cid: 'cccccccc' }, LATER);
+      expect(await text(SECOND)).toBe('b\nd\n');
+      expect(await files()).toHaveLength(4);
+    });
   });
 
   it.each([

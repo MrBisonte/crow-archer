@@ -188,7 +188,10 @@ Component notes, top to bottom:
 A sink writes one file per page load, `session-<first record>_<cid>.jsonl`.
 `<first record>` is the receive time of its first record in ISO format, with
 `:` and `.` replaced by `-`. `<cid>` is the page load id. A page load that
-outlives the server continues the same file after the restart.
+outlives the server continues the same file after the restart. A file with no
+write for 60 minutes is closed. A record that comes after that starts a new file
+for the same page load, so a page load can have more than one. The new file has
+no `hello` unless the page sends one.
 
 | Case | File |
 |---|---|
@@ -198,9 +201,24 @@ outlives the server continues the same file after the restart.
 
 The limit is `MAX_PAGE_LOADS` in `src/dev/flight-files.ts`. It bounds what a
 sender of made-up ids can use: 2000 small files on the volume and 2000 index
-entries in memory. The server counts the files when it receives its first
+entries in memory. The hourly limits below set how fast a sender gets there. The server counts the files when it receives its first
 record, so files deleted by hand count until the next restart. Recordings made
 before one file per page load have the `session-<process start>.jsonl` name.
+
+The deployed server also limits what it takes in an hour
+(`src/server/flight-budget.ts`). Over a limit it answers 429 and writes nothing.
+The page stops sending after five refusals in a row, so it needs a reload to
+record again.
+
+| Limit in one hour | One sender | All senders |
+|---|---|---|
+| data | 10 MB | 30 MB |
+| different page loads | 30 | 90 |
+
+One recorded page sends about 3.6 MB an hour. A sender is one IPv4 address or
+one IPv6 /64. The address comes from the header that `CLIENT_ADDRESS_HEADER`
+names, set in `fly.toml`. The server keeps it in memory for the hour and never
+writes it to a file. The dev server has no such limits.
 
 Where a file lands depends on which sink took the record.
 
@@ -242,7 +260,7 @@ erDiagram
     varchar(36) cid PK "page load id"
     bigint srv "sink receive time, ms epoch"
     bigint wall "page clock, ms epoch"
-    text href "page URL"
+    text href "page URL, query string reduced to ?rec=1"
     text ua "user agent"
     double dpr "device pixel ratio"
     text build "package version + short commit; optional"
@@ -381,7 +399,10 @@ digits with `crypto.getRandomValues` rather than throwing on boot.
 ### hello
 
 - `cid` (string) is the page load id, as above. Present on every kind.
-- `href` (string) is `location.href` of the page.
+- `href` (string) is `location.href` of the page, with the query string reduced
+  to `?rec=1`. The same goes for every other text in a record, stack traces
+  included, because `?name=` holds the player's name. Recordings made before
+  this rule can hold the full address.
 - `ua` (string) is `navigator.userAgent`.
 - `dpr` (number) is `devicePixelRatio`.
 - `build` (string) is the package version, `+`, and the short commit. It ends
@@ -610,7 +631,9 @@ The line that identified the brawl freeze, stack abridged to two frames:
 | sink body limit | 1,000,000 bytes | `flight-path.ts` `MAX_BODY_BYTES` |
 | page load files, maximum | 2000 | `flight-files.ts` `MAX_PAGE_LOADS` |
 | full publication notice | 15 s of visible time | `recording-notice.ts` `NOTICE_MS` |
-| recording closed after | 60 min without a write | `flight-recordings.ts` `CLOSED_AFTER_MS` |
+| recording closed after | 60 min without a write | `flight-files.ts` `CLOSED_AFTER_MS` |
+| data taken in one hour | 10 MB from one sender, 30 MB in all | `flight-budget.ts` `PER_SENDER`, `IN_ALL` |
+| page loads taken in one hour | 30 from one sender, 90 in all | `flight-budget.ts` `PER_SENDER`, `IN_ALL` |
 | copied recording kept for | 30 days after the last write | `flight-recordings.ts` `KEEP_MS` |
 | watcher poll interval | 500 ms | `flight-watch.mjs` `POLL_MS` |
 | watcher hang threshold | 3500 ms without a beat | `flight-watch.mjs` `HANG_AFTER_MS` |
@@ -712,6 +735,13 @@ them.
 | 405 | another method |
 | 503 | `FLIGHT_READ_KEY` is not set on the server |
 
+The list also holds recordings made before the publication notice existed. Their
+players were never told, so a job must not publish them: skip a recording whose
+`hello` has no `notice`, and one with no `hello` at all.
+
+One page load can have several files. A request to delete a recording by its code
+covers every file whose page load id starts with that code.
+
 ### Cleanup
 
 One minute after start, and then once a day, the server deletes a recording when
@@ -761,7 +791,7 @@ one worth recording from the build a player actually opened.
 says `?rec=1`, and only then. That is the single switch, in every build. There
 is no build-time gate any more, so "which build is this?" is no longer a
 question anyone has to answer before reading a log — it is on or it is not,
-and the `hello` record's `href` says which URL turned it on.
+and the `hello` record's `href` says which page it was.
 
 Two things follow from where the page came from.
 

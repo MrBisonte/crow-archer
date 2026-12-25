@@ -58,9 +58,14 @@ primary_region = 'ams'
 #
 # FLIGHT_LOG_DIR is the mount above. Unset, the server writes `_flightlogs`
 # next to itself, which on a machine is a directory that vanishes on restart.
+#
+# CLIENT_ADDRESS_HEADER is where Fly's proxy names the client. The hourly limits
+# on recordings count by it (src/server/flight-budget.ts). Without it every
+# client has the proxy's address and shares one sender's limit.
 [env]
   PORT = '8082'
   FLIGHT_LOG_DIR = '/data/flightlogs'
+  CLIENT_ADDRESS_HEADER = 'fly-client-ip'
 
 [[vm]]
   size = 'shared-cpu-1x'

@@ -34,8 +34,9 @@ import { BattleWorld } from '../sim/battle-world';
 import { MAP_COLS, MAP_ROWS, Terrain } from '../sim/arena-map';
 import { TileMap } from '../sim/tilemap';
 import type { Kill, World } from '../sim/world';
+import { PER_SENDER } from './flight-budget';
 import { confirmCopy } from './flight-recordings';
-import { FIRST_PASS_MS, HEALTH_PATH, startServer, type RunningServer } from './index';
+import { FIRST_PASS_MS, HEALTH_PATH, optionsFromEnv, startServer, type RunningServer } from './index';
 
 /** A test client that queues what arrives, so a test can await the next message. */
 class Client {
@@ -772,6 +773,24 @@ describe('receiving a flight record', () => {
     expect(await readdir(dir)).toEqual([expect.stringMatching(/^session-[0-9TZ-]+\.jsonl$/)]);
   });
 
+  it('refuses a sender past its page loads for the hour, and lets the page read why', async () => {
+    await server.close();
+    server = await startServer({ port: 0, flightDir: dir, clientAddressHeader: 'x-test-client' });
+    const from = (client: string, i: number) => post(
+      JSON.stringify({ cid: `made-up-${i}`, kind: 'hello' }),
+      { 'x-test-client': client, origin: PAGES_ORIGIN },
+    );
+    for (let i = 0; i < PER_SENDER.pageLoads; i++) expect((await from('192.0.2.1', i)).status).toBe(204);
+
+    const refused = await from('192.0.2.1', 999);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('access-control-allow-origin')).toBe(PAGES_ORIGIN);
+    // The proxy's own entry is the last one, so a made-up one before it buys nothing.
+    expect((await from('203.0.113.9, 192.0.2.1', 998)).status).toBe(429);
+    expect((await from('192.0.2.2', 997)).status).toBe(204);
+    expect(await readdir(dir)).toHaveLength(PER_SENDER.pageLoads + 1);
+  });
+
   it('writes nothing at all until a record arrives', async () => {
     // A directory made at startup would appear beside every server anyone
     // ever starts, including each of the dozens this suite starts.
@@ -909,6 +928,23 @@ describe('the cleanup and storage check', () => {
     expect(now).not.toHaveBeenCalled();
   });
 
+  it('frees the place of a deleted recording for a new page load', async () => {
+    await addRecordings();
+    await setMark();
+    server = await startServer({ port: 0, flightDir: dir, now, notify: async () => {}, maxPageLoads: 2 });
+    const beat = (cid: string) => fetch(`http://127.0.0.1:${server.port}${FLIGHT_PATH}`, {
+      method: 'POST', body: JSON.stringify({ cid, kind: 'beat' }),
+    });
+    const hasOwnFile = async (cid: string) => (await recordings()).some((n) => n.endsWith(`_${cid}.jsonl`));
+    await beat('cccccccc');
+    expect(await hasOwnFile('cccccccc')).toBe(false);
+
+    vi.advanceTimersByTime(FIRST_PASS_MS);
+    await passDone();
+    await beat('dddddddd');
+    expect(await hasOwnFile('dddddddd')).toBe(true);
+  });
+
   it('leaves a missing recordings folder missing', async () => {
     server = await start(join(dir, 'missing'));
     now.mockClear();
@@ -961,5 +997,20 @@ describe('the flight route when the volume is full', () => {
       await server.close();
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('optionsFromEnv', () => {
+  it('takes each setting from the variable the deployment sets', () => {
+    expect(optionsFromEnv({
+      PORT: '9000', FLIGHT_LOG_DIR: '/data', FLIGHT_READ_KEY: 'key', CLIENT_ADDRESS_HEADER: 'x-client',
+    })).toEqual({
+      port: 9000, flightDir: '/data', flightReadKey: 'key', clientAddressHeader: 'x-client',
+    });
+  });
+
+  it('runs with none of them set', () => {
+    expect(optionsFromEnv({}).port).toBe(8082);
+    expect(optionsFromEnv({}).flightReadKey).toBeUndefined();
   });
 });

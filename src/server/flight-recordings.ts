@@ -17,13 +17,10 @@ import { createReadStream, statSync, unlinkSync } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const MINUTE_MS = 60 * 1000;
-
-/** A recording with no write for this long gets no more. */
-export const CLOSED_AFTER_MS = 60 * MINUTE_MS;
+import { CLOSED_AFTER_MS } from '../dev/flight-files';
 
 /** How long a copied recording stays after its last write. */
-export const KEEP_MS = 30 * 24 * 60 * MINUTE_MS;
+export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** One file on the volume. */
 interface RecordingFile {

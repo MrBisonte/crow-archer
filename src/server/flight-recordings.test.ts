@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { CLOSED_AFTER_MS } from '../dev/flight-files';
 import {
-  CLOSED_AFTER_MS, KEEP_MS, confirmCopy, deleteCopied, isRecordingName, listRecordings,
+  KEEP_MS, confirmCopy, deleteCopied, isRecordingName, listRecordings,
 } from './flight-recordings';
 
 const NOW = Date.parse('2026-12-25T12:00:00.000Z');
