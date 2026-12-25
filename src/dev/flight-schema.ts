@@ -61,23 +61,3 @@ export function buildFlightSchema(eventsSource: string): FlightSchema {
     },
   };
 }
-
-/** One line per difference between the committed file and the source. */
-export function schemaDrift(file: FlightSchema, source: FlightSchema): string[] {
-  const drift: string[] = [];
-  if (file.schemaVersion !== source.schemaVersion) {
-    drift.push(`schemaVersion: the file has ${file.schemaVersion}, the source has ${source.schemaVersion}`);
-  }
-  for (const name of Object.keys(source.enums) as EnumName[]) {
-    const inFile = file.enums[name] ?? [];
-    const inSource = source.enums[name];
-    const missing = inSource.filter((v) => !inFile.includes(v));
-    const stale = inFile.filter((v) => !inSource.includes(v));
-    drift.push(...missing.map((v) => `${name}: the file lacks "${v}"`));
-    drift.push(...stale.map((v) => `${name}: the source lacks "${v}"`));
-    if (missing.length + stale.length === 0 && inFile.join() !== inSource.join()) {
-      drift.push(`${name}: the order differs`);
-    }
-  }
-  return drift;
-}

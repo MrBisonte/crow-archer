@@ -30,14 +30,9 @@ function shortCommit(text: string | undefined): string | null {
  * `unknown`, so the gap shows in the recording and the build still passes.
  */
 export function buildId(version: string, fromEnv: string | undefined, git: () => string): string {
-  const commit = shortCommit(fromEnv) ?? shortCommit(attempt(git));
-  return `${version}+${commit ?? 'unknown'}`;
-}
-
-function attempt(git: () => string): string | undefined {
+  let commit = shortCommit(fromEnv);
   try {
-    return git();
-  } catch {
-    return undefined;
-  }
+    commit ??= shortCommit(git());
+  } catch { /* No git here. The id says so. */ }
+  return `${version}+${commit ?? 'unknown'}`;
 }
