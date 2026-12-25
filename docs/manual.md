@@ -302,7 +302,7 @@ flowchart LR
 | **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. See [Talents](talents.md) |
 | **BESTS** | The best score on each mode, persisted in `localStorage` (`src/sim/best-scores.ts`) and shown on both end screens. The game-over screen also shows the feathers the run earned and how much health the boss had left |
 | **HANDICAP** | Rubber-bands crow speed and drop rate against the player's health. `CONFIG.handicap` (0 to 100) is set by the difficulty rung, and is 0 -- inert -- on NIGHTMARE |
-| **BOUNTIES** | Two active micro-objectives tied to kill streaks, bonus rewards on completion |
+| **BOUNTIES** | Two goals on offer at a time, in a new order each run (`src/sim/bounties.ts`): kill streaks for every hero, and for the archer and the ranger a kill from 15 tiles away or with a ricochet. Each pays a shield or ammunition the hero can use |
 
 ## Map
 

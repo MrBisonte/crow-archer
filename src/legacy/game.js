@@ -10,6 +10,7 @@ import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves
 import { modeRule, picksItsMap } from '../sim/game-mode';
 import { NO_BESTS, bestScoresFrom } from '../sim/best-scores';
 import { BESTIARY } from '../sim/bestiary';
+import { BOUNTIES as BOUNTY_TABLE, BOUNTY_SLOTS, dealBounties, isMet, nextBounty, shotFeats } from '../sim/bounties';
 import { SIEGE_WAVE_COUNT } from '../sim/siege-waves';
 import {
   GUARD_STATS, RANK_MARK, guardDamage, guardHeal, healGuard, invokeWard,
@@ -7211,14 +7212,18 @@ function updateArrows(dt) {
     const arrowDamage = a.allied ? (a.damage ?? 1) : 1;
     for (let j = crows.length - 1; j >= 0; j--) {
       if (dist2(a.x, a.y, crows[j].x, crows[j].y) < hitR*hitR) {
+        const prey = crows[j];
         damageCrow(j, arrowDamage, knockFrom(a.vx, a.vy)); if (a.type === 'fire') spawnFire(a.x, a.y);
+        creditShot(a, prey);
         if (spendArrowPierce(a, i)) { hit = true; break; }
       }
     }
     if (hit) continue;
     for (let j = skeletons.length - 1; j >= 0; j--) {
       if (dist2(a.x, a.y, skeletons[j].x, skeletons[j].y) < hitR*hitR) {
+        const prey = skeletons[j];
         damageSkeleton(j, arrowDamage, knockFrom(a.vx, a.vy)); if (a.type === 'fire') spawnFire(a.x, a.y);
+        creditShot(a, prey);
         if (spendArrowPierce(a, i)) { hit = true; break; }
       }
     }
@@ -7228,7 +7233,9 @@ function updateArrows(dt) {
         // The arrow's own heading is what a shieldman's guard is measured
         // against, so it is passed rather than recomputed from the two
         // positions: where the shot came from is not where it was aimed.
+        const prey = soldiers[j];
         const landed = damageSoldier(j, arrowDamage, knockFrom(a.vx, a.vy), Math.atan2(a.vy, a.vx));
+        creditShot(a, prey);
         // Spent either way — an arrow stopped by a shield is still stopped —
         // but only a hit that landed sets fire to anything.
         if (landed && a.type === 'fire') spawnFire(a.x, a.y);
@@ -7387,8 +7394,10 @@ const SHOT_HEIGHT = { bowman: 12, guardArcher: 13, darkArcher: 21, iceSkeleton: 
 
 /** The fields of a shot that starts `height` px above its line. Only the drawing reads them; see shot-lift.ts. */
 const fromHeight = (height) => ({ height, flownSecs: 0 });
-/** The same, for a shot out of the hero's own weapon. */
-const fromHeroWeapon = () => fromHeight(weaponHeight(selectedChar));
+/** The same, for a shot out of the hero's own weapon. `firedFrom` is where he
+ *  stood, which the shot bounties measure from; no other shot carries it. */
+const fromHeroWeapon = () =>
+  ({ ...fromHeight(weaponHeight(selectedChar)), firedFrom: { x: player.x, y: player.y } });
 /** Counts a shot's time in the air, for the drawing. A shot with no height is on its line already. */
 const ageShot = (a, dt) => { if (a.height) a.flownSecs += dt; };
 /** Pixels above its line a shot is drawn this frame. */
@@ -7419,6 +7428,11 @@ function spendArrowPierce(a, i) {
   if (a.pierceLeft > 1) { a.pierceLeft--; return false; }
   arrows.splice(i, 1);
   return true;
+}
+
+/** Tells the bounties what a shot of the hero's did, if it killed `prey`. */
+function creditShot(a, prey) {
+  if (a.firedFrom && prey.hp <= 0) BOUNTIES.onShotKill(shotFeats(a, prey));
 }
 
 function knockFrom(vx, vy) {
@@ -8909,6 +8923,26 @@ function updateMazeObjective(dt) {
   }
 }
 
+/**
+ * Hands the hero the special ammunition he can use for `kind`. `count` is in
+ * arrows or bombs; the wizard and the knight are paid by the pickup.
+ */
+function takeSpecial(kind, count = CONFIG.specialArrowPickupCount) {
+  if (kind === 'ricochet') {
+    if      (selectedChar === 'wizard') inv.laserStreams   += CONFIG.wizSpecialBoltCount;
+    else if (selectedChar === 'knight') inv.knightJavelins += CONFIG.knightJavelinsPerPickup;
+    // The sapper has nothing to bounce off a wall, so this slot buys the
+    // other half of his elemental pair instead.
+    else if (selectedChar === 'sapper') inv.iceBombs       += count;
+    else                                inv.ricochetArrows += count;
+  } else {
+    if      (selectedChar === 'wizard') inv.fireBolts            += CONFIG.wizSpecialBoltCount;
+    else if (selectedChar === 'knight') inv.knightFireSwordTimer += CONFIG.knightFireSwordDuration;
+    else if (selectedChar === 'sapper') inv.fireBombs            += count;
+    else                                inv.fireArrows           += count;
+  }
+}
+
 function checkPickupCollection() {
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i];
@@ -8919,22 +8953,8 @@ function checkPickupCollection() {
       for (const [k, r] of Object.entries(CONFIG.resources))
         if (inv[k] < r.max) inv[k] = Math.min(r.max, inv[k] + r.restore);
     }
-    // Type-specific bonus — effect differs by character
-    if (p.type === 'ricochet') {
-      if      (selectedChar === 'wizard') inv.laserStreams  += CONFIG.wizSpecialBoltCount;
-      else if (selectedChar === 'knight') inv.knightJavelins += CONFIG.knightJavelinsPerPickup;
-      // The sapper has nothing to bounce off a wall, so this slot buys the
-      // other half of his elemental pair instead.
-      else if (selectedChar === 'sapper') inv.iceBombs       += CONFIG.specialArrowPickupCount;
-      else                                inv.ricochetArrows += CONFIG.specialArrowPickupCount;
-    } else if (p.type === 'fire') {
-      if      (selectedChar === 'wizard') inv.fireBolts          += CONFIG.wizSpecialBoltCount;
-      else if (selectedChar === 'knight') inv.knightFireSwordTimer += CONFIG.knightFireSwordDuration;
-      else if (selectedChar === 'sapper') inv.fireBombs            += CONFIG.specialArrowPickupCount;
-      else                                inv.fireArrows           += CONFIG.specialArrowPickupCount;
-    } else if (p.type === 'shield') {
-      playerShield = true;
-    }
+    if (p.type === 'shield') playerShield = true;
+    else takeSpecial(p.type);
     events.emit({ type: 'PICKUP_TAKEN', x: p.x, y: p.y, kind: p.type });
     pickups.splice(i, 1);
   }
@@ -11882,47 +11902,49 @@ const HANDICAP = (() => {
   return { crowSpeedMod, dropBoost };
 })();
 
-// ── BOUNTIES: rotating micro-objectives tied to STREAK counters ───────────────
+// ── BOUNTIES: two small goals on offer. The rules are in sim/bounties.ts ──────
 const BOUNTIES = (() => {
-  const POOL = [
-    { id: 'double_kill', label: 'Double Tap',    desc: 'Land a Double Kill',    done: () => STREAK.multiCount >= 2, reward: { type: 'ricochet', count: 3 } },
-    { id: 'triple_kill', label: 'Triple Threat', desc: 'Land a Multi Kill (3+)',done: () => STREAK.multiCount >= 3, reward: { type: 'fire',     count: 3 } },
-    { id: 'spree_3',     label: 'On A Roll',     desc: 'Reach a 3-kill streak', done: () => STREAK.spreeCount >= 3, reward: { type: 'arrows',   count: 5 } },
-    { id: 'spree_5',     label: 'Rampage',       desc: 'Reach a 5-kill streak', done: () => STREAK.spreeCount >= 5, reward: { type: 'shield'              } },
-    { id: 'streak_10',   label: 'Carnage',       desc: 'Reach a 10-kill streak',done: () => STREAK.spreeCount >= 10,reward: { type: 'ricochet', count: 5 } },
-  ];
+  let _deck = [], _active = [], _toast = null;
+  const _feats = new Set(); // what the shots that killed in this step did
 
-  let _active = [], _done = new Set(), _toast = null;
+  const _tally = () => ({ multi: STREAK.multiCount, spree: STREAK.spreeCount, feats: _feats });
 
   function _grant(reward) {
-    if      (reward.type === 'ricochet') inv.ricochetArrows += reward.count;
-    else if (reward.type === 'fire')     inv.fireArrows     += reward.count;
-    else if (reward.type === 'shield')   playerShield = true;
-    else if (reward.type === 'arrows')   inv.arrows = Math.min(CONFIG.resources.arrows.max, inv.arrows + reward.count);
+    // Always a shield for the knight. A javelin takes the place of his next
+    // swing and the Fire Sword misses a body beside him, so either would cost
+    // him the Bloodlust that the streak it pays for has built.
+    if (reward.type === 'shield' || selectedChar === 'knight') { playerShield = true; return; }
+    if (reward.type !== 'arrows') { takeSpecial(reward.type, reward.count); return; }
+    // Plain arrows are worth nothing to a hero with no quiver.
+    if (selectedChar === 'archer' || selectedChar === 'ranger')
+      inv.arrows = Math.min(CONFIG.resources.arrows.max, inv.arrows + reward.count);
+    else takeSpecial('fire');
   }
 
   function _refill() {
-    while (_active.length < 2) {
-      const next = POOL.find(b => !_done.has(b.id) && !_active.some(a => a.id === b.id));
+    while (_active.length < BOUNTY_SLOTS) {
+      const next = nextBounty(_deck, _active, _tally());
       if (!next) break;
+      _deck.splice(_deck.indexOf(next), 1);
       _active.push(next);
     }
   }
 
+  function onShotKill(feats) { for (const f of feats) _feats.add(f); }
+
   function update(dt) {
     if (_toast) { _toast.timer -= dt; if (_toast.timer <= 0) _toast = null; }
-    for (let i = _active.length - 1; i >= 0; i--) {
-      const b = _active[i];
-      if (_done.has(b.id)) { _active.splice(i, 1); continue; }
-      if (b.done()) {
-        _done.add(b.id);
-        _grant(b.reward);
-        _toast = { text: `BOUNTY: ${b.label}!`, timer: 2.5 };
-        playSound(sndPickup);
-        _active.splice(i, 1);
-        _refill();
-      }
+    const tally = _tally();
+    for (const b of _active.filter((a) => isMet(a.goal, tally))) {
+      _active.splice(_active.indexOf(b), 1);
+      _grant(b.reward);
+      _toast = { text: `BOUNTY: ${b.label}!`, timer: 2.5 };
+      playSound(sndPickup);
     }
+    // Every step, not only after a payout: a goal passed over because it was
+    // already met is worth offering once the streak breaks.
+    _refill();
+    _feats.clear();
   }
 
   function draw() {
@@ -11961,11 +11983,12 @@ const BOUNTIES = (() => {
     }
   }
 
-  function reset() {
-    _done = new Set(); _active = []; _toast = null; _refill();
+  /** Starts over with `deck`, or with a fresh deal for the hero in play. */
+  function reset(deck = dealBounties(selectedChar, Math.random)) {
+    _deck = deck; _active = []; _toast = null; _feats.clear(); _refill();
   }
 
-  return { update, draw, reset };
+  return { update, draw, reset, onShotKill, active: () => _active };
 })();
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
@@ -17988,6 +18011,10 @@ export const devHooks = {
    * which is exactly how the ten-wave play-through first failed, on wave ten.
    */
   healHero() { playerHP = FEATHERS.maxHP(); return playerHP; },
+  shielded: () => playerShield,
+  bounties: () => BOUNTIES.active().map((b) => b.id),
+  /** Puts only the named bounties on offer, so a test does not wait on the deal. */
+  dealBounties(ids) { BOUNTIES.reset(BOUNTY_TABLE.filter((b) => ids.includes(b.id))); },
   /** Hurts the hero through the real damage path, so every guard that path
    *  carries — shields, i-frames, Slipstream — is exercised rather than
    *  bypassed by writing playerHP directly. */
