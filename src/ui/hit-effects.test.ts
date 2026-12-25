@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { packPlayerState, unpackPlayerState } from '../net/entity-state';
 import { EntityKind, PlayerState, type EntitySnapshot, type Snapshot } from '../net/protocol';
 import { DEATH_MS, EffectKind, HIT_MS, HitEffects } from './hit-effects';
 
@@ -138,7 +139,9 @@ describe('the direction a hit is drawn in', () => {
 
   it('never takes a dead foe', () => {
     const effects = new HitEffects();
-    const dead: EntitySnapshot = { ...at(2, 100, 120, 0), state: PlayerState.DEAD };
+    // Packed as the server packs it: a fallen body keeps the aim it had.
+    const state = packPlayerState({ ...unpackPlayerState(0), dead: true, aim: Math.PI });
+    const dead: EntitySnapshot = { ...at(2, 100, 120, 0), state };
     const foe = at(1, 0, 100, 10);
     effects.observe(snap(1, [at(0, 100, 100, 10), dead, foe]), 0, teamOf);
     effects.observe(snap(2, [at(0, 100, 100, 8), dead, foe]), 0, teamOf);

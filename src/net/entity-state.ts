@@ -109,12 +109,18 @@ export function packPlayerState(v: PlayerVisualState): number {
   );
 }
 
+/**
+ * Whether a packed state is a dead body's. Never compare the whole number with
+ * `PlayerState.DEAD`: a body keeps its aim and its ammo when it falls.
+ */
+export const isDead = (state: number): boolean => (state & PlayerFlag.DEAD) !== 0;
+
 /** Reads back what packPlayerState wrote. */
 export function unpackPlayerState(state: number): PlayerVisualState {
   const aim = (state >> AIM_SHIFT) & (AIM_STEPS - 1);
   const swing = (state >> SWING_SHIFT) & (SWING_STEPS - 1);
   return {
-    dead: (state & PlayerFlag.DEAD) !== 0,
+    dead: isDead(state),
     shielded: (state & PlayerFlag.SHIELDED) !== 0,
     aim: (aim / AIM_STEPS) * TAU,
     swing: swing / SWING_STEPS,

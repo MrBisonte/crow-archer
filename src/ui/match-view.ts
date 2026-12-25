@@ -22,6 +22,7 @@ import {
   AbilityPhase,
   SECONDARY_AMMO_MAX,
   type PlayerVisualState,
+  isDead,
   unpackPlayerState,
   unpackShotState,
   ShotFlavourCode,
@@ -387,7 +388,7 @@ export class MatchView {
     const aimAngle = this.#angleTo(aim);
     this.#raw = this.#intro().beat === 'play'
       ? rawInputFrom(keys, aim, {
-          dead: this.#ownState() === PlayerState.DEAD,
+          dead: isDead(this.#ownState()),
           carriesSecondary: this.#secondary.kind !== 'none',
           aimAngle,
         })
@@ -866,7 +867,7 @@ export class MatchView {
    * the controls.
    */
   #centreLine(own: EntitySnapshot | undefined): string {
-    if (own?.state === PlayerState.DEAD) return 'DOWN  ·  BACK SHORTLY';
+    if (own && isDead(own.state)) return 'DOWN  ·  BACK SHORTLY';
     if (this.#mode === 'coop') return 'CO-OP  ·  ARROWS PASS THROUGH ALLIES  ·  NO CROWS YET';
     return 'ARROWS MOVE  ·  CLICK OR SPACE TO SHOOT';
   }

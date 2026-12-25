@@ -11,7 +11,8 @@
  * knows about a canvas, and the tests need neither.
  */
 
-import { EntityKind, PlayerState, type EntitySnapshot, type Snapshot } from '../net/protocol';
+import { isDead } from '../net/entity-state';
+import { EntityKind, type EntitySnapshot, type Snapshot } from '../net/protocol';
 
 /** What happened. Drawing decides how each one looks. */
 export const EffectKind = {
@@ -73,12 +74,12 @@ export class HitEffects {
       this.#health.set(e.id, e.hp);
 
       const wasDead = this.#dead.has(e.id);
-      const isDead = e.state === PlayerState.DEAD;
-      if (isDead) this.#dead.add(e.id);
+      const dead = isDead(e.state);
+      if (dead) this.#dead.add(e.id);
       else this.#dead.delete(e.id);
 
       if (previous === undefined) continue;
-      if (isDead && !wasDead) {
+      if (dead && !wasDead) {
         this.#downAt.set(e.id, now);
         this.#push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, angle: null, startedAt: now });
         continue;
@@ -138,7 +139,7 @@ export function blowAngle(
   let best: EntitySnapshot | null = null;
   let bestD = Infinity;
   for (const e of entities) {
-    if (e.kind !== EntityKind.PLAYER || e.id === victim.id || e.state === PlayerState.DEAD) continue;
+    if (e.kind !== EntityKind.PLAYER || e.id === victim.id || isDead(e.state)) continue;
     if (side !== undefined && teamOf(e.id) === side) continue;
     const d = (e.x - victim.x) ** 2 + (e.y - victim.y) ** 2;
     if (d < bestD) { bestD = d; best = e; }
