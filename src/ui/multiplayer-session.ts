@@ -2,17 +2,22 @@
  * Hosts the multiplayer screens inside the legacy game's loop.
  *
  * The legacy monolith owns the canvas, the clock, and the keydown listener, and
- * it keeps owning them here: this session is driven by a call per frame and
- * reads the same `keys` map the rest of the game reads. Nothing starts a second
- * requestAnimationFrame and nothing adds a second listener, because two clocks
- * driving one canvas is the bug that costs an afternoon to find.
+ * it keeps owning them here: this session is driven by a call per frame, and
+ * the game's own listeners hand it the keys and clicks a lobby answers. Nothing
+ * starts a second requestAnimationFrame and nothing adds a second listener,
+ * because two clocks driving one canvas is the bug that costs an afternoon to
+ * find.
  *
  * It owns the socket, so leaving the screen closes it.
  */
 
+import { inviteLink } from '../net/invite-link';
+import type { RoomCode } from '../net/protocol';
 import { defaultServerUrl } from '../net/server-url';
 import { WsTransport } from '../net/ws-transport';
 import { LobbyController, type MatchStartInfo } from './lobby-controller';
+import { DEFAULT_NAME } from './lobby-menu';
+import { paintFrame, paintNotice, type Screen } from './lobby-screen';
 import { MatchView, type AimInput } from './match-view';
 
 /** Remembered display name. Per-profile naming is a later phase. */
@@ -21,6 +26,25 @@ const NAME_KEY = 'crowArcher.playerName';
 /** How the session is getting on, for the screen to report. */
 export type SessionPhase = 'connecting' | 'live' | 'failed';
 
+/** What the lobby says when there is no link to send. */
+const NO_LINK = 'COPY FAILED, SHARE THE CODE';
+
+/**
+ * Copies a link to the room and answers what the lobby should say. Every way it can fail reads the same to a player,
+ * who still has the code: a page opened from disk, a page served without HTTPS,
+ * which browsers give no clipboard, or a browser that refuses.
+ */
+async function copyInvite(code: RoomCode): Promise<string> {
+  const link = inviteLink(location.href, code);
+  if (!link) return NO_LINK;
+  try {
+    await navigator.clipboard.writeText(link);
+    return 'LINK COPIED';
+  } catch {
+    return NO_LINK;
+  }
+}
+
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
   #transport: WsTransport | null = null;
@@ -28,11 +52,13 @@ export class MultiplayerSession {
   #match: MatchView | null = null;
   #phase: SessionPhase = 'connecting';
   #failure = '';
-  /** Keys held on the previous frame, so a hold is not read as a new press. */
-  #wasDown = new Set<string>();
 
-  constructor(canvas: HTMLCanvasElement) {
+  /** The room an invite link named, joined as soon as the socket is live. */
+  readonly #invited: RoomCode | null;
+
+  constructor(canvas: HTMLCanvasElement, invited: RoomCode | null) {
     this.#canvas = canvas;
+    this.#invited = invited;
   }
 
   get phase(): SessionPhase {
@@ -92,16 +118,19 @@ export class MultiplayerSession {
     const params = new URLSearchParams(location.search);
     const url = params.get('server') ?? defaultServerUrl(location);
     const name =
-      params.get('name') ?? localStorage.getItem(NAME_KEY) ?? 'PLAYER';
+      params.get('name') ?? localStorage.getItem(NAME_KEY) ?? DEFAULT_NAME;
     localStorage.setItem(NAME_KEY, name);
 
     const transport = new WsTransport({ url, name });
     this.#transport = transport;
-    this.#controller = new LobbyController({ transport, canvas: this.#canvas });
+    this.#controller = new LobbyController({
+      transport, canvas: this.#canvas, copyInvite, now: () => performance.now(),
+    });
 
     try {
       await transport.connect();
       this.#phase = 'live';
+      if (this.#invited) this.#controller?.joinRoom(this.#invited);
     } catch (err) {
       this.#phase = 'failed';
       this.#failure = err instanceof Error ? err.message : String(err);
@@ -109,22 +138,15 @@ export class MultiplayerSession {
   }
 
   /**
-   * One frame: turn newly-pressed keys into lobby actions, then let the
-   * controller poll the socket and draw.
-   *
-   * Input is read here rather than in the fixed-step update because a lobby is
-   * not a simulation. It reacts to discrete presses, so exactly one poll per
-   * displayed frame is the right rate and cannot drop or double a keystroke the
-   * way an accumulator running zero or two steps would.
+   * One frame: poll the socket and draw. `keys` is what a match reads. The
+   * lobby takes its keys from press(), one event at a time, so a tap shorter
+   * than a frame still counts.
    */
   frame(keys: Record<string, boolean>, aim?: AimInput): void {
     if (this.#phase === 'failed') {
       this.#drawFailure();
       return;
     }
-    // Keys are dropped until the socket is live. Forwarding them earlier meant
-    // a keypress during the handshake threw inside send() and was swallowed,
-    // leaving the screen claiming a room the server had never heard of.
     if (this.#phase === 'connecting') {
       this.#drawConnecting();
       return;
@@ -147,13 +169,7 @@ export class MultiplayerSession {
       return;
     }
 
-    for (const key of Object.keys(keys)) {
-      if (!keys[key]) { this.#wasDown.delete(key); continue; }
-      if (this.#wasDown.has(key)) continue;      // still held from last frame
-      this.#wasDown.add(key);
-      this.#controller.handleKey(key);
-    }
-
+    if (aim) this.#controller.hover(aim.x, aim.y);
     this.#controller.frame();
   }
 
@@ -175,49 +191,68 @@ export class MultiplayerSession {
     });
   }
 
+  /** One key, from its own event. Answers whether the player is done with multiplayer. */
+  press(key: string): 'stay' | 'leave' {
+    if (this.#phase === 'failed' && key === 'Enter') {
+      this.#phase = 'connecting';
+      void this.open();
+      return 'stay';
+    }
+    const handled = this.#lobby()?.handleKey(key) ?? false;
+    return key === 'Escape' && !handled ? 'leave' : 'stay';
+  }
+
+  /** The mouse button went down, in the lobby or in a match. */
+  pointerDown(): void {
+    this.#controller?.pointerDown();
+  }
+
+  /** One click, in canvas pixels. */
+  click(x: number, y: number): void {
+    this.#lobby()?.click(x, y);
+  }
+
+  /** Whether the pointer is over something a click would act on. */
+  clickable(x: number, y: number): boolean {
+    return this.#lobby()?.clickable(x, y) ?? false;
+  }
+
+  /**
+   * The lobby while it owns the screen. Not during the handshake: a press then
+   * threw inside send() and was swallowed, leaving the screen claiming a room
+   * the server had never heard of. Not in a match, where the keys are the game's.
+   */
+  #lobby(): LobbyController | null {
+    return this.#phase === 'live' && !this.matchStart() ? this.#controller : null;
+  }
+
   /** Closes the socket. Called when the screen is left, however it is left. */
   close(): void {
     this.#transport?.close();
     this.#transport = null;
     this.#controller = null;
     this.#match = null;
-    this.#wasDown.clear();
   }
 
-  /** Clears to the void colour and returns the centre, for the plain screens. */
-  #blank(): { ctx: CanvasRenderingContext2D; cx: number; cy: number } | null {
+  /** The canvas as the lobby's painters take it. */
+  #screen(): Screen | null {
     const ctx = this.#canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#0A0F0A';
-    ctx.fillRect(0, 0, this.#canvas.width, this.#canvas.height);
-    ctx.textAlign = 'center';
-    return { ctx, cx: this.#canvas.width / 2, cy: this.#canvas.height / 2 };
+    return ctx && { ctx, w: this.#canvas.width, h: this.#canvas.height };
   }
 
   #drawConnecting(): void {
-    const s = this.#blank();
+    const s = this.#screen();
     if (!s) return;
-    s.ctx.fillStyle = '#39FF14';
-    s.ctx.font = '20px "Courier New", monospace';
-    s.ctx.fillText('CONTACTING SERVER', s.cx, s.cy);
-    s.ctx.fillStyle = '#1a7a08';
-    s.ctx.font = '12px "Courier New", monospace';
-    s.ctx.fillText('[ESC]  BACK', s.cx, s.cy + 40);
+    paintFrame(s, 'MULTIPLAYER', 'ESC  BACK TO TITLE');
+    paintNotice(s, 'CONTACTING THE SERVER', s.h / 2, 'waiting');
   }
 
   #drawFailure(): void {
-    const s = this.#blank();
+    const s = this.#screen();
     if (!s) return;
-    const { ctx, cx, cy } = s;
-
-    ctx.fillStyle = '#FF1F1F';
-    ctx.font = '24px "Courier New", monospace';
-    ctx.fillText('NO SERVER', cx, cy - 40);
-
-    ctx.fillStyle = '#1a7a08';
-    ctx.font = '12px "Courier New", monospace';
-    ctx.fillText('START ONE WITH  npm run server', cx, cy);
-    ctx.fillText(this.#failure.toUpperCase().slice(0, 60), cx, cy + 22);
-    ctx.fillText('[ESC]  BACK', cx, cy + 60);
+    paintFrame(s, 'MULTIPLAYER', 'ENTER  TRY AGAIN     ESC  BACK TO TITLE');
+    paintNotice(s, 'THE SERVER DID NOT ANSWER', s.h / 2 - 40, 'wrong');
+    paintNotice(s, this.#failure.toUpperCase().slice(0, 60), s.h / 2 + 10, 'wrong');
+    paintNotice(s, 'RUNNING THE GAME YOURSELF?  START ONE WITH  npm run server', s.h / 2 + 90, 'waiting');
   }
 }

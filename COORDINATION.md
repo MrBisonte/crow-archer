@@ -4,13 +4,12 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-23`, cut from `master` at `20fcfce`.**
-Round 22 merged as PR #62: the character art round. Round 23 is open. It
-builds the map art round below (M0 to M2). The
+**Current round: `integration/round-24`, cut from `master` at `aa8e7e5`.**
+Round 23 merged as PR #63: the map art round. Round 24 is open. It
+gathers every branch that `master` does not hold yet. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
-
 
 **Merger is the coordinating session.** Alex has given it authority to ask any
 session listed here to update its row, to settle collisions between branches,
@@ -59,12 +58,15 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `20fcfce`, `STALE` otherwise. `In r23` is whether Merger has merged
+`master` at `aa8e7e5`, `STALE` otherwise. `In r24` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r23 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r24 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-23` | Assemble round 23, the map art round; merge each agent branch; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-24 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `20fcfce` (PR #62). Agent branches merge here, never to `origin`. Shared tile kit merged: tile-kit.ts, one art file per map; forest pixels unchanged. Every generator places the ground kinds; protocol version 8, so a fly deploy follows the merge. Bastion 964fd22, maze 0a39167, cavern 6e138e2 and castle 0660bbb merged, two looks each, look A in play; typecheck 0, 4171 tests, build 703,380 B. The losing looks go once Alex picks. Looks picked: castle A, maze A, cavern A, bastion B; the other four deleted. Pool corners round on every map; shared helpers in tile-kit.ts. Burnt forest ground has a ragged edge and no tile grid. Maze door keeps one look: the open one was never drawn. Shared wall, noise and distance helpers; 15 of 15 stills identical. Review findings fixed: half-burnt buildings, one paint per tile per frame, fire arrows on siege towers. Round 23 cuts, stage 1: one theme table; the maze, cavern and bastion borrow the forest's painter for kinds they never hold. Pixels unchanged on real maps. Round 23 cuts, stage 2: shared cell loop, quarter, oval and running bond; single-palette interfaces gone. Pixels unchanged. Round 23 cuts, stage 3: shared map rules tested once over real maps; helpers in grid-testkit; test-only exports gone. Round 23 cuts, row 3: one fill-budget keeper for maze and cavern. Changes about 1 percent of cavern pixels; revert this commit alone to undo. Round 23 cuts, row 12: castle on the shared noise, limits set to the same share. Moss moves; revert this commit alone to undo. |
+| `Merger` | `integration/round-24` | Gather the player experience branches; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `aa8e7e5` (PR #63). Feature branches merge here, never to `origin`. Merged feat/invite-link c2e7157. Merged feat/lobby-menu a379d50, before Alex's play check. Merged feat/first-two-minutes e39a068, before Alex's play check. Typecheck 0, 4075 of 4075 tests, build 700,846 B. Merged feat/lobby-menu ae8aa0c, four review fixes. Merged feat/lobby-menu b85139b, asked for by Alex. Alex approved b8e0997 for the push. |
+| `Player experience` | `feat/invite-link` | Copy a link to a room from the lobby; a page opened from it joins the room | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-invite-link`, cut from `master` `aa8e7e5`. No protocol change. Touches the keydown listener, the end of `boot()`, `openMultiplayer()` and `closeMultiplayer()` in `game.js`, and the lobby in `src/ui`. Independent of `feat/first-two-minutes`. A review found three defects, all fixed: a copy Safari may refuse, an invite lost when the server did not answer, and a link that connected to a server it named with no key pressed. Alex handed it over on 12-25. Gates on `aa8e7e5`: typecheck 0, full suite green, build 0. Not checked: a real clipboard copy, and Safari. |
+| `Player experience` | `feat/lobby-menu` | Rework the multiplayer lobby: rows, arrows and mouse in place of a letter per setting | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-invite-link`, stacked on `feat/invite-link` `c2e7157`: merge that one first. No wire change; `teamFor` moved from `src/server/room.ts` to `src/net/protocol.ts` so the lobby draws open seats by the same rule. Touches the keydown and click listeners and `CHAR_PANELS` hooks in `game.js`, and the lobby in `src/ui`. Waits for Alex to try it. Not checked: Safari, a full match played to its end, and four players. |
+| `first-two-minutes` | `feat/first-two-minutes` | Retry at the crow king, his shorter opening shield, end-screen goals, CALM for a new player | `finished` | `see tip` | current | yes | 2026-12-25 | Cut from `master` `20fcfce` (PR #62), worktree `labs/robinhood-first-two-minutes`. Not pushed. Touches `game.js` (pace presets, `transitionTo`, `initGame`, `drawGameOver`), `src/sim/best-scores.ts` and both manuals. NIGHTMARE keeps the 10 s shield. A review found two retry defects, both fixed with tests: a run left stuck in the castle, and a score of 0 beside 10 kills. A pick now reads its return screen when it opens. Gates: typecheck 0; 136 files, 3818 passed, 35 todo. Blocked on the play test by Alex, who hands it over after it. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -146,6 +148,9 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #63** (`aa8e7e5`): round 23, the map art round. Castle, maze, cavern
+  and bastion have their own pixel art and ground detail. Protocol version 8;
+  `fly deploy` follows the merge. Not seen in a match between two people.
 - **PR #62** (`20fcfce`): round 22, the character art round. Every hero, foe
   and boss redrawn 1.4x taller with idle, walk, attack, hit and death poses;
   match shots hit from feet to head; the server sends the page gzipped.

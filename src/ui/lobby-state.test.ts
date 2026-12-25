@@ -43,7 +43,7 @@ describe('Lobby state machine', () => {
       expect(state.roomCode).toBe('QRTZ');
     });
 
-    it('returns to the menu when a join fails, whatever the code', () => {
+    it('returns to the code boxes when a join fails, whatever the reason', () => {
       for (const code of ['ROOM_NOT_FOUND', 'ROOM_FULL', 'ROOM_IN_MATCH', 'ALREADY_IN_ROOM']) {
         let { state } = transitionLobby(initialLobbyState(), {
           type: 'ENTER_CODE',
@@ -51,7 +51,7 @@ describe('Lobby state machine', () => {
         });
         expect(state.screen).toBe('joining');
         ({ state } = transitionLobby(state, { type: 'RECV_ERROR', code, message: `nope: ${code}` }));
-        expect(state.screen).toBe('multiplayer');
+        expect(state.screen).toBe('host_join');
         expect(state.error).toBe(`nope: ${code}`);
       }
     });
@@ -96,7 +96,7 @@ describe('Lobby state machine', () => {
     };
 
     it('transitions to lobby on RECV_ROOM_STATE', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ROOM_STATE',
         view: roomView,
@@ -108,7 +108,7 @@ describe('Lobby state machine', () => {
     });
 
     it('reflects server character picks', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const view = {
         ...roomView,
         slots: [{ ...roomView.slots[0]!, character: 'wizard' as const }],
@@ -121,12 +121,20 @@ describe('Lobby state machine', () => {
     });
 
     it('reflects server readiness', () => {
-      const state = initialLobbyState();
+      const state = { ...initialLobbyState(), screen: 'joining' as const };
       const view = { ...roomView, slots: [{ ...roomView.slots[0]!, ready: true }] };
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ROOM_STATE',
         view,
       });
+      expect(next.userReadiness).toBe('ready');
+    });
+
+    it('reads its own seat by id once an earlier seat has emptied', () => {
+      const mine = { ...roomView.slots[0]!, id: 2, character: 'knight' as const, ready: true };
+      const view = { ...roomView, you: 2, slots: [roomView.slots[0]!, mine, { ...mine, id: 3, character: 'ranger' as const, ready: false }] };
+      const { state: next } = transitionLobby({ ...initialLobbyState(), screen: 'joining' }, { type: 'RECV_ROOM_STATE', view });
+      expect(next.userCharacter).toBe('knight');
       expect(next.userReadiness).toBe('ready');
     });
 
@@ -191,6 +199,14 @@ describe('Lobby state machine', () => {
       expect(guestSend).toEqual([]);
     });
 
+    it('puts the seats on their new teams with the mode, before the server answers', () => {
+      const slots = [roomView.slots[0]!, { ...roomView.slots[0]!, id: 1 }];
+      const host = { ...initialLobbyState(), screen: 'lobby' as const, roomView: { ...roomView, slots }, userSlot: 0 };
+      const { state: next } = transitionLobby(host, { type: 'SET_MODE', mode: 'deathmatch' });
+      expect(next.roomView?.mode).toBe('deathmatch');
+      expect(next.roomView?.slots.map((s) => s.team)).toEqual([Team.A, Team.B]);
+    });
+
     it('only host can change the map', () => {
       const hostState = {
         ...initialLobbyState(),
@@ -212,15 +228,23 @@ describe('Lobby state machine', () => {
       expect(guestSend).toEqual([]);
     });
 
-    it('returns to main menu with error on room not found', () => {
+    it('only host can change what the match plays to', () => {
+      const win = { kind: 'time', minutes: 5 } as const;
+      const host = { ...initialLobbyState(), screen: 'lobby' as const, roomView, userSlot: 0 };
+      expect(transitionLobby(host, { type: 'SET_WIN_CONDITION', win }).send)
+        .toEqual([{ type: 'SET_WIN_CONDITION', win }]);
+      expect(transitionLobby({ ...host, userSlot: 1 }, { type: 'SET_WIN_CONDITION', win }).send).toEqual([]);
+    });
+
+    it('returns to main menu with error when a room could not be created', () => {
       const state = initialLobbyState();
       const { state: next } = transitionLobby(state, {
         type: 'RECV_ERROR',
-        code: 'ROOM_NOT_FOUND',
-        message: 'No room has that code.',
+        code: 'SERVER_FULL',
+        message: 'The server has no room to spare.',
       });
       expect(next.screen).toBe('multiplayer');
-      expect(next.error).toBe('No room has that code.');
+      expect(next.error).toBe('The server has no room to spare.');
     });
 
     it('returns to main menu and clears state on leave', () => {

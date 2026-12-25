@@ -70,6 +70,7 @@ const AS_SHIPPED: Record<string, number> = {
   // value would make the top rung harder than the version it preserves.
   handicap: 0,
   playerHitFlashSecs: 0.3,
+  bossShieldInitialDuration: 10,
 };
 
 /** Which way each figure points. `harder: 'up'` means a bigger number is a
@@ -83,6 +84,7 @@ const KNOBS: { key: string; harder: 'up' | 'down' }[] = [
   { key: 'whiteCrowPassiveSpeed', harder: 'up' },
   { key: 'whiteCrowAggroSpeed', harder: 'up' },
   { key: 'crowAggroMultCap', harder: 'up' },
+  { key: 'bossShieldInitialDuration', harder: 'up' },
   { key: 'crowEscalationInterval', harder: 'down' },
   { key: 'maxArrowsInFlight', harder: 'down' },
   { key: 'baseArrows', harder: 'down' },

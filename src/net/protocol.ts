@@ -82,6 +82,17 @@ export type GameMode = 'coop' | 'deathmatch';
  */
 export type PlayerTeam = typeof Team.A | typeof Team.B;
 
+/**
+ * Co-op puts everyone on one team, which turns off damage between players
+ * through the existing canDamage rule. Deathmatch alternates slots, so the
+ * fixed four seats fall out as 2v2. The server seats by it and the lobby draws
+ * the open seats by it.
+ */
+export function teamFor(slot: PlayerId, mode: GameMode): PlayerTeam {
+  if (mode === 'coop') return Team.A;
+  return slot % 2 === 0 ? Team.A : Team.B;
+}
+
 /** One lobby seat. The server sends all MAX_PLAYERS filled seats in ROOM_STATE. */
 export interface PlayerSlot {
   id: PlayerId;
@@ -246,16 +257,6 @@ export function winCondition(kind: 'frags' | 'time', value: number): WinConditio
     : null;
 }
 
-/** The next value on offer, wrapping. Used by the lobby to cycle a setting. */
-export function nextWinCondition(current: WinCondition, kind: 'frags' | 'time'): WinCondition {
-  if (kind === 'frags') {
-    const at = current.kind === 'frags' ? FRAG_TARGETS.indexOf(current.target as 10) : -1;
-    return { kind: 'frags', target: FRAG_TARGETS[(at + 1) % FRAG_TARGETS.length]! };
-  }
-  const at = current.kind === 'time' ? TIME_LIMITS.indexOf(current.minutes as 5) : -1;
-  return { kind: 'time', minutes: TIME_LIMITS[(at + 1) % TIME_LIMITS.length]! };
-}
-
 /** How the two sides stand. Carried on every snapshot so it cannot drift. */
 export interface TeamScores {
   a: number;
@@ -401,7 +402,8 @@ const isArrayOf = <T>(v: unknown, item: (x: unknown) => x is T): v is T[] =>
  * so do the tests that make sure a new hero reached every lookup table.
  */
 export const CHARACTERS: readonly CharacterKind[] = ['archer', 'wizard', 'knight', 'ranger', 'sapper'];
-const MODES: readonly GameMode[] = ['coop', 'deathmatch'];
+/** Every mode a room can play, in the order the lobby steps through them. */
+export const MODES: readonly GameMode[] = ['coop', 'deathmatch'];
 
 // The wire accepts exactly the kinds the game defines, validated against the
 // one list in arena-map.ts. This used to be a second literal array here, kept

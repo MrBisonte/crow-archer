@@ -148,15 +148,17 @@ Demolition. The only hero whose opening move is thrown at a place rather than at
 ### Difficulty
 
 Three rungs -- CALM, FAST, NIGHTMARE -- picked on the character screen with the
-up and down arrows, and remembered between runs. FAST is the default.
+up and down arrows, and remembered between runs. A new player opens on CALM. A
+player who already has feathers and never picked a rung stays on FAST.
 
 **The crowd is not what changes.** Every rung fields the same number of crows,
 arriving on the same cadence, up to the same cap. What changes is what happens
 when one notices you: how fast it closes, how long it stays on you, and how much
 faster than that the escalation clock is allowed to make it. Plus two that are
 about surviving the hit rather than avoiding it -- HANDICAP's strength and the
-window after a hit in which nothing else can land -- and the ammo, which is the
-one thing that moves in your favour on the easier rungs.
+window after a hit in which nothing else can land -- the Crow King's opening
+shield, and the ammo, which is the one thing that moves in your favour on the
+easier rungs.
 
 The white crow is the figure that mattered. At 300 it is faster than every hero
 on the roster (the ranger is quickest at 250, the knight slowest at 150), and the
@@ -193,9 +195,14 @@ flowchart LR
 ```
 
 Crow King shield phases:
-- First 10 s: blue rotating shield, fully immune
+- Opening: blue rotating shield, fully immune. 3 s on CALM and FAST, 10 s on NIGHTMARE
 - 5 s open window: attack freely
 - Randomly re-shields for 5 s (purple ring), up to 3 times per 30-second window
+
+Dying in his fight offers it again. **B** on the game-over screen goes straight
+back to his entrance, on a fresh forest at full health, with the pickups, the
+shield and the ultimate charge the hero had when he first arrived. The score
+goes back to what it was then. **R** still starts the whole run over.
 
 The Crow King's death loads the castle map and starts a nine-wave gauntlet,
 three waves each of three skeleton kinds, sized 3 then 4 then 5 within each
@@ -291,6 +298,7 @@ flowchart LR
 | **STREAK** | Announcer chain: Double Kill, Multi Kill, Mega Kill, Ultra Kill, Monster Kill |
 | **FEATHERS** | Meta-currency earned from kills, persisted in `localStorage`. Spend on the upgrade tree (`src/sim/upgrades.ts`) in the inventory screen: arrow capacity, HP, pitchfork range, move speed, tool capacity, arrows per pickup, a feather bounty, and a shield on every run |
 | **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. See [Talents](talents.md) |
+| **BESTS** | The best score on each mode, persisted in `localStorage` (`src/sim/best-scores.ts`) and shown on both end screens. The game-over screen also shows the feathers the run earned and how much health the boss had left |
 | **HANDICAP** | Rubber-bands crow speed and drop rate against the player's health. `CONFIG.handicap` (0 to 100) is set by the difficulty rung, and is 0 -- inert -- on NIGHTMARE |
 | **BOUNTIES** | Two active micro-objectives tied to kill streaks, bonus rewards on completion |
 
@@ -361,8 +369,8 @@ Every fifteen seconds or so a **crow** drifts across. It dies to one hit and dro
 ### Joining a game
 
 1. Open the server's URL and press **M**.
-2. One player presses **H** to host, which shows a four-letter code. Everyone else presses **J**, types the code, and hits **Enter**.
-3. The host sets the mode with **D** for deathmatch or **C** for co-op, the map with **G** for forest or **V** for castle, and what the match plays to with **F** (frag target, 10 to 30) or **T** (time limit, 5 to 10 minutes). Pick one win condition, not both. Everyone presses **R**, and it starts once the last player is ready.
+2. One player presses **H** to host. The lobby shows a four-letter code and a **COPY INVITE LINK** row: a friend who opens the link goes straight in. Without the link, everyone else presses **J** and types the code, which joins on the fourth letter.
+3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row to step it on, or its left arrow to step it back. Everyone picks a hero. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready.
 
 Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
 
@@ -379,7 +387,7 @@ npm run dev
 
 The dev server proxies the socket through to the game server, so `http://localhost:8081` reaches both.
 
-The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either.
+The client talks to whichever origin served the page, so nothing is configured at build time. A page opened straight from disk has no origin and falls back to `ws://127.0.0.1:8082/ws`. `?server=wss://host/ws` overrides either, and an invite link carries it along. `?room=QRTZ` is the invite: the page joins that room as it opens, or once the player presses **M** when the link also names a server. A page opened from disk, or served over plain `http` from another machine, cannot copy a link, and the lobby says to share the code.
 
 ### Deploying
 
@@ -407,7 +415,7 @@ fly deploy
 
 Leave the machine count at **1** with `fly scale count 1`. Rooms live in the process's memory, so a second machine would hold rooms the first cannot see, and a player would join a code their friend is not in. Auto-stop is off so the machine does not nap between matches.
 
-Everyone opens the same URL, one player hosts, and the others join with the four-letter code.
+Everyone opens the same URL, one player hosts, and the others join with the link or the four-letter code.
 
 Fly over Railway on cost, decided against a €20/month ceiling: this game is bandwidth-bound rather than CPU-bound, at roughly 15 KB/s per client or about 54 MB per player-hour, and egress is $0.02/GB on Fly against $0.05/GB on Railway. Railway Hobby's $5 monthly credit is a floor rather than a discount, so it bills $5 even while idle and its advantage disappears exactly when players arrive. Any host that takes a Dockerfile and assigns `PORT` still works; nothing in the repo is Fly-specific but this file.
 
