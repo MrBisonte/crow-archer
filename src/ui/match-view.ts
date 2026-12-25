@@ -23,6 +23,7 @@ import {
   SECONDARY_AMMO_MAX,
   type PlayerVisualState,
   isDead,
+  unpackBlastState,
   unpackPlayerState,
   unpackShotState,
   ShotFlavourCode,
@@ -61,11 +62,9 @@ import { NO_LANDING } from '../sim/blink';
 import { Button, LocalInput, hasButton, type RawInput } from '../sim/input';
 import { ARENA_H, ARENA_W, CHARACTER_STATS, PLAYER_RADIUS } from '../sim/arena';
 import {
-  DYNAMITE_BLAST_RADIUS,
   DYNAMITE_CARRIED,
   DYNAMITE_CHARGE_TICKS,
   SATCHEL_CARRIED,
-  STORM_BLAST_RADIUS,
   secondaryWeapon,
   type Secondary,
 } from '../sim/weapons';
@@ -241,7 +240,7 @@ export class MatchView {
   readonly #phases = new AbilityPhases();
   /** Which body fired each shot and when, for the release pose and the height it leaves at. */
   readonly #launches = new ShotLaunches();
-  /** Which blasts are storms, for how they are drawn and how much ground they clear. */
+  /** Which blasts are storms, for how they are drawn. */
   readonly #storms = new StormCasts();
   /** This client's own blink: null for every hero without one. */
   readonly #blink: BlinkWatch | null;
@@ -517,7 +516,7 @@ export class MatchView {
    * Clears the tiles each new blast destroyed.
    *
    * The server mutates its own grid and says nothing about it, because it does
-   * not have to: the rule is deterministic and the blast's position is already
+   * not have to: the rule is deterministic and the blast's place and radius are
    * on the wire, so running the same rule here lands on the same grid. Without
    * this the client kept drawing trees the server had already cleared, and
    * players walked through scenery that was no longer there.
@@ -526,9 +525,8 @@ export class MatchView {
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.BLAST || this.#cleared.has(e.id)) continue;
       this.#cleared.add(e.id);
-      const storm = this.#storms.has(e.id);
-      this.#terrain.destroyArea(e.x, e.y, storm ? STORM_BLAST_RADIUS : DYNAMITE_BLAST_RADIUS);
-      this.#cues.blast(e, snap.tick, storm ? 'storm' : 'blast');
+      this.#terrain.destroyArea(e.x, e.y, unpackBlastState(e.state).radius);
+      this.#cues.blast(e, snap.tick, this.#storms.has(e.id) ? 'storm' : 'blast');
     }
   }
 
@@ -734,11 +732,11 @@ export class MatchView {
    * A blast going off: a ring that expands to the real radius and fades.
    *
    * Drawn at the radius the simulation actually uses, so what you see is what
-   * caught you. `state` carries how far through it is, in sixteenths.
+   * caught you.
    */
   #drawBlast(e: EntitySnapshot): void {
     const ctx = this.#ctx;
-    const progress = Math.min(1, e.state / 16);
+    const { progress, radius } = unpackBlastState(e.state);
     const y = e.y + HUD_HEIGHT;
     ctx.save();
     // Fades out over the whole second, and the fill goes first, so the ring is
@@ -747,12 +745,12 @@ export class MatchView {
     ctx.fillStyle = '#FFB400';
     ctx.beginPath();
     // The flash only covers the first third; after that it is smoke and a ring.
-    ctx.arc(e.x, y, DYNAMITE_BLAST_RADIUS * Math.min(1, progress * 3) * 0.75, 0, Math.PI * 2);
+    ctx.arc(e.x, y, radius * Math.min(1, progress * 3) * 0.75, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#FF3B30';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(e.x, y, DYNAMITE_BLAST_RADIUS * progress, 0, Math.PI * 2);
+    ctx.arc(e.x, y, radius * progress, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -763,7 +761,7 @@ export class MatchView {
     paintLightningStorm(this.#ctx, {
       x: e.x,
       y: e.y + HUD_HEIGHT,
-      radius: STORM_BLAST_RADIUS,
+      radius: unpackBlastState(e.state).radius,
       age: this.#storms.secsDrawn(e.id, now) / STORM_FX_SECS,
     });
   }
@@ -787,7 +785,7 @@ export class MatchView {
   /**
    * A tile catching fire — one flare-up sized to the tile it hit, not the
    * expanding blast wave #drawBlast draws. `state` is the same sixteenths
-   * fade the server already sends for BLAST.
+   * fade a BLAST carries, with no radius: a burn is always one tile.
    */
   #drawBurn(e: EntitySnapshot): void {
     const ctx = this.#ctx;

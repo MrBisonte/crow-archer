@@ -207,3 +207,29 @@ export function unpackShotState(state: number): ShotWireState {
     fiery: (state & SHOT_FIERY_BIT) !== 0,
   };
 }
+
+/** What a BLAST's `state` carries. */
+export interface BlastWireState {
+  /** How far through being drawn it is, from 0 to 1, in sixteenths. */
+  progress: number;
+  /**
+   * How far it reached, in whole pixels. On the wire because nothing else says
+   * what went off, and a client clears its own ground to this distance.
+   */
+  radius: number;
+}
+
+const BLAST_STEPS = 16;
+const BLAST_RADIUS_SHIFT = 4;
+
+export function packBlastState(v: BlastWireState): number {
+  const progress = Math.min(BLAST_STEPS - 1, Math.max(0, Math.floor(v.progress * BLAST_STEPS)));
+  return progress | (v.radius << BLAST_RADIUS_SHIFT);
+}
+
+export function unpackBlastState(state: number): BlastWireState {
+  return {
+    progress: (state & (BLAST_STEPS - 1)) / BLAST_STEPS,
+    radius: state >> BLAST_RADIUS_SHIFT,
+  };
+}

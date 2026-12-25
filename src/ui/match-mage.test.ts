@@ -1,19 +1,20 @@
 /**
- * The mage in a match: his blink and his storm, from a real world through the
- * real view. The two used to disagree about the ground after either.
+ * The mage in a match, and every blast that is not a stick of dynamite, from a
+ * real world through the real view. The two used to disagree about the ground
+ * after each of them.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { INTRO_TICKS } from '../net/match-intro';
-import { EntityKind, type PlayerStart, type Snapshot } from '../net/protocol';
+import { EntityKind, type CharacterKind, type PlayerStart, type Snapshot } from '../net/protocol';
 import type { Transport } from '../net/transport';
 import { Terrain } from '../sim/arena-map';
 import { BattleWorld } from '../sim/battle-world';
 import { hasButton, Button, type InputCommand } from '../sim/input';
 import { noiseFor } from '../sim/noise';
 import { Team } from '../sim/team';
-import { DYNAMITE_BLAST_RADIUS, STORM_BLAST_RADIUS } from '../sim/weapons';
+import { DYNAMITE_BLAST_RADIUS, STORM_BLAST_RADIUS, WHIRLWIND_BLAST_RADIUS } from '../sim/weapons';
 import { HUD_HEIGHT, MatchView } from './match-view';
 
 /** A context that draws nothing and logs the circles and the words it was asked for. */
@@ -43,13 +44,16 @@ afterAll(() => { Reflect.deleteProperty(globalThis, 'document'); });
 const TICK_MS = 1000 / 60;
 const SEED = 7;
 
+/** A mage at `x`, `y` in the forest. See `heroAt`. */
+const mageAt = (x: number, y: number, lag = 0) => heroAt('wizard', x, y, lag);
+
 /**
- * A mage at `x`, `y` in the forest, his world and his screen, stepped together.
+ * A hero at `x`, `y` in the forest, his world and his screen, stepped together.
  * What one sends the other arrives `lag` ticks later.
  */
-function mageAt(x: number, y: number, lag = 0) {
+function heroAt(character: CharacterKind, x: number, y: number, lag = 0) {
   const starts: PlayerStart[] = [
-    { id: 0, character: 'wizard', team: Team.A, x, y },
+    { id: 0, character, team: Team.A, x, y },
     { id: 1, character: 'archer', team: Team.B, x: 1700, y: 1000 },
   ];
   const terrain = Terrain.fromSeed(SEED, noiseFor, 'forest');
@@ -117,6 +121,16 @@ function spotByCover(near: number): { x: number; y: number } {
     }
   }
   throw new Error('no such spot in this forest');
+}
+
+/** The first `count` spots in the forest a hero can stand on, a few tiles apart. */
+function openSpots(count: number): { x: number; y: number }[] {
+  const t = Terrain.fromSeed(SEED, noiseFor, 'forest');
+  const spots: { x: number; y: number }[] = [];
+  for (let y = 400; y < 1000; y += 150) {
+    for (let x = 200; x < 1500; x += 150) if (t.walkable(x, y)) spots.push({ x, y });
+  }
+  return spots.slice(0, count);
 }
 
 describe('the mage in a match', () => {
@@ -208,5 +222,41 @@ describe('the mage in a match', () => {
     world.step(1 / 60, new Map([[0, { seq: 1, buttons: Button.SNIPE, aimAngle: 0 }]]));
     expect(world.snapshot().find((e) => e.id === 0)!.x).toBeGreaterThan(400);
     expect(world.snapshot().filter((e) => e.kind === EntityKind.BLAST)).toEqual([]);
+  });
+});
+
+describe('the size of a blast in a match', () => {
+  /** The widest circle drawn in `ticks` more, with `keys` held. */
+  const widest = (hero: ReturnType<typeof heroAt>, ticks: number, keys: Record<string, boolean>): number => {
+    let most = 0;
+    for (let i = 0; i < ticks; i++) { hero.run(1, keys, 0, -300); most = Math.max(most, ...hero.radii); }
+    return most;
+  };
+
+  it('clears for a whirlwind the ground the whirlwind cleared, and no more', () => {
+    const at = spotByCover(DYNAMITE_BLAST_RADIUS);
+    const knight = heroAt('knight', at.x, at.y);
+    knight.run(2);
+    knight.run(4, { f: true });
+    // Walking while it turns, past enough cover to tell one reach from another.
+    expect(widest(knight, 176, { d: true })).toBeLessThanOrEqual(WHIRLWIND_BLAST_RADIUS);
+    expect(knight.body().x - at.x).toBeGreaterThan(100);
+    knight.run(10);
+    expect(knight.differ()).toBe(0);
+  });
+
+  it('clears for the shock combo the wider ground the combo cleared', () => {
+    let wide = 0;
+    for (const { x, y } of openSpots(12)) {
+      const sapper = heroAt('sapper', x, y);
+      sapper.run(2);
+      sapper.run(1, { ' ': true }, 0, -300);
+      sapper.run(20, {}, 0, -300);
+      sapper.run(1, { Shift: true }, 0, -300);
+      wide = Math.max(wide, widest(sapper, 80, {}));
+      expect(sapper.differ(), `from ${x}, ${y}`).toBe(0);
+    }
+    // The combo went off, or this measured an ordinary charge each time.
+    expect(wide).toBeGreaterThan(DYNAMITE_BLAST_RADIUS);
   });
 });
