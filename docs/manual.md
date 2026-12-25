@@ -157,8 +157,8 @@ when one notices you: how fast it closes, how long it stays on you, and how much
 faster than that the escalation clock is allowed to make it. Plus two that are
 about surviving the hit rather than avoiding it -- HANDICAP's strength and the
 window after a hit in which nothing else can land -- the Crow King's opening
-shield, and the ammo, which is the one thing that moves in your favour on the
-easier rungs.
+shield, how the Dark Archer aims, and the ammo, which is the one thing that moves
+in your favour on the easier rungs.
 
 The white crow is the figure that mattered. At 300 it is faster than every hero
 on the roster (the ranger is quickest at 250, the knight slowest at 150), and the
@@ -169,7 +169,9 @@ the wizard and knight still cannot, and it never gets faster than it started.
 NIGHTMARE is not a new difficulty. It is the game as it shipped through round 9,
 figure for figure -- the version the ladder exists because nobody was winning --
 and `src/legacy/pace-ladder.test.ts` fails if a tune moves it, or if an easier
-rung ever thins the field out instead. `PACE_PRESETS` in `src/legacy/game.js` is
+rung ever thins the field out instead. The Dark Archer is the one exception: on
+NIGHTMARE he aims all the way ahead of a running hero and circles closer than he
+shipped, and CALM keeps his old aim. `PACE_PRESETS` in `src/legacy/game.js` is
 the one home for every figure a rung carries.
 
 ### Single-player
@@ -217,7 +219,7 @@ kind so every new threat starts light and ends heavy:
 There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses
 skip the Crow King's shield entirely, every hit lands. The dark archer
-keeps its distance, firing three-bolt volleys and lobbing an occasional
+keeps its distance, firing three-bolt volleys when it can see you and lobbing an occasional
 bomb that explodes in a radius; the dark knight closes the gap fast,
 charging often and sometimes halting into a whirlwind between charges.
 Both summon one skeleton every so often too, ice from the archer and fire
@@ -340,7 +342,7 @@ flowchart LR
 | | Health | Movement | Attack | Shield |
 |---|---|---|---|---|
 | **Crow King** | 10 | Orbits the player, charges periodically | Screeches to aggro white crows, summons bats | Three phases, see [Game loop](#game-loop) |
-| **Dark Archer** | 12 | Orbits at range, never closes in | Three-bolt volley, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
+| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you and aimed ahead of a runner on FAST and NIGHTMARE, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
 | **Dark Knight** | 16 | Short lead-in, then charges often, sometimes halting into a whirlwind | Higher contact damage than the Crow King's charge, plus a summoned fire skeleton | None, every hit lands |
 | **Minotaur** | none in the maze, 20 in the bastion | Hunts you through the maze, charges on sight, smashes the wall he hits | Contact, and more of it mid-charge | None; in the maze hits only stun him, in the bastion they stun *and* wound |
 
