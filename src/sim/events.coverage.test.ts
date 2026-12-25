@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { declaredEvents } from '../dev/flight-schema';
+
 /**
  * A routed emit with no matching handler case is a silently missing effect:
  * it type-checks, runs, and does nothing. These tests compare the event union
@@ -14,9 +16,7 @@ const eventsSrc = readFileSync(resolve(here, 'events.ts'), 'utf8');
 const legacySrc = readFileSync(resolve(here, '../legacy/game.js'), 'utf8');
 
 /** Event type names declared in the GameEvent union. */
-const declared = new Set(
-  [...eventsSrc.matchAll(/\{ type: '([A-Z_]+)'/g)].map(m => m[1] as string),
-);
+const declared = new Set(declaredEvents(eventsSrc));
 
 /** Event type names the legacy handler has a case for. */
 const handled = new Set(

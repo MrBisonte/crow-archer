@@ -1,6 +1,7 @@
 /**
  * The flight recorder's wire contract, and its one home: the endpoint path,
- * the body cap, and the line a sink appends.
+ * the body cap, and the line a sink appends. Which file the line goes to is
+ * flight-files.ts, which needs `node:fs` and so cannot be here.
  *
  * Three consumers, not two. The page that POSTs (flight-recorder.ts), the vite
  * dev-server plugin (flight-sink.ts), and the production server
@@ -40,16 +41,25 @@ export function flightEndpoint(page: PageOrigin): string {
   return isStaticHost(page) ? `${SERVER_ORIGIN}${FLIGHT_PATH}` : FLIGHT_PATH;
 }
 
+/** One received record: the line to append, and the page load it came from. */
+export interface FlightRecord {
+  readonly line: string;
+  /** As sent, or null when the body has no string there. Not yet safe to use
+   * in a file name. */
+  readonly cid: string | null;
+}
+
 /**
- * One received body as the line to append: parsed, wrapped, re-serialised.
+ * One received body as the record to append: parsed, wrapped, re-serialised.
  * The server stamp wins a collision — the receive time is the one fact the
  * client cannot testify to. Throws on anything that is not a JSON object,
  * which the route answers with a 400.
  */
-export function toLine(body: string, receivedAt: number): string {
+export function toRecord(body: string, receivedAt: number): FlightRecord {
   const parsed: unknown = JSON.parse(body);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('flight payload must be a JSON object');
   }
-  return JSON.stringify({ ...parsed, srv: receivedAt });
+  const cid = 'cid' in parsed && typeof parsed.cid === 'string' ? parsed.cid : null;
+  return { line: JSON.stringify({ ...parsed, srv: receivedAt }), cid };
 }

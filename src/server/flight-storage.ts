@@ -92,8 +92,9 @@ export function alertText(band: number, u: Usage, dir: string): string {
       ? `The sink has STOPPED accepting records at ${pct(STOP_AT)} and answers 507.`
       : `The sink stops accepting records at ${pct(STOP_AT)}.`,
     ``,
-    `Empty it with: fly ssh console -C "sh -c 'rm ${dir}/session-*.jsonl'"`,
-    `Or pull the logs off first: fly ssh sftp get ${dir}/<file>`,
+    `Copied recordings delete themselves after 30 days. The others stay.`,
+    `Pull one off with: fly ssh sftp get ${dir}/<file>`,
+    `Delete them all, copied or not: fly ssh console -C "sh -c 'rm ${dir}/session-*'"`,
   ].join('\n');
 }
 

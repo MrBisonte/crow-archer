@@ -1,8 +1,8 @@
 /**
  * Which of a match's blasts are lightning storms.
  *
- * The wire marks every explosion the same way, with a place and no size. A
- * storm is told apart by its caster: his storm goes from ready to fully spent
+ * The wire marks every explosion the same way, with a place and a size but no
+ * cause. A storm is told apart by its caster: his storm goes from ready to fully spent
  * in the snapshot its blast first appears in, and nothing else does that. Each
  * is timed from the first frame that draws it, on the client's clock.
  */

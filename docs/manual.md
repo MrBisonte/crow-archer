@@ -157,7 +157,7 @@ when one notices you: how fast it closes, how long it stays on you, and how much
 faster than that the escalation clock is allowed to make it. Plus two that are
 about surviving the hit rather than avoiding it -- HANDICAP's strength and the
 window after a hit in which nothing else can land -- the Crow King's opening
-shield, how the Dark Archer aims, and the ammo, which is the one thing that moves
+shield, how the bosses fight, and the ammo, which is the one thing that moves
 in your favour on the easier rungs.
 
 The white crow is the figure that mattered. At 300 it is faster than every hero
@@ -169,9 +169,10 @@ the wizard and knight still cannot, and it never gets faster than it started.
 NIGHTMARE is not a new difficulty. It is the game as it shipped through round 9,
 figure for figure -- the version the ladder exists because nobody was winning --
 and `src/legacy/pace-ladder.test.ts` fails if a tune moves it, or if an easier
-rung ever thins the field out instead. The Dark Archer is the one exception: on
-NIGHTMARE he aims all the way ahead of a running hero and circles closer than he
-shipped, and CALM keeps his old aim. `PACE_PRESETS` in `src/legacy/game.js` is
+rung ever thins the field out instead. The bosses are the one exception: on FAST
+and NIGHTMARE they try to meet a running hero instead of chasing him, and on
+NIGHTMARE the Dark Archer circles closer than he shipped. CALM keeps every boss's
+old habits. See [Bosses](#bosses). `PACE_PRESETS` in `src/legacy/game.js` is
 the one home for every figure a rung carries.
 
 ### Single-player
@@ -220,7 +221,8 @@ There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses
 skip the Crow King's shield entirely, every hit lands. The dark archer
 keeps its distance, firing three-bolt volleys when it can see you and lobbing an occasional
-bomb that explodes in a radius; the dark knight closes the gap fast,
+bomb that explodes in a radius, sometimes where you are and sometimes where you
+are heading; the dark knight closes the gap fast,
 charging often and sometimes halting into a whirlwind between charges.
 Both summon one skeleton every so often too, ice from the archer and fire
 from the knight. Beating both does not end the run: the castle floor opens
@@ -302,7 +304,7 @@ flowchart LR
 | **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. See [Talents](talents.md) |
 | **BESTS** | The best score on each mode, persisted in `localStorage` (`src/sim/best-scores.ts`) and shown on both end screens. The game-over screen also shows the feathers the run earned and how much health the boss had left |
 | **HANDICAP** | Rubber-bands crow speed and drop rate against the player's health. `CONFIG.handicap` (0 to 100) is set by the difficulty rung, and is 0 -- inert -- on NIGHTMARE |
-| **BOUNTIES** | Two active micro-objectives tied to kill streaks, bonus rewards on completion |
+| **BOUNTIES** | Two goals on offer at a time, in a new order each run (`src/sim/bounties.ts`): kill streaks for every hero, and for the archer and the ranger a kill from 15 tiles away or with a ricochet. Each pays a shield or ammunition the hero can use |
 
 ## Map
 
@@ -342,9 +344,21 @@ flowchart LR
 | | Health | Movement | Attack | Shield |
 |---|---|---|---|---|
 | **Crow King** | 10 | Orbits the player, charges periodically | Screeches to aggro white crows, summons bats | Three phases, see [Game loop](#game-loop) |
-| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you and aimed ahead of a runner on FAST and NIGHTMARE, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
+| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
 | **Dark Knight** | 16 | Short lead-in, then charges often, sometimes halting into a whirlwind | Higher contact damage than the Crow King's charge, plus a summoned fire skeleton | None, every hit lands |
 | **Minotaur** | none in the maze, 20 in the bastion | Hunts you through the maze, charges on sight, smashes the wall he hits | Contact, and more of it mid-charge | None; in the maze hits only stun him, in the bastion they stun *and* wound |
+
+On FAST and NIGHTMARE the bosses are harder to predict. They do not have more
+health or hit harder.
+
+| | What FAST and NIGHTMARE add |
+|---|---|
+| **Crow King**, **Commander** | Half the charges go where you will be if you keep running; the rest go where you stand |
+| **Dark Knight** | The same, and his charge is slower than on CALM |
+| **Dark Archer** | Half his volleys and bombs lead you, and more of the volleys on NIGHTMARE. A bomb that leads you bursts where it meets you. Every few seconds he can step off the line of one of your shots, and when rock blocks his view he circles toward a clear one |
+
+A boss picks for each strike, so neither running straight nor zigzagging is
+always safe.
 
 Each of those is one pool, the same number whoever walks in. A boss no longer
 carries a separate health bar for the wizard, another for the knight and a
@@ -372,7 +386,7 @@ Every fifteen seconds or so a **crow** drifts across. It dies to one hit and dro
 
 1. Open the server's URL and press **M**.
 2. One player presses **H** to host. The lobby shows a four-letter code and a **COPY INVITE LINK** row: a friend who opens the link goes straight in. Without the link, everyone else presses **J** and types the code, which joins on the fourth letter.
-3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row to step it on, or its left arrow to step it back. Everyone picks a hero. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready: when everyone's arena has loaded, the screen counts **3 - 2 - 1 - FIGHT!**, and nobody can move or shoot until it is over. If the server goes away, the screen says **CONNECTION LOST**: **Enter** reconnects and tries the same room, **Esc** goes back to the title.
+3. In the lobby, **Up** and **Down** choose a row, **Left** and **Right** change it, **Enter** confirms, and **Esc** leaves the room. The mouse does the same: click a row to step it on, or its left arrow to step it back. Everyone picks a hero, and the row shows the keys that hero is played with. The host also sets the mode (deathmatch or co-op), the map, and what the match plays to (10 to 30 frags, or 5 to 10 minutes); the others see those rows marked **HOST PICKS**. The line under the rows says what the room is waiting for. It starts once every player is ready: when everyone's arena has loaded, the screen counts **3 - 2 - 1 - FIGHT!**, and nobody can move or shoot until it is over. If the server goes away, the screen says **CONNECTION LOST**: **Enter** reconnects and tries the same room, **Esc** goes back to the title.
 
 Arrow keys move, the mouse aims, **left click or space** attacks, and **right click or F** uses whichever second weapon your character carries. **Shift** is the third ability. The wizard's blink shows its wait at the top of the screen, and says **NOWHERE TO LAND** when cover is too close to blink at. You come back where you started three seconds later. Pick a character with **A** (archer), **W** (wizard), **K** (knight), **X** (ranger) or **S** (sapper). They play differently.
 
@@ -410,8 +424,10 @@ Run a single instance. Rooms live in the process's memory, so a second instance 
 
 ```
 fly launch --no-deploy   # first time only, to create the app
-fly deploy
+fly deploy --build-arg GIT_COMMIT=$(git rev-parse --short=7 HEAD)
 ```
+
+`GIT_COMMIT` is the commit a [recording](playbooks/monitored-playtest.md#hello) names as its build. Without it the deploy works and recordings say `+unknown`.
 
 `fly deploy` builds the Dockerfile and prints the URL. That URL is the game. `fly.toml` sets `PORT` in `[env]` to match `internal_port`, since Fly does not inject it on its own.
 
@@ -458,6 +474,10 @@ rank as gold pips: `*`, then `**`, then `***`. The first two ranks are +1 hp
 each and the third is +1 damage. A senior foot soldier ends up at 5 hp and 2
 damage — a knight's damage on more than twice a knight's body, and the reason
 keeping one alive is worth doing.
+
+**A boss is yours to finish.** A guard or a tower lands for a quarter of its
+damage on one, and the Crow King's shield stops it. Only your own hits daze him
+or stun the Minotaur.
 
 **One priest joins at the opening and is never replaced.** It heals the hurt
 ally nearest it, and once per wave — when two of the allies around it are hurt —

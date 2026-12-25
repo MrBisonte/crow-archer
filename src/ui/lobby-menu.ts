@@ -18,7 +18,7 @@ import {
 } from '../net/protocol';
 import { MAP_KINDS } from '../sim/arena-map';
 import { Team } from '../sim/team';
-import { HERO_HOOK } from './hero-hooks';
+import { HERO_HOOK, heroKeys } from './hero-hooks';
 import type { LobbyAction, LobbyState } from './lobby-state';
 
 /** The name of a player who never chose one. */
@@ -36,6 +36,8 @@ export interface MenuRow {
   readonly id: RowId;
   readonly label: string;
   readonly value: string;
+  /** A second line, under the value. */
+  readonly note?: string;
   readonly use: RowUse;
 }
 
@@ -75,7 +77,10 @@ export function lobbyRows(state: LobbyState): MenuRow[] {
   const hero = state.userCharacter;
   return [
     { id: 'invite', label: 'COPY INVITE LINK', value: '', use: 'press' },
-    { id: 'hero', label: 'YOUR HERO', value: `${hero.toUpperCase()}  ·  ${HERO_HOOK[hero]}`, use: 'change' },
+    {
+      id: 'hero', label: 'YOUR HERO', value: `${hero.toUpperCase()}  ·  ${HERO_HOOK[hero]}`,
+      note: heroKeys(hero, room.mode), use: 'change',
+    },
     { id: 'mode', label: 'MODE', value: MODE_TEXT[room.mode], use: hosts },
     { id: 'map', label: 'MAP', value: room.mapKind.toUpperCase(), use: hosts },
     { id: 'win', label: 'PLAY TO', value: winText(room.win), use: hosts },

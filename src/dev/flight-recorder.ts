@@ -30,6 +30,12 @@ import { log } from '../sim/log';
 import type { LogEvent } from '../sim/log';
 
 import { flightEndpoint } from './flight-path';
+import {
+  NOTICE_VERSION, noticeFontPx, recordingCode, showRecordingNotice,
+} from './recording-notice';
+
+/** The build this page came from. vite.config.ts injects it. */
+declare const __BUILD_ID__: string;
 
 /** What `devHooks.pulse()` answers once a beat: the run's vitals in one read. */
 export interface Pulse {
@@ -119,13 +125,16 @@ const WATCH_MS = 500;
 const ALARM_AFTER: Record<AlarmClass, number> = {
   'loop-dead': 2, 'logic-freeze': 4, 'no-frames': 10,
 };
-const ALARM_KINDS: readonly AlarmClass[] = ['loop-dead', 'logic-freeze', 'no-frames'];
+/** Every alarm class. src/dev/flight-schema.ts publishes this list. */
+export const ALARM_KINDS: readonly AlarmClass[] = ['loop-dead', 'logic-freeze', 'no-frames'];
 /** A beat carries at most this many log events; the rest become a count. */
 const MAX_EVENTS_PER_BEAT = 400;
 /** After this many straight send failures the sink is gone; stop asking. */
 const MAX_SEND_FAILURES = 5;
 
 let started = false;
+/** Set by startFlightRecorder, before the first record is sent. */
+let updateNotice: (state: string | null, visibleMs: number) => void = () => {};
 let hooks: GameHooks | null = null;
 let lastEventId = 0;
 let rafCount = 0;
@@ -149,12 +158,13 @@ function drain(): readonly LogEvent[] {
  * `crypto.randomUUID` needs a secure context, which localhost is, but a plain
  * http:// LAN address is not. The fallback keeps the recorder working there
  * rather than throwing on boot in the one situation you most want telemetry.
+ * It is random from its first character, because the first 8 are the code a
+ * player quotes to have a recording deleted.
  */
 export function mintClientId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `cid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** This page load's id, fixed for as long as the page lives. */
@@ -167,11 +177,11 @@ export function clientId(): string {
 
 /** Stamps a payload with the page load id.
  *
- * The sink writes one file per dev server run, so a single log holds every page
- * load of that run and log event ids restart at 1 on each. The file name
- * therefore keys nothing. `cid` does, and because it is applied here rather
- * than at each call site it rides on every kind, `bye` included. A goodbye that
- * lands in a file which never saw its `hello` stays attributable.
+ * The sink names the file after `cid`, and it is the key of a record in the
+ * per-process file too, where several page loads can meet and log event ids
+ * restart at 1 on each. Because it is applied here rather than at each call
+ * site it rides on every kind, `bye` included, so a goodbye sent after a server
+ * restart still reaches the file of its `hello`.
  *
  * The payload wins on collision, so a caller can always be explicit.
  */
@@ -179,9 +189,28 @@ export function stamp(payload: Record<string, unknown>): Record<string, unknown>
   return { cid: CLIENT_ID, ...payload };
 }
 
+/** What a record keeps of the page's query string. */
+const KEPT_QUERY = '?rec=1';
+
+/**
+ * One record as sent, with the page's query string taken out of every text.
+ *
+ * The notice says a play is published without a name, and `?name=` carries one.
+ * The build is one inlined page, so the address is in more than `hello.href`:
+ * every frame of a stack trace and the file of an error name it too.
+ */
+export function encodeRecord(
+  payload: Record<string, unknown>, page: { readonly search: string; readonly hash: string },
+): string {
+  if (page.search === '') return JSON.stringify(payload);
+  return JSON.stringify(payload, (_key, value: unknown) => (typeof value === 'string'
+    ? value.replaceAll(page.search + page.hash, KEPT_QUERY).replaceAll(page.search, KEPT_QUERY)
+    : value));
+}
+
 function send(payload: Record<string, unknown>, urgent = false): void {
   if (failures >= MAX_SEND_FAILURES) return;
-  const body = JSON.stringify(stamp(payload));
+  const body = encodeRecord(stamp(payload), location);
   // Read per send rather than once at module load: this module is imported by
   // tests in node, where there is no `location` to ask.
   const url = flightEndpoint(location);
@@ -217,8 +246,10 @@ function raise(kind: AlarmClass, cur: Pulse, h: GameHooks): void {
 
 function watch(): void {
   const h = gameHooks();
-  if (h === null) return;
+  const visibleMs = document.visibilityState === 'visible' ? WATCH_MS : 0;
+  if (h === null) { updateNotice(null, visibleMs); return; }
   const cur = h.pulse();
+  updateNotice(cur.state, visibleMs);
   const ticked = rafCount > rafSeen;
   rafSeen = rafCount;
   const alarm = classify(lastSample, cur, ticked, document.visibilityState === 'visible');
@@ -263,9 +294,22 @@ function installErrorHooks(): void {
   });
 }
 
+/** The first record of a page load. */
+export function helloPayload(
+  page: { readonly href: string; readonly ua: string; readonly dpr: number },
+  wall: number,
+): Record<string, unknown> {
+  return { kind: 'hello', wall, ...page, build: __BUILD_ID__, notice: NOTICE_VERSION };
+}
+
 export function startFlightRecorder(): void {
   if (started) return;
   started = true;
+  // First, and allowed to throw: a page that cannot show the notice must not
+  // record, and nothing has been sent or hooked at this point.
+  updateNotice = showRecordingNotice(
+    document, recordingCode(CLIENT_ID), noticeFontPx(innerWidth, screen.width),
+  );
   installErrorHooks();
   // Debug is the floor a human testing session wants — src/sim/log.ts says so
   // — and it is what makes the per-second trace summary and the EventBus feed
@@ -283,8 +327,7 @@ export function startFlightRecorder(): void {
   requestAnimationFrame(tick);
   setInterval(watch, WATCH_MS);
   setInterval(beat, BEAT_MS);
-  send({
-    kind: 'hello', wall: Date.now(), href: location.href,
-    ua: navigator.userAgent, dpr: devicePixelRatio,
-  });
+  send(helloPayload(
+    { href: location.href, ua: navigator.userAgent, dpr: devicePixelRatio }, Date.now(),
+  ));
 }

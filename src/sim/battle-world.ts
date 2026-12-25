@@ -26,6 +26,7 @@ import {
   AbilityPhase,
   SECONDARY_AMMO_MAX,
   ShotFlavourCode,
+  packBlastState,
   packPlayerState,
   packShotState,
 } from '../net/entity-state';
@@ -340,7 +341,7 @@ export class BattleWorld implements World {
   #pickups: GroundPickup[] = [];
   #crows: Crow[] = [];
   /** Blasts still worth drawing, with the ticks each has left. */
-  #blasts: { id: number; x: number; y: number; left: number }[] = [];
+  #blasts: { id: number; x: number; y: number; radius: number; left: number }[] = [];
   /** Fire hits still worth drawing, the same carried-for-a-few-ticks shape as blasts. */
   #burns: { id: number; x: number; y: number; left: number }[] = [];
   #nextShotId = FIRST_SHOT_ID;
@@ -487,8 +488,7 @@ export class BattleWorld implements World {
         x: Math.round(b.x),
         y: Math.round(b.y),
         hp: 0,
-        // How far through it is, in sixteenths, so the ring can expand.
-        state: Math.min(15, Math.floor((1 - b.left / BLAST_TICKS) * 16)),
+        state: packBlastState({ progress: 1 - b.left / BLAST_TICKS, radius: b.radius }),
       })),
       ...this.#burns.map((b) => ({
         id: b.id,
@@ -977,7 +977,7 @@ export class BattleWorld implements World {
       // a burst that breaks ground may send one. The blink's pulse breaks none,
       // and marking it left a client without trees the server still had.
       if (burst.spec.destroysTerrain) {
-        this.#blasts.push({ id: this.#nextBlastId++, x: f.x, y: f.y, left: BLAST_TICKS });
+        this.#blasts.push({ id: this.#nextBlastId++, x: f.x, y: f.y, radius: burst.spec.radius, left: BLAST_TICKS });
       }
       this.#blastAt(f.x, f.y, burst.spec.radius, this.#damageOf(f, burst.spec.damage), f.team, f.id, kills, burst.spec.destroysTerrain);
       burst.tickTimer = Math.max(1, burst.spec.tickIntervalTicks);
@@ -1175,11 +1175,14 @@ export class BattleWorld implements World {
   #explode(shot: Shot, kills: Kill[], radiusScale = 1): void {
     // Recorded before anything is resolved, so a blast that hits nothing is
     // still seen. A weapon you cannot see go off is a weapon nobody trusts.
-    this.#blasts.push({ id: this.#nextBlastId++, x: shot.x, y: shot.y, left: BLAST_TICKS });
+    // In whole pixels, because that is what the wire carries: a client that
+    // clears a fraction less ground than this draws a tree that is gone.
+    const radius = Math.round(DYNAMITE_BLAST_RADIUS * radiusScale);
+    this.#blasts.push({ id: this.#nextBlastId++, x: shot.x, y: shot.y, radius, left: BLAST_TICKS });
     this.#blastAt(
       shot.x,
       shot.y,
-      DYNAMITE_BLAST_RADIUS * radiusScale,
+      radius,
       shot.damage,
       shot.team,
       shot.owner,

@@ -10,6 +10,7 @@ import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves
 import { modeRule, picksItsMap } from '../sim/game-mode';
 import { NO_BESTS, bestScoresFrom } from '../sim/best-scores';
 import { BESTIARY } from '../sim/bestiary';
+import { BOUNTIES as BOUNTY_TABLE, BOUNTY_SLOTS, dealBounties, isMet, nextBounty, shotFeats } from '../sim/bounties';
 import { SIEGE_WAVE_COUNT } from '../sim/siege-waves';
 import {
   GUARD_STATS, RANK_MARK, guardDamage, guardHeal, healGuard, invokeWard,
@@ -25,7 +26,8 @@ import {
 } from '../sim/towers';
 import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
-import { leadHeading } from '../sim/lead-shot';
+import { meetingPoint } from '../sim/lead-shot';
+import { clearerTurn, dodgeTurn } from '../sim/orbit-turns';
 import { NO_LANDING, escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
@@ -300,6 +302,11 @@ const CONFIG = {
   // spawn so a retinue does not all solve on the same frame.
   guardRouteInterval: 0.5,
   guardShotInterval: 1.6, guardSwingInterval: 0.9, guardArrowSpeed: 420,
+  // What a guard's or a tower's hit is worth to a siege boss, as a fraction of
+  // the damage it carries. At full worth a full retinue felled every boss in
+  // under ten seconds with the hero standing still. The rest of the wave still
+  // takes the whole hit.
+  siegeAllyBossMult: 0.25,
   // The towers outrange every guard on the field and reload faster. That is
   // the trade for being unable to move, be healed, or be replaced: all of a
   // tower's value has to sit in the arc it covers while it is still up.
@@ -515,6 +522,11 @@ const CONFIG = {
   bossDazeSlow1Duration: 1.5, bossDazeSlow1Speed: 0.33,
   bossDazeSlow2Duration: 1.5, bossDazeSlow2Speed: 0.66,
 
+  // The share of bombs and charges that go where a running hero will be, which
+  // the pace preset owns, and how far ahead a charge looks. A hero who covers
+  // ground faster than `heroRunSpeedMax` blinked, and is not running anywhere.
+  bossLeadOdds: 0.5, bossChargeLeadSecs: 1.2, heroRunSpeedMax: 1000,
+
   // Dark bosses (castle stage 2/3). They reuse the crow king's orbit/charge
   // engine and burn/knockback handling; the shield-window mechanic is
   // dropped on purpose, so neither fight is another parry-timing puzzle.
@@ -522,19 +534,30 @@ const CONFIG = {
   darkArcherContactDamage: 1,     // weak up close — an archer that got caught
   darkArcherVolleyInterval: 2.2, darkArcherVolleyCount: 3,
   darkArcherVolleySpread: Math.PI / 14, darkArcherBoltSpeed: 380, darkArcherBoltDamage: 1,
-  // How far ahead of a running hero he aims, 0 to 1, and how close he circles.
-  // The pace preset owns both.
-  darkArcherLead: 0.5, darkArcherOrbitRadius: 150,
+  // The share of his volleys aimed ahead of a running hero, how close he
+  // circles, and his row of ARCHER_FOOTWORK. The pace preset owns all three.
+  darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150, darkArcherFootwork: 'evasive',
+  // On evasive footwork he steps off the line of the hero's shots: how often at
+  // most, for how long, how fast, and how far ahead of the hit he sees it.
+  darkArcherDodgeInterval: 4, darkArcherDodgeSecs: 0.3, darkArcherDodgeSpeed: 260, darkArcherDodgeNotice: 0.4,
+  // With the bow drawn and rock in the way he goes looking for a clear shot:
+  // how often he picks a side again, and how much faster he circles.
+  darkArcherSeekInterval: 0.8, darkArcherSeekSpeedMult: 2,
   // Secondary, on its own cooldown alongside the volley: a lobbed bomb that
   // detonates in a radius, the same bow-and-dynamite split the real archer
   // carries.
+  // A bomb thrown ahead of him bursts where it meets him, so its fuse is cut
+  // to the flight.
   darkArcherBombInterval: 4.5, darkArcherBombFuse: 1.1, darkArcherBombSpeed: 220,
   darkArcherBombDamage: 2, darkArcherBombRadius: 55,
   darkArcherSkeletonInterval: 7,  // summons one ice skeleton on this cadence
 
   darkKnightHP: 16,
   darkKnightOrbitDuration: 1.2,   // short lead-in, spends most of its time charging
-  darkKnightChargeSpeed: 460, darkKnightContactDamage: 3,
+  // The pace preset owns his charge speed. It is slower on the rungs where he
+  // charges ahead of a running hero, which is what he pays for it: at calm's 460
+  // the lead made him about a fifth harder, not smarter.
+  darkKnightChargeSpeed: 400, darkKnightContactDamage: 3,
   // Secondary, on its own cooldown: a whirlwind halt between charges, the
   // same spear-and-whirlwind split the real knight carries.
   darkKnightWhirlwindInterval: 6, darkKnightWhirlwindDuration: 1.4,
@@ -1133,7 +1156,7 @@ const CONFIG = {
  * the same cadence, up to the same cap. A first cut tuned those down and the
  * easier rungs came out boring rather than kinder, which is the whole lesson:
  * what was making the game unwinnable was never how many crows there were, it
- * was what happened when one noticed you. So the rows below differ on six
+ * was what happened when one noticed you. So the rows below differ on eight
  * things and the crowd is not one of them:
  *
  *   - how fast a crow that has seen you closes, normal and white
@@ -1143,11 +1166,14 @@ const CONFIG = {
  *   - `handicap` and `playerHitFlashSecs`, which are about surviving the hit
  *     rather than about avoiding it
  *   - how long the crow king opens untouchable (`bossShieldInitialDuration`)
- *   - how the dark archer aims: how far ahead of a running hero
- *     (`darkArcherLead`) and from how close (`darkArcherOrbitRadius`)
+ *   - how the dark archer aims: how often ahead of a running hero
+ *     (`darkArcherLeadOdds`) and from how close (`darkArcherOrbitRadius`)
+ *   - how the dark archer moves (`darkArcherFootwork`)
+ *   - how often a bomb or a charge goes ahead of a running hero
+ *     (`bossLeadOdds`), and how fast the dark knight charges
  *
- * The dark archer is the one place `nightmare` is harder than the game that
- * shipped. Calm keeps his old aim and his old distance.
+ * The bosses are the one place `nightmare` is harder than the game that
+ * shipped. Calm keeps their old aim, their old charges and his old distance.
  *
  * The white crow is the figure that mattered. At 300 it is faster than every
  * hero on the roster -- the ranger is quickest at 250 and the knight slowest at
@@ -1178,22 +1204,26 @@ const PACE_PRESETS = {
   //                crows  every  cap  | the chase: normal, white, how long, how much worse it gets
   //                                   | the answer: in flight, arrows, charges, refill
   //                                   | the mistake: rubber band, i-frames | the wait: his opening shield
-  //                                   | the dark archer: how far he leads, how close he circles
+  //                                   | the bosses: how often the dark archer leads, how close he circles, his footwork,
+  //                                   | how often a bomb or a charge leads, the dark knight's charge
   calm:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 150, whiteCrowPassiveSpeed:  90, whiteCrowAggroSpeed: 190, crowAggroTimeout: 3.5, crowAggroMultCap: 1,
                maxArrowsInFlight: 5, baseArrows: 18, baseDynamites: 5, arrowRestore: 6,
                handicap: 60, playerHitFlashSecs: 0.5, bossShieldInitialDuration: 3,
-               darkArcherLead: 0, darkArcherOrbitRadius: 180 },
+               darkArcherLeadOdds: 0, darkArcherOrbitRadius: 180, darkArcherFootwork: 'steady',
+               bossLeadOdds: 0, darkKnightChargeSpeed: 460 },
   fast:      { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 175, whiteCrowPassiveSpeed: 105, whiteCrowAggroSpeed: 240, crowAggroTimeout: 5,   crowAggroMultCap: 1.5,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
                handicap: 30, playerHitFlashSecs: 0.4, bossShieldInitialDuration: 3,
-               darkArcherLead: 0.5, darkArcherOrbitRadius: 150 },
+               darkArcherLeadOdds: 0.5, darkArcherOrbitRadius: 150, darkArcherFootwork: 'evasive',
+               bossLeadOdds: 0.5, darkKnightChargeSpeed: 400 },
   nightmare: { crowStartCount: 9, crowEscalationInterval: 4.5, crowMax: 18, crowPassiveSpeed: 85,
                crowAggroSpeed: 200, whiteCrowPassiveSpeed: 120, whiteCrowAggroSpeed: 300, crowAggroTimeout: 7,   crowAggroMultCap: 2,
                maxArrowsInFlight: 5, baseArrows: 16, baseDynamites: 4, arrowRestore: 5,
                handicap:  0, playerHitFlashSecs: 0.3, bossShieldInitialDuration: 10,
-               darkArcherLead: 1, darkArcherOrbitRadius: 120 },
+               darkArcherLeadOdds: 0.7, darkArcherOrbitRadius: 120, darkArcherFootwork: 'evasive',
+               bossLeadOdds: 0.5, darkKnightChargeSpeed: 400 },
 };
 
 /**
@@ -1241,8 +1271,11 @@ function applyPace(name) {
   // Time in which no shot can land. The easier rungs cut it; nightmare keeps
   // the wait it shipped with, like every other figure it holds.
   CONFIG.bossShieldInitialDuration = preset.bossShieldInitialDuration;
-  CONFIG.darkArcherLead        = preset.darkArcherLead;
+  CONFIG.darkArcherLeadOdds    = preset.darkArcherLeadOdds;
   CONFIG.darkArcherOrbitRadius = preset.darkArcherOrbitRadius;
+  CONFIG.darkArcherFootwork    = preset.darkArcherFootwork;
+  CONFIG.bossLeadOdds          = preset.bossLeadOdds;
+  CONFIG.darkKnightChargeSpeed = preset.darkKnightChargeSpeed;
   // The ranger's ceiling has to sit above the archer's cap, or it becomes the
   // tighter of the two and paces him again -- which is the bug the magazine
   // replaced, arriving from the other side. Checked here because a preset is
@@ -4713,6 +4746,9 @@ const BOSS_HIT_FX = {
   // ticks its damage every 0.2s for 3s, which is the critter-kill problem
   // wearing a different hat.
   whirlwind: null, storm: null, dynamite: null, satchel: null,
+  // Null for the same reason whirlwind is: a dozen allies land several of these
+  // a second, and the shake belongs to what the player did.
+  guard: null,
 };
 // Sound and shake per attack the player starts.
 const WEAPON_FX = {
@@ -5462,7 +5498,9 @@ events.on(e => {
       break;
 
     case 'BOSS_SHIELD_BLOCKED':
-      playSound(sndEmpty);
+      // The hero's own blocked shot is always answered. The retinue's share one
+      // voice, or a line hacking at the shield clicks like a refused key.
+      if (e.source === 'guard') retinueVoice(sndEmpty); else playSound(sndEmpty);
       burst(e.x, e.y, { count: 8, colors: ['#6EC6FF','#BFE4FF','#FFFFFF'],
         speedMin: 60, speedMax: 150, decay: 3.0, shape: 'spark',
         shadowBlur: 8, shadowColor: '#6EC6FF' });
@@ -5908,7 +5946,9 @@ function updatePlayer(dt) {
 
   // ── Knight spear swing hit-detection ────────────────────────────────────
   // Double-strike spear swing: two quick hits, one in each half of the animation.
-  // Check both the tip and a mid-point so a crow can't slip through the shaft.
+  // Checked at points along the shaft so a crow can't slip through it. The Fire
+  // Sword is twice as long, so it takes more of them: with only the spear's
+  // two it misses whoever stands within 75 px of him.
   if (selectedChar === 'knight' && knightSpearSwing > 0) {
     const swingWas = knightSpearSwing;
     knightSpearSwing = Math.max(0, knightSpearSwing - dt);
@@ -5921,10 +5961,9 @@ function updatePlayer(dt) {
     const ang        = player.aimAngle;             // always world-space, no flip needed
     const tipX  = player.x + Math.cos(ang) * tipDist;
     const tipY  = player.y + Math.sin(ang) * tipDist;
-    const midX  = player.x + Math.cos(ang) * tipDist * 0.6;
-    const midY  = player.y + Math.sin(ang) * tipDist * 0.6;
-    const hitR2 = 22 * 22;
-    const inReach = (e) => dist2(tipX, tipY, e.x, e.y) < hitR2 || dist2(midX, midY, e.x, e.y) < hitR2;
+    const shaft = (fsActive ? [1, 0.8, 0.6, 0.45, 0.3] : [1, 0.6])
+      .map((along) => ({ x: player.x + (tipX - player.x) * along, y: player.y + (tipY - player.y) * along }));
+    const inReach = (e, radius = 22) => shaft.some((at) => dist2(at.x, at.y, e.x, e.y) < radius ** 2);
 
     for (let j = crows.length - 1; j >= 0; j--) {
       const c = crows[j];
@@ -5958,9 +5997,7 @@ function updatePlayer(dt) {
       events.emit({ type: 'MELEE_HIT', x: s.x, y: s.y, kind: 'spear', fire: fsActive });
     }
     // Boss: hit once in first half (phase 1), reset and hit again in second half (phase 2)
-    const canHitBoss = bossInPlay() && !boss.shield &&
-        (dist2(tipX, tipY, boss.x, boss.y) < CONFIG.bossHitRadius ** 2 ||
-         dist2(midX, midY, boss.x, boss.y) < CONFIG.bossHitRadius ** 2);
+    const canHitBoss = bossInPlay() && !boss.shield && inReach(boss, CONFIG.bossHitRadius);
 
     if (phase2 && knightSpearPhase2Hit === false && canHitBoss) {
       knightSpearPhase2Hit = true;
@@ -7202,14 +7239,18 @@ function updateArrows(dt) {
     const arrowDamage = a.allied ? (a.damage ?? 1) : 1;
     for (let j = crows.length - 1; j >= 0; j--) {
       if (dist2(a.x, a.y, crows[j].x, crows[j].y) < hitR*hitR) {
+        const prey = crows[j];
         damageCrow(j, arrowDamage, knockFrom(a.vx, a.vy)); if (a.type === 'fire') spawnFire(a.x, a.y);
+        creditShot(a, prey);
         if (spendArrowPierce(a, i)) { hit = true; break; }
       }
     }
     if (hit) continue;
     for (let j = skeletons.length - 1; j >= 0; j--) {
       if (dist2(a.x, a.y, skeletons[j].x, skeletons[j].y) < hitR*hitR) {
+        const prey = skeletons[j];
         damageSkeleton(j, arrowDamage, knockFrom(a.vx, a.vy)); if (a.type === 'fire') spawnFire(a.x, a.y);
+        creditShot(a, prey);
         if (spendArrowPierce(a, i)) { hit = true; break; }
       }
     }
@@ -7219,7 +7260,9 @@ function updateArrows(dt) {
         // The arrow's own heading is what a shieldman's guard is measured
         // against, so it is passed rather than recomputed from the two
         // positions: where the shot came from is not where it was aimed.
+        const prey = soldiers[j];
         const landed = damageSoldier(j, arrowDamage, knockFrom(a.vx, a.vy), Math.atan2(a.vy, a.vx));
+        creditShot(a, prey);
         // Spent either way — an arrow stopped by a shield is still stopped —
         // but only a hit that landed sets fire to anything.
         if (landed && a.type === 'fire') spawnFire(a.x, a.y);
@@ -7378,8 +7421,10 @@ const SHOT_HEIGHT = { bowman: 12, guardArcher: 13, darkArcher: 21, iceSkeleton: 
 
 /** The fields of a shot that starts `height` px above its line. Only the drawing reads them; see shot-lift.ts. */
 const fromHeight = (height) => ({ height, flownSecs: 0 });
-/** The same, for a shot out of the hero's own weapon. */
-const fromHeroWeapon = () => fromHeight(weaponHeight(selectedChar));
+/** The same, for a shot out of the hero's own weapon. `firedFrom` is where he
+ *  stood, which the shot bounties measure from; no other shot carries it. */
+const fromHeroWeapon = () =>
+  ({ ...fromHeight(weaponHeight(selectedChar)), firedFrom: { x: player.x, y: player.y } });
 /** Counts a shot's time in the air, for the drawing. A shot with no height is on its line already. */
 const ageShot = (a, dt) => { if (a.height) a.flownSecs += dt; };
 /** Pixels above its line a shot is drawn this frame. */
@@ -7410,6 +7455,11 @@ function spendArrowPierce(a, i) {
   if (a.pierceLeft > 1) { a.pierceLeft--; return false; }
   arrows.splice(i, 1);
   return true;
+}
+
+/** Tells the bounties what a shot of the hero's did, if it killed `prey`. */
+function creditShot(a, prey) {
+  if (a.firedFrom && prey.hp <= 0) BOUNTIES.onShotKill(shotFeats(a, prey));
 }
 
 function knockFrom(vx, vy) {
@@ -8900,6 +8950,26 @@ function updateMazeObjective(dt) {
   }
 }
 
+/**
+ * Hands the hero the special ammunition he can use for `kind`. `count` is in
+ * arrows or bombs; the wizard and the knight are paid by the pickup.
+ */
+function takeSpecial(kind, count = CONFIG.specialArrowPickupCount) {
+  if (kind === 'ricochet') {
+    if      (selectedChar === 'wizard') inv.laserStreams   += CONFIG.wizSpecialBoltCount;
+    else if (selectedChar === 'knight') inv.knightJavelins += CONFIG.knightJavelinsPerPickup;
+    // The sapper has nothing to bounce off a wall, so this slot buys the
+    // other half of his elemental pair instead.
+    else if (selectedChar === 'sapper') inv.iceBombs       += count;
+    else                                inv.ricochetArrows += count;
+  } else {
+    if      (selectedChar === 'wizard') inv.fireBolts            += CONFIG.wizSpecialBoltCount;
+    else if (selectedChar === 'knight') inv.knightFireSwordTimer += CONFIG.knightFireSwordDuration;
+    else if (selectedChar === 'sapper') inv.fireBombs            += count;
+    else                                inv.fireArrows           += count;
+  }
+}
+
 function checkPickupCollection() {
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i];
@@ -8910,22 +8980,8 @@ function checkPickupCollection() {
       for (const [k, r] of Object.entries(CONFIG.resources))
         if (inv[k] < r.max) inv[k] = Math.min(r.max, inv[k] + r.restore);
     }
-    // Type-specific bonus — effect differs by character
-    if (p.type === 'ricochet') {
-      if      (selectedChar === 'wizard') inv.laserStreams  += CONFIG.wizSpecialBoltCount;
-      else if (selectedChar === 'knight') inv.knightJavelins += CONFIG.knightJavelinsPerPickup;
-      // The sapper has nothing to bounce off a wall, so this slot buys the
-      // other half of his elemental pair instead.
-      else if (selectedChar === 'sapper') inv.iceBombs       += CONFIG.specialArrowPickupCount;
-      else                                inv.ricochetArrows += CONFIG.specialArrowPickupCount;
-    } else if (p.type === 'fire') {
-      if      (selectedChar === 'wizard') inv.fireBolts          += CONFIG.wizSpecialBoltCount;
-      else if (selectedChar === 'knight') inv.knightFireSwordTimer += CONFIG.knightFireSwordDuration;
-      else if (selectedChar === 'sapper') inv.fireBombs            += CONFIG.specialArrowPickupCount;
-      else                                inv.fireArrows           += CONFIG.specialArrowPickupCount;
-    } else if (p.type === 'shield') {
-      playerShield = true;
-    }
+    if (p.type === 'shield') playerShield = true;
+    else takeSpecial(p.type);
     events.emit({ type: 'PICKUP_TAKEN', x: p.x, y: p.y, kind: p.type });
     pickups.splice(i, 1);
   }
@@ -9261,6 +9317,8 @@ function spawnBoss() {
     burnDps: 0,                     // damage per second for the burn now running
     dazeTimer: 0,                   // crow king only: stun then two-step slow, see dazeBoss
     netHold: 0,                     // HOLDFAST: how long the net still has him
+    // Where the hero stood on the boss's last step, and the velocity read from it.
+    heroAt: { x: player.x, y: player.y }, heroVelocity: { x: 0, y: 0 },
   };
   if (kind === 'minotaur') {
     // Starts far from the player rather than off the right edge: a maze has no
@@ -9318,8 +9376,8 @@ function spawnBoss() {
     boss = {
       ...common, shield: false,
       volleyCD: CONFIG.darkArcherVolleyInterval, volley: Volley.NONE_YET,
-      // Where the hero stood on his last step, and the velocity read from it.
-      heroAt: { x: player.x, y: player.y }, heroVelocity: { x: 0, y: 0 },
+      turn: 1,                          // which way round he circles
+      dodgeCD: 0, dodgeSecs: 0, seekCD: 0,
       bombCD: CONFIG.darkArcherBombInterval,
       skeletonCD: CONFIG.darkArcherSkeletonInterval,
     };
@@ -9407,12 +9465,17 @@ function resolveBossHit(a, damage, source) {
   if (dist2(a.x, a.y, boss.x, boss.y) >= CONFIG.bossHitRadius * CONFIG.bossHitRadius)
     return BossHit.MISS;
 
+  if (a.allied) {
+    const worth = (a.damage ?? 1) * markMult(boss);
+    return allyHitBoss(worth, a.x, a.y) ? BossHit.DAMAGED : BossHit.ABSORBED;
+  }
+
   // Read once, before the damage below can start the death sequence
   const blocked = boss.shield;
 
   if (blocked) {
     knockBoss(a.x, a.y);
-    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y });
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y, source });
   } else {
     if (a.type === 'fire') igniteBoss(damage);
     // Before the bounce, so knockback is measured from the real impact point
@@ -9690,11 +9753,12 @@ function updateBoss(dt) {
   const justResumed = wasStunned && bossDazePhase() !== 'stun';
   if (justResumed && boss.bstate === 'orbit') enterOrbit();
 
+  watchHero(boss, dt);
+
   // The minotaur shares the frame preamble above (burn, flash, facing, daze)
   // and none of what follows: no shield window, no orbit, no volleys.
   if (boss.kind === 'minotaur') { updateMinotaur(dt); return; }
   if (boss.kind === 'commander') { updateCommander(dt); return; }
-  if (boss.kind === 'dark_archer') watchHero(boss, dt);
 
   // ── Shield phase machine — crow king only ────────────────────────────────
   // Rolling 30s window: reset shield-use counter each window
@@ -9776,13 +9840,13 @@ function updateBoss(dt) {
     if (boss.bstate === 'orbit') {
       boss.stateTimer += dt;
       const orbitRadius = boss.kind === 'dark_archer' ? CONFIG.darkArcherOrbitRadius : CONFIG.bossOrbitRadius;
-      const angSpd = CONFIG.bossOrbitSpeed * bossSpeedMod() / orbitRadius;
-      boss.orbitAngle += angSpd * dt;
+      const orbitSpeed = boss.kind === 'dark_archer' ? ARCHER_FOOTWORK[CONFIG.darkArcherFootwork](dt) : CONFIG.bossOrbitSpeed;
+      boss.orbitAngle += orbitSpeed * bossSpeedMod() / orbitRadius * dt;
       // Close the gap to the target radius instead of snapping onto it — see enterOrbit.
       const radiusDecay = Math.exp(-dt / CONFIG.bossOrbitRadiusEaseTau);
       boss.orbitRadius = orbitRadius + (boss.orbitRadius - orbitRadius) * radiusDecay;
-      boss.x = Math.max(CONFIG.bossRadius, Math.min(CONFIG.canvasW - CONFIG.bossRadius, player.x + Math.cos(boss.orbitAngle) * boss.orbitRadius));
-      boss.y = Math.max(CONFIG.bossRadius, Math.min(CONFIG.rows * CONFIG.tileSize - CONFIG.bossRadius, player.y + Math.sin(boss.orbitAngle) * boss.orbitRadius));
+      const spot = orbitSpot(boss.orbitAngle);
+      boss.x = spot.x; boss.y = spot.y;
       if (dist2(boss.x, boss.y, player.x, player.y) < CONFIG.bossRadius*CONFIG.bossRadius) { damagePlayer(contactDamage); events.emit({ type: 'BOSS_CONTACT' }); }
       // The dark archer keeps its distance and never charges; the crow king
       // and dark knight both do once their lead-in expires (the knight's is
@@ -9797,8 +9861,7 @@ function updateBoss(dt) {
       if (dist < 12) {
         enterOrbit();
       } else {
-        const chargeSpeed = boss.kind === 'dark_knight' ? CONFIG.darkKnightChargeSpeed : CONFIG.bossChargeSpeed;
-        const spd = chargeSpeed * bossSpeedMod() * dt;
+        const spd = chargeSpeedOf(boss.kind) * bossSpeedMod() * dt;
         boss.x += (dx/dist)*spd; boss.y += (dy/dist)*spd;
         if (dist2(boss.x, boss.y, player.x, player.y) < CONFIG.bossRadius*CONFIG.bossRadius) {
           damagePlayer(contactDamage); events.emit({ type: 'BOSS_CONTACT' });
@@ -9828,25 +9891,99 @@ function updateBoss(dt) {
   applyBossKnockback(dt);
 }
 
+/** Where the orbiting boss would stand at `angle`, kept inside the arena. */
+function orbitSpot(angle) {
+  const r = CONFIG.bossRadius;
+  return {
+    x: Math.max(r, Math.min(CONFIG.canvasW - r, player.x + Math.cos(angle) * boss.orbitRadius)),
+    y: Math.max(r, Math.min(CONFIG.rows * CONFIG.tileSize - r, player.y + Math.sin(angle) * boss.orbitRadius)),
+  };
+}
+
+/** How fast a boss of `kind` charges. */
+function chargeSpeedOf(kind) {
+  return kind === 'dark_knight' ? CONFIG.darkKnightChargeSpeed : CONFIG.bossChargeSpeed;
+}
+
+/** The dark archer's speed round his circle, by the footwork the rung names. */
+const ARCHER_FOOTWORK = { steady: () => CONFIG.bossOrbitSpeed, evasive: evasiveOrbitSpeed };
+
 /**
- * Notes how fast the hero is moving, for a shot that aims ahead of him.
+ * The dark archer's speed round his circle this step, negative to go the other
+ * way round. He steps off the line of the hero's shots, and goes looking for a
+ * clear shot when rock keeps his bow drawn.
+ */
+function evasiveOrbitSpeed(dt) {
+  boss.dodgeCD = Math.max(0, boss.dodgeCD - dt);
+  boss.dodgeSecs = Math.max(0, boss.dodgeSecs - dt);
+  boss.seekCD = Math.max(0, boss.seekCD - dt);
+
+  if (boss.dodgeCD <= 0) {
+    // The hero's own shots. A guard's arrow or a tower's bolt is worth too
+    // little to spend the dodge on.
+    const turn = dodgeTurn(boss, boss.orbitAngle, CONFIG.bossHitRadius,
+                           arrows.filter((a) => !a.allied), CONFIG.darkArcherDodgeNotice);
+    if (turn !== null) {
+      boss.turn = turn;
+      boss.dodgeSecs = CONFIG.darkArcherDodgeSecs;
+      boss.dodgeCD = CONFIG.darkArcherDodgeInterval;
+    }
+  }
+  if (boss.dodgeSecs > 0) return boss.turn * CONFIG.darkArcherDodgeSpeed;
+
+  const blocked = boss.volleyCD <= 0 && !seesPlayerFrom(boss.x, boss.y, Infinity);
+  if (!blocked) return boss.turn * CONFIG.bossOrbitSpeed;
+  if (boss.seekCD <= 0) {
+    boss.seekCD = CONFIG.darkArcherSeekInterval;
+    const sees = (angle) => { const at = orbitSpot(angle); return seesPlayerFrom(at.x, at.y, Infinity); };
+    boss.turn = clearerTurn(boss.orbitAngle, sees) ?? boss.turn;
+  }
+  return boss.turn * CONFIG.bossOrbitSpeed * CONFIG.darkArcherSeekSpeedMult;
+}
+
+/**
+ * Notes how fast the hero is moving, for a strike that aims ahead of him.
  *
  * Read off the ground he covered rather than off the keys, so a hero pushing
- * into a wall counts as standing still, which he is.
+ * into a wall counts as standing still, which he is. A blink is one step of
+ * enormous speed rather than a run, so it counts as standing where it landed.
  */
 function watchHero(b, dt) {
-  b.heroVelocity = { x: (player.x - b.heroAt.x) / dt, y: (player.y - b.heroAt.y) / dt };
+  const v = { x: (player.x - b.heroAt.x) / dt, y: (player.y - b.heroAt.y) / dt };
+  b.heroVelocity = Math.hypot(v.x, v.y) > CONFIG.heroRunSpeedMax ? { x: 0, y: 0 } : v;
   b.heroAt = { x: player.x, y: player.y };
 }
 
 /**
- * The dark archer's ranged attack: a narrow spread of magic bolts aimed ahead
- * of a running hero, by as much as the pace preset's `darkArcherLead` says.
+ * Where the hero will be when a strike at `speed` reaches him, on `odds` of the
+ * strikes, or null when this one goes where he stands.
+ *
+ * Some and not all, because a boss who always leads is one a zigzag beats for
+ * nothing. Odds of 0 draw no number, so calm leaves the dice alone.
+ */
+function heroAhead(odds, speed, maxSecs) {
+  if (odds <= 0 || Math.random() >= odds) return null;
+  const at = meetingPoint(boss, boss.heroAt, boss.heroVelocity, speed, maxSecs);
+  // The hero cannot leave the arena, so no strike waits for him outside it.
+  return {
+    x: Math.max(0, Math.min(CONFIG.canvasW, at.x)),
+    y: Math.max(0, Math.min(CONFIG.rows * CONFIG.tileSize, at.y)),
+    secs: at.secs,
+  };
+}
+
+/** Seconds one of the dark archer's bolts flies before it fades. */
+const DARK_BOLT_LIFE_SECS = 2.5;
+
+/**
+ * The dark archer's ranged attack: a narrow spread of magic bolts, aimed ahead
+ * of a running hero as often as the pace preset's `darkArcherLeadOdds` says.
  * Pushed onto the shared hostileBolts array
  * — see its declaration for why that is not the player's arrows.
  */
 function fireBossVolley() {
-  const ang = leadHeading(boss, boss.heroAt, boss.heroVelocity, CONFIG.darkArcherBoltSpeed, CONFIG.darkArcherLead);
+  const at = heroAhead(CONFIG.darkArcherLeadOdds, CONFIG.darkArcherBoltSpeed, DARK_BOLT_LIFE_SECS) ?? player;
+  const ang = Math.atan2(at.y - boss.y, at.x - boss.x);
   const count = CONFIG.darkArcherVolleyCount, half = (count - 1) / 2;
   for (let i = 0; i < count; i++) {
     const a = ang + (i - half) * CONFIG.darkArcherVolleySpread;
@@ -9854,7 +9991,7 @@ function fireBossVolley() {
       x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
       vx: Math.cos(a) * CONFIG.darkArcherBoltSpeed,
       vy: Math.sin(a) * CONFIG.darkArcherBoltSpeed,
-      life: 2.5, damage: CONFIG.darkArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
+      life: DARK_BOLT_LIFE_SECS, damage: CONFIG.darkArcherBoltDamage, freezeSecs: 0, blastRadius: 0,
     });
   }
   events.emit({ type: 'BOSS_VOLLEY', x: boss.x, y: boss.y });
@@ -9864,16 +10001,19 @@ function fireBossVolley() {
  * The dark archer's secondary: a slow lobbed bomb that detonates in a radius
  * at the end of its fuse, on its own cooldown alongside the volley — the
  * same bow-and-dynamite split the real archer's kit has. Aimed at the
- * player's position at throw time, same as the ice bolt; unlike the volley,
- * it does not lead the target.
+ * player's position at throw time, same as the ice bolt, except on the
+ * `bossLeadOdds` it goes ahead: then it bursts where it meets a hero who keeps running.
  */
 function fireBossBomb() {
-  const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
+  const ahead = heroAhead(CONFIG.bossLeadOdds, CONFIG.darkArcherBombSpeed, CONFIG.darkArcherBombFuse);
+  const at = ahead ?? player;
+  const ang = Math.atan2(at.y - boss.y, at.x - boss.x);
   hostileBolts.push({
     x: boss.x, y: boss.y, ...fromHeight(SHOT_HEIGHT.darkArcher),
     vx: Math.cos(ang) * CONFIG.darkArcherBombSpeed,
     vy: Math.sin(ang) * CONFIG.darkArcherBombSpeed,
-    life: CONFIG.darkArcherBombFuse, damage: CONFIG.darkArcherBombDamage, freezeSecs: 0,
+    life: ahead ? ahead.secs : CONFIG.darkArcherBombFuse,
+    damage: CONFIG.darkArcherBombDamage, freezeSecs: 0,
     blastRadius: CONFIG.darkArcherBombRadius,
   });
 }
@@ -9984,7 +10124,8 @@ function updateCommander(dt) {
   b.chargeCD -= dt;
   if (b.chargeCD <= 0) {
     b.charge = CONFIG.commanderChargeSecs;
-    b.chargeAngle = Math.atan2(dy, dx);
+    const at = heroAhead(CONFIG.bossLeadOdds, CONFIG.commanderChargeSpeed, CONFIG.commanderChargeSecs) ?? player;
+    b.chargeAngle = Math.atan2(at.y - b.y, at.x - b.x);
     b.chargeCD = CONFIG.commanderChargeMinGap
       + Math.random() * CONFIG.commanderChargeGapSpread;
     events.emit({ type: 'BOSS_CHARGE' });
@@ -10015,8 +10156,9 @@ function spawnBossBats() {
 }
 
 function startBossCharge() {
-  const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
-  boss.chargeTarget = { x: player.x + Math.cos(angle)*60, y: player.y + Math.sin(angle)*60 };
+  const at = heroAhead(CONFIG.bossLeadOdds, chargeSpeedOf(boss.kind), CONFIG.bossChargeLeadSecs) ?? player;
+  const angle = Math.atan2(at.y - boss.y, at.x - boss.x);
+  boss.chargeTarget = { x: at.x + Math.cos(angle)*60, y: at.y + Math.sin(angle)*60 };
   boss.bstate = 'charge'; boss.stateTimer = 0;
   events.emit({ type: 'BOSS_CHARGE' });
 }
@@ -10987,6 +11129,26 @@ function fireTowerBolt(from, target) {
   events.emit({ type: 'TOWER_SHOT', x: from.x, y: from.y });
 }
 
+/**
+ * One hit on the boss from the hero's side: a guard's blade or arrow, or a
+ * tower's bolt. Returns whether it landed, which it does not on a shield.
+ *
+ * Its own path rather than damageBoss, because three things there belong to the
+ * hero: his character's boss multiplier, the shove, and the daze or stun a hit
+ * buys. An ally wears a boss down and never decides the fight.
+ */
+function allyHitBoss(damage, x, y) {
+  if (boss.shield) {
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x, y, source: 'guard' });
+    return false;
+  }
+  boss.hitFlash = CONFIG.hitFlashSecs;
+  events.emit({ type: 'BOSS_HIT', source: 'guard' });
+  boss.hp -= damage * CONFIG.siegeAllyBossMult * netHoldMult(boss.netHold || 0);
+  if (boss.hp <= 0) startBossDeath();
+  return true;
+}
+
 /** Applies damage to whatever a guard just hit, through that kind's own path. */
 function hitSiegeTarget(target, amount) {
   if (target.kind === 'crow') {
@@ -10999,7 +11161,7 @@ function hitSiegeTarget(target, amount) {
     const j = soldiers.indexOf(target.ref);
     if (j >= 0) damageSoldier(j, amount);
   } else if (target.kind === 'boss' && boss) {
-    damageBoss(amount, target.x, target.y, 'guard');
+    allyHitBoss(amount, target.x, target.y);
   }
 }
 
@@ -11169,6 +11331,21 @@ function sndAnnounce() {
   zzfx(.26, 0, 660, 0, .04, .08, 2);
   setTimeout(() => zzfx(.26, 0, 880, 0, .04, .08, 2), 70);
 }
+
+/**
+ * What each thing heard in a multiplayer match sounds like: the sound single
+ * player gives the same event, where it has one.
+ * @type {Readonly<Record<import('../ui/match-cues').MatchCue, unknown>>}
+ */
+const MATCH_SOUNDS = {
+  struck:  sndBossHit,     // you, so the heavier thud of the two
+  landed:  sndHitCrow,
+  blocked: sndMiss,        // a hit that did no damage
+  died:    sndGameover,
+  felled:  sndGuardDown,
+  blast:   sndExplosion,
+  storm:   sndLightning,
+};
 
 // ── GAMIFICATION MODULES ──────────────────────────────────────────────────────
 
@@ -11833,63 +12010,66 @@ const HANDICAP = (() => {
   return { crowSpeedMod, dropBoost };
 })();
 
-// ── BOUNTIES: rotating micro-objectives tied to STREAK counters ───────────────
+// ── BOUNTIES: two small goals on offer. The rules are in sim/bounties.ts ──────
 const BOUNTIES = (() => {
-  const POOL = [
-    { id: 'double_kill', label: 'Double Tap',    desc: 'Land a Double Kill',    done: () => STREAK.multiCount >= 2, reward: { type: 'ricochet', count: 3 } },
-    { id: 'triple_kill', label: 'Triple Threat', desc: 'Land a Multi Kill (3+)',done: () => STREAK.multiCount >= 3, reward: { type: 'fire',     count: 3 } },
-    { id: 'spree_3',     label: 'On A Roll',     desc: 'Reach a 3-kill streak', done: () => STREAK.spreeCount >= 3, reward: { type: 'arrows',   count: 5 } },
-    { id: 'spree_5',     label: 'Rampage',       desc: 'Reach a 5-kill streak', done: () => STREAK.spreeCount >= 5, reward: { type: 'shield'              } },
-    { id: 'streak_10',   label: 'Carnage',       desc: 'Reach a 10-kill streak',done: () => STREAK.spreeCount >= 10,reward: { type: 'ricochet', count: 5 } },
-  ];
+  let _deck = [], _active = [], _toast = null;
+  const _feats = new Set(); // what the shots that killed in this step did
 
-  let _active = [], _done = new Set(), _toast = null;
+  const _tally = () => ({ multi: STREAK.multiCount, spree: STREAK.spreeCount, feats: _feats });
 
   function _grant(reward) {
-    if      (reward.type === 'ricochet') inv.ricochetArrows += reward.count;
-    else if (reward.type === 'fire')     inv.fireArrows     += reward.count;
-    else if (reward.type === 'shield')   playerShield = true;
-    else if (reward.type === 'arrows')   inv.arrows = Math.min(CONFIG.resources.arrows.max, inv.arrows + reward.count);
+    // Always a shield for the knight. A javelin takes the place of his next
+    // swing, which would cost him the Bloodlust his streak has built, and a
+    // shield keeps that streak.
+    if (reward.type === 'shield' || selectedChar === 'knight') { playerShield = true; return; }
+    if (reward.type !== 'arrows') { takeSpecial(reward.type, reward.count); return; }
+    // Plain arrows are worth nothing to a hero with no quiver.
+    if (selectedChar === 'archer' || selectedChar === 'ranger')
+      inv.arrows = Math.min(CONFIG.resources.arrows.max, inv.arrows + reward.count);
+    else takeSpecial('fire');
   }
 
   function _refill() {
-    while (_active.length < 2) {
-      const next = POOL.find(b => !_done.has(b.id) && !_active.some(a => a.id === b.id));
+    while (_active.length < BOUNTY_SLOTS) {
+      const next = nextBounty(_deck, _active, _tally());
       if (!next) break;
+      _deck.splice(_deck.indexOf(next), 1);
       _active.push(next);
     }
   }
 
+  function onShotKill(feats) { for (const f of feats) _feats.add(f); }
+
   function update(dt) {
     if (_toast) { _toast.timer -= dt; if (_toast.timer <= 0) _toast = null; }
-    for (let i = _active.length - 1; i >= 0; i--) {
-      const b = _active[i];
-      if (_done.has(b.id)) { _active.splice(i, 1); continue; }
-      if (b.done()) {
-        _done.add(b.id);
-        _grant(b.reward);
-        _toast = { text: `BOUNTY: ${b.label}!`, timer: 2.5 };
-        playSound(sndPickup);
-        _active.splice(i, 1);
-        _refill();
-      }
+    const tally = _tally();
+    for (const b of _active.filter((a) => isMet(a.goal, tally))) {
+      _active.splice(_active.indexOf(b), 1);
+      _grant(b.reward);
+      _toast = { text: `BOUNTY: ${b.label}!`, timer: 2.5 };
+      playSound(sndPickup);
     }
+    // Every step, not only after a payout: a goal passed over because it was
+    // already met is worth offering once the streak breaks.
+    _refill();
+    _feats.clear();
   }
 
   function draw() {
     // Active bounties — top-left panel below HUD
     if (_active.length > 0) {
-      const baseY = CONFIG.hudHeight + 8;
-      ctx.font = '10px "Courier New", monospace';
-      ctx.textAlign = 'left';
+      // Sized for a 1080p screen, which shows the canvas at about half size.
+      const rowH = 28;
+      ctx.save();
+      ctx.font = 'bold 20px "Courier New", monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       _active.forEach((b, i) => {
-        const oy = baseY + i * 20;
-        ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.50)'; ctx.fillRect(4, oy - 7, 194, 16);
-        ctx.fillStyle = '#185a10';
-        ctx.fillText(`▸ ${b.desc}`, 9, oy + 2);
-        ctx.restore();
+        const top = CONFIG.hudHeight + 4 + i * rowH;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(4, top, 324, rowH - 2);
+        ctx.fillStyle = '#39FF14';
+        ctx.fillText(`▸ ${b.desc}`, 12, top + rowH / 2);
       });
+      ctx.restore();
     }
     // Completion toast — centred near bottom
     if (_toast) {
@@ -11901,10 +12081,10 @@ const BOUNTIES = (() => {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillRect(CONFIG.canvasW / 2 - 190, ty - 14, 380, 28);
+      ctx.fillRect(CONFIG.canvasW / 2 - 240, ty - 24, 480, 48);
       ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 10;
       ctx.fillStyle = '#39FF14';
-      ctx.font = 'bold 15px "Courier New", monospace';
+      ctx.font = 'bold 28px "Courier New", monospace';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(_toast.text, CONFIG.canvasW / 2, ty);
       ctx.shadowBlur = 0;
@@ -11912,11 +12092,12 @@ const BOUNTIES = (() => {
     }
   }
 
-  function reset() {
-    _done = new Set(); _active = []; _toast = null; _refill();
+  /** Starts over with `deck`, or with a fresh deal for the hero in play. */
+  function reset(deck = dealBounties(selectedChar, Math.random)) {
+    _deck = deck; _active = []; _toast = null; _feats.clear(); _refill();
   }
 
-  return { update, draw, reset };
+  return { update, draw, reset, onShotKill, active: () => _active };
 })();
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
@@ -17048,7 +17229,7 @@ let multiplayerSession = null;
 let invitedCode = null;
 
 function openMultiplayer() {
-  multiplayerSession = new MultiplayerSession(canvas, invitedCode);
+  multiplayerSession = new MultiplayerSession(canvas, invitedCode, (cue) => playSound(MATCH_SOUNDS[cue]));
   // Connecting is async; the screen draws its own connecting and failure states
   void multiplayerSession.open();
 }
@@ -17939,6 +18120,10 @@ export const devHooks = {
    * which is exactly how the ten-wave play-through first failed, on wave ten.
    */
   healHero() { playerHP = FEATHERS.maxHP(); return playerHP; },
+  shielded: () => playerShield,
+  bounties: () => BOUNTIES.active().map((b) => b.id),
+  /** Puts only the named bounties on offer, so a test does not wait on the deal. */
+  dealBounties(ids) { BOUNTIES.reset(BOUNTY_TABLE.filter((b) => ids.includes(b.id))); },
   /** Hurts the hero through the real damage path, so every guard that path
    *  carries — shields, i-frames, Slipstream — is exercised rather than
    *  bypassed by writing playerHP directly. */

@@ -15,9 +15,7 @@
  * and what is left here is plumbing, which the integration test drives.
  */
 
-import { appendFile, mkdir } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -25,7 +23,8 @@ import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { TOO_LARGE, readBody } from '../dev/flight-body';
-import { FLIGHT_PATH, MAX_BODY_BYTES, toLine } from '../dev/flight-path';
+import { openFlightLog } from '../dev/flight-files';
+import { FLIGHT_PATH, MAX_BODY_BYTES, toRecord, type FlightRecord } from '../dev/flight-path';
 import { WS_PATH, type PlayerId, type RoomCode, type Snapshot } from '../net/protocol';
 import { PAGES_ORIGIN, SERVER_ORIGIN } from '../net/server-url';
 import type { InputCommand } from '../sim/input';
@@ -33,6 +32,9 @@ import { BattleWorld } from '../sim/battle-world';
 import { noiseFor } from '../sim/noise';
 import type { WorldFactory } from '../sim/world';
 import { FileClientPage, type ClientPage } from './client-page';
+import { FlightBudget, senderOf } from './flight-budget';
+import { answerRecordings, isRecordingsPath } from './flight-read-routes';
+import { deleteCopied } from './flight-recordings';
 import { checkStorage, storageGuard, webhookNotifier, type Notify }
   from './flight-storage';
 import { Lobby, randomRoomCode, type Outbound } from './lobby';
@@ -77,8 +79,14 @@ export function takesGzip(accepted: string | undefined): boolean {
   });
 }
 
-/** How often the volume is measured for the alert bands. */
+/** How often old recordings are deleted and the volume is measured. */
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When the first pass runs after start. A server restarted every day never
+ * reaches the daily one. A minute, so it does not compete with the start.
+ */
+export const FIRST_PASS_MS = 60 * 1000;
 
 /**
  * May a page at this origin file a flight record against this host?
@@ -145,7 +153,7 @@ export interface ServerOptions {
    * Where flight records are appended. Injected for the same reason again: a
    * test needs a directory it owns. The deployment passes a volume mount.
    */
-  flightDir?: string;
+  flightDir?: string | undefined;
   /**
    * Whether the volume has room for another record. Injected so a test can say
    * "full" without filling a disk.
@@ -153,6 +161,20 @@ export interface ServerOptions {
   storageGuard?: () => Promise<boolean>;
   /** Where a storage alert goes. Injected so a test needs no network. */
   notify?: Notify;
+  /**
+   * The key the recording read routes ask for. The deployment passes
+   * FLIGHT_READ_KEY; without it those routes answer 503.
+   */
+  flightReadKey?: string | undefined;
+  /**
+   * The header in which a proxy names the client's address. Without it the
+   * address is the socket's, which behind a proxy is the proxy's own.
+   */
+  clientAddressHeader?: string | undefined;
+  /** Page load files at a time. Injected so a test can reach the limit. */
+  maxPageLoads?: number;
+  /** The clock for recordings: receive times, ages and cleanup. */
+  now?: () => number;
 }
 
 /** The path a load balancer polls to decide the process is alive. */
@@ -211,28 +233,30 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
 
   const clientPage = options.clientPage ?? new FileClientPage();
 
-  // One file per process start, as the dev sink does it: a restart opens a new
-  // log rather than interleaving two runs into one file with no boundary.
   const flightDir = options.flightDir ?? DEFAULT_FLIGHT_DIR;
-  const flightFile = join(
-    flightDir,
-    `session-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`,
-  );
-  // Made on the first record rather than at startup, so a server nobody
-  // records against leaves no directory behind — which is every test run.
-  let flightDirReady: Promise<unknown> | null = null;
-  const appendFlight = (line: string): Promise<void> => {
-    flightDirReady ??= mkdir(flightDir, { recursive: true });
-    return flightDirReady.then(() => appendFile(flightFile, line));
-  };
+  const now = options.now ?? Date.now;
+  const flightLog = openFlightLog(flightDir, now(), options.maxPageLoads);
+  const flightBudget = new FlightBudget();
+  const readOptions = { dir: flightDir, key: options.flightReadKey, now };
 
   // One tab left open writes a record a second, about 86 MB a day, and a full
   // volume takes the process down with it. The guard stops at STOP_AT; the
   // daily check mails somebody while there is still room to act.
   const flightAccepts = options.storageGuard ?? storageGuard(flightDir);
   const notify = options.notify ?? webhookNotifier();
-  const dailyCheck = setInterval(() => {
-    void checkStorage(flightDir, notify).then((band) => {
+  const deleteOldRecordings = async (): Promise<void> => {
+    const { deleted, failed } = await deleteCopied(flightDir, now());
+    for (const name of deleted) flightLog.forget(name);
+    if (deleted.length + failed.length > 0) {
+      process.stdout.write(`flight cleanup: deleted ${deleted.length}, failed ${failed.length}\n`);
+    }
+  };
+  const cleanAndCheck = (): void => {
+    // Deleting first, so the alert speaks of what is left. A cleanup that
+    // fails must not silence the alert.
+    void deleteOldRecordings().catch((err: unknown) => {
+      process.stdout.write(`flight cleanup failed: ${String(err)}\n`);
+    }).then(() => checkStorage(flightDir, notify)).then((band) => {
       if (band !== null) {
         process.stdout.write(`flight storage: alerted at ${(band * 100).toFixed(0)}%\n`);
       }
@@ -241,10 +265,22 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       // guard answers 0 in the same case and the writes themselves still fail
       // loudly if the disk is really gone.
     });
-  }, DAY_MS);
+  };
+  const firstCheck = setTimeout(cleanAndCheck, FIRST_PASS_MS);
+  const dailyCheck = setInterval(cleanAndCheck, DAY_MS);
   // Node keeps the process alive for a pending timer, and a daily one would
   // hold a test suite open for a day.
+  firstCheck.unref();
   dailyCheck.unref();
+
+  /** Who a request counts against in the hourly limits. */
+  const senderFor = (req: IncomingMessage): string => {
+    const header = options.clientAddressHeader;
+    // The last one, which is the proxy's: what a client sent comes before it.
+    const named = header === undefined
+      ? undefined : req.headers[header]?.toString().split(',').at(-1)?.trim();
+    return senderOf(named || (req.socket.remoteAddress ?? ''));
+  };
 
   /**
    * Takes one flight record from the page (src/dev/flight-recorder.ts).
@@ -277,9 +313,10 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     const cors = origin === undefined ? {} : { 'access-control-allow-origin': origin };
     void readBody(req, MAX_BODY_BYTES).then(
       async (body) => {
-        let line: string;
+        const receivedAt = now();
+        let record: FlightRecord;
         try {
-          line = `${toLine(body, Date.now())}\n`;
+          record = toRecord(body, receivedAt);
         } catch {
           res.writeHead(400, cors).end();
           return;
@@ -290,7 +327,11 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
           res.writeHead(507, cors).end();
           return;
         }
-        return appendFlight(line).then(
+        if (!flightBudget.takes(senderFor(req), record, receivedAt)) {
+          res.writeHead(429, cors).end();
+          return;
+        }
+        return flightLog.append(record, receivedAt).then(
           () => { res.writeHead(204, cors).end(); },
           // A full disk is the server's fault, not the page's, and saying so
           // is what stops the recorder giving up on a sink that is coming back.
@@ -301,8 +342,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     );
   };
 
-  // Four routes, so they are read here rather than routed through a table
-  // that would have one entry per line and a lookup between them.
+  // Few enough routes to read here rather than through a table that would have
+  // one entry per line and a lookup between them.
   const http = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     if (path === HEALTH_PATH) {
@@ -311,6 +352,10 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     }
     if (path === FLIGHT_PATH) {
       receiveFlight(req, res);
+      return;
+    }
+    if (path !== undefined && isRecordingsPath(path)) {
+      answerRecordings(path, req, res, readOptions);
       return;
     }
     if (path !== '/' && path !== '/index.html') {
@@ -518,6 +563,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
 
   const close = () =>
     new Promise<void>((resolve) => {
+      clearTimeout(firstCheck);
+      clearInterval(dailyCheck);
       if (tickInterval) clearInterval(tickInterval);
       tickInterval = null;
       matches.clear();
@@ -541,16 +588,25 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   });
 }
 
+/** How the deployment, or a shell, configures the server. */
+export function optionsFromEnv(env: NodeJS.ProcessEnv): ServerOptions {
+  return {
+    // PORT is what every host this deploys to assigns, so it is read and not
+    // configured. 8082 is the local default the client falls back to.
+    port: Number(env['PORT'] ?? 8082),
+    // FLIGHT_LOG_DIR is a volume mount in the deployment so a restart does not
+    // take the log with it; unset, records land where the dev sink's do.
+    flightDir: env['FLIGHT_LOG_DIR'],
+    flightReadKey: env['FLIGHT_READ_KEY'],
+    clientAddressHeader: env['CLIENT_ADDRESS_HEADER'],
+  };
+}
+
 // Run only when invoked directly, so importing this file in a test is free.
 // pathToFileURL rather than string building: a Windows path becomes
 // file:///C:/... with three slashes, which no hand-rolled template gets right.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // PORT is what every host this deploys to assigns, so it is read and not
-  // configured. 8082 is the local default the client falls back to.
-  const port = Number(process.env['PORT'] ?? 8082);
-  // FLIGHT_LOG_DIR is a volume mount in the deployment so a restart does not
-  // take the log with it; unset, records land where the dev sink's do.
-  void startServer({ port, flightDir: process.env['FLIGHT_LOG_DIR'] }).then((server) => {
+  void startServer(optionsFromEnv(process.env)).then((server) => {
     process.stdout.write(`crow-archer on http://localhost:${server.port} (socket ${WS_PATH})\n`);
   });
 }

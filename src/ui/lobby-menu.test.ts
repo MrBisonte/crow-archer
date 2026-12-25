@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayerSlot, RoomView } from '../net/protocol';
 import { Team } from '../sim/team';
 import { changeRow, describeResult, lobbyRows, moveFocus, seatName, statusLine } from './lobby-menu';
+import { placeRows } from './lobby-screen';
 import { initialLobbyState, type LobbyState } from './lobby-state';
 
 const seat = (id: number, over: Partial<PlayerSlot> = {}): PlayerSlot => ({
@@ -37,6 +38,19 @@ describe('lobbyRows', () => {
     expect(use(lobby(1, slots))).toEqual({
       invite: 'press', hero: 'change', mode: 'locked', map: 'locked', win: 'locked', ready: 'main',
     });
+  });
+
+  it('says how the picked hero is played, to a guest as to the host', () => {
+    const slots = [seat(0), seat(1, { character: 'wizard' })];
+    const note = (me: number) => lobbyRows(lobby(me, slots)).find((r) => r.id === 'hero')!.note;
+    expect(note(0)).toBe('CLICK  ARROW     RIGHT CLICK  DYNAMITE     HOLD SHIFT  POWER SHOT');
+    expect(note(1)).toBe('CLICK  BOLT     RIGHT CLICK  STORM     SHIFT  BLINK');
+  });
+
+  it('gives every row its own ground, clear of the seats above', () => {
+    const rects = placeRows(lobbyRows(lobby(0, [seat(0)])), 1760).map((p) => p.rect).slice(1);
+    expect(rects[0]!.y).toBeGreaterThan(580);
+    for (let i = 1; i < rects.length; i++) expect(rects[i]!.y).toBeGreaterThan(rects[i - 1]!.y + rects[i - 1]!.h);
   });
 
   it('stops pushing ready once the player is', () => {

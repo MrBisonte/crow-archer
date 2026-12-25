@@ -56,9 +56,9 @@ Section 02 shows one character at a time. Click an icon to read that kit.
 
 **Multiplayer, on the live server.** [Play at crow-archer.fly.dev](https://crow-archer.fly.dev/): up to four players, co-op or 2v2. It is a live shared server, and a small one at about ten rooms, so it is online while you play. See [Multiplayer](#multiplayer) for how a room works, or run your own from source below.
 
-The character screen also picks a difficulty: three rungs, the same crows on each, a faster chase as you climb. The top rung is the original tuning, with a dark archer who aims ahead of you.
+The character screen also picks a difficulty: three rungs, the same crows on each, a faster chase as you climb. The top rung is the original tuning, with bosses who are harder to predict.
 
-**Private by default.** The game sends nothing unless the URL includes `?rec=1`, which turns on a diagnostic recorder; it stays quiet unless you ask. No ads, no account, no outside trackers. With the recorder on, gameplay beats post to the project's server, keyed only by an id minted for the page load.
+**Private by default.** The game sends nothing unless the URL includes `?rec=1`, which turns on a diagnostic recorder; it stays quiet unless you ask. No ads, no account, no outside trackers. With the recorder on, gameplay beats post to the project's server, keyed only by an id minted for the page load, and the page says that the play is published on [flightdeck](https://github.com/MrBisonte/flightdeck). To delete a recording, open an [issue](https://github.com/MrBisonte/flightdeck/issues) with the code the page shows.
 
 To run either from source:
 

@@ -62,12 +62,14 @@ export class HitEffects {
   #effects: Effect[] = [];
 
   /**
-   * Compares a snapshot against the previous one and records what changed.
+   * Compares a snapshot against the previous one, records what changed and
+   * answers it, for whoever wants it only once.
    *
    * A body seen for the first time produces nothing: its health has not fallen,
    * it has only just been learned about.
    */
-  observe(snap: Snapshot, now: number, teamOf: (id: number) => number | undefined = () => undefined): void {
+  observe(snap: Snapshot, now: number, teamOf: (id: number) => number | undefined = () => undefined): Effect[] {
+    const fresh: Effect[] = [];
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.PLAYER) continue;
       const previous = this.#health.get(e.id);
@@ -81,16 +83,19 @@ export class HitEffects {
       if (previous === undefined) continue;
       if (dead && !wasDead) {
         this.#downAt.set(e.id, now);
-        this.#push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, angle: null, startedAt: now });
+        fresh.push({ kind: EffectKind.DEATH, id: e.id, x: e.x, y: e.y, damage: 0, angle: null, startedAt: now });
         continue;
       }
       if (e.hp < previous) {
         this.#struckAt.set(e.id, now);
         const damage = previous - e.hp;
         const angle = blowAngle(e, snap.entities, teamOf);
-        this.#push({ kind: EffectKind.HIT, id: e.id, x: e.x, y: e.y, damage, angle, startedAt: now });
+        fresh.push({ kind: EffectKind.HIT, id: e.id, x: e.x, y: e.y, damage, angle, startedAt: now });
       }
     }
+    // Newest kept, because the newest is the one being looked at.
+    this.#effects = [...this.#effects, ...fresh].slice(-MAX_EFFECTS);
+    return fresh;
   }
 
   /**
@@ -119,11 +124,6 @@ export class HitEffects {
     return this.#downAt.get(id);
   }
 
-  #push(effect: Effect): void {
-    this.#effects.push(effect);
-    // Oldest first, because the newest is the one being looked at.
-    if (this.#effects.length > MAX_EFFECTS) this.#effects.shift();
-  }
 }
 
 /**

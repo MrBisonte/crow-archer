@@ -35,8 +35,9 @@ export type { MapKind };
  * Every client builds the map from MATCH_START's seed, so a change to what a
  * seed generates is a change to what `seed` means and bumps this too. 9 is the
  * count before a match: nobody plays in the first ticks (`match-intro.ts`).
+ * 10 is a BLAST's `state`, which carries its radius (`entity-state.ts`).
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /** Players in one room. Fixed at 4: 4-player co-op or 2v2 deathmatch. */
 export const MAX_PLAYERS = 4;

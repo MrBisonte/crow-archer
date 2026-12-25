@@ -10,9 +10,10 @@
  * The first is that `nightmare` IS the game that shipped. That is a promise to
  * the player -- the hardest rung is not a new invention, it is the version
  * nobody was winning -- and the figures below are the only place the promise is
- * written down, so tuning nightmare fails here and says why. The dark archer
- * is the one exception: his aim and his orbit were the same on every rung when
- * the game shipped, and nightmare now makes both harder.
+ * written down, so tuning nightmare fails here and says why. The bosses are the
+ * one exception: they fought the same way on every rung when the game shipped,
+ * and fast and nightmare now have tactics of their own, which are in
+ * boss-tactics.test.ts.
  *
  * The second is that the ladder only goes one way. Fifteen figures move per
  * rung and five of them mean an EASIER game when they go up, so "make calm
@@ -87,7 +88,8 @@ const KNOBS: { key: string; harder: 'up' | 'down' }[] = [
   { key: 'whiteCrowAggroSpeed', harder: 'up' },
   { key: 'crowAggroMultCap', harder: 'up' },
   { key: 'bossShieldInitialDuration', harder: 'up' },
-  { key: 'darkArcherLead', harder: 'up' },
+  { key: 'darkArcherLeadOdds', harder: 'up' },
+  { key: 'bossLeadOdds', harder: 'up' },
   { key: 'darkArcherOrbitRadius', harder: 'down' },
   { key: 'crowEscalationInterval', harder: 'down' },
   { key: 'maxArrowsInFlight', harder: 'down' },

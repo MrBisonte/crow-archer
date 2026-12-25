@@ -1,8 +1,8 @@
 /**
  * Dev-server sink for the flight recorder (src/dev/flight-recorder.ts).
  *
- * POST /__flight appends one JSONL line per request to
- * `_flightlogs/session-<start>.jsonl`, each wrapped with the server's own
+ * POST /__flight appends one JSONL line per request to a file in
+ * `_flightlogs/`, one file per page load, each line wrapped with the server's own
  * receive time — so when the page hangs and its beats stop, the gap between
  * `srv` stamps marks the freeze from the outside, which the hung page cannot.
  *
@@ -10,16 +10,17 @@
  * controlled instance a monitored playtest runs on; a second process would be
  * one more thing to forget. `apply: 'serve'` keeps it out of builds entirely.
  * The deployed server answers the same path for the published build — see
- * src/server/index.ts — and both read the format from src/dev/flight-path.ts.
+ * src/server/index.ts — and both take the format from src/dev/flight-path.ts and
+ * the file from src/dev/flight-files.ts.
  */
 
-import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Plugin } from 'vite';
 
 import { readBody } from './flight-body';
-import { FLIGHT_PATH, MAX_BODY_BYTES, toLine } from './flight-path';
+import { openFlightLog } from './flight-files';
+import { FLIGHT_PATH, MAX_BODY_BYTES, toRecord } from './flight-path';
 
 export function flightSink(): Plugin {
   return {
@@ -27,13 +28,15 @@ export function flightSink(): Plugin {
     apply: 'serve',
     configureServer(server) {
       const dir = join(server.config.root, '_flightlogs');
-      const file = join(dir, `session-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
-      const ready = mkdir(dir, { recursive: true });
-      server.config.logger.info(`flight sink: ${file}`);
+      const log = openFlightLog(dir, Date.now());
+      server.config.logger.info(`flight sink: ${dir}`);
       server.middlewares.use(FLIGHT_PATH, (req, res) => {
         if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
-        void Promise.all([readBody(req, MAX_BODY_BYTES), ready])
-          .then(([body]) => appendFile(file, `${toLine(body, Date.now())}\n`))
+        void readBody(req, MAX_BODY_BYTES)
+          .then((body) => {
+            const receivedAt = Date.now();
+            return log.append(toRecord(body, receivedAt), receivedAt);
+          })
           .then(() => { res.statusCode = 204; res.end(); })
           // A body over the cap lands here too, on a socket already hung up.
           .catch(() => { res.statusCode = 400; res.end(); });

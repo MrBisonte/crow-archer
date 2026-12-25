@@ -11,23 +11,21 @@ export interface Vec {
 }
 
 /**
- * The heading, in radians, that sends a shot from `from` to meet `target`.
+ * Where something leaving `from` at `speed` meets a target that keeps running,
+ * and the seconds until it does. A target that turns afterwards is missed.
  *
- * `lead` is how much of the target's velocity to believe, 0 to 1. At 0 the
- * shot goes where the target stands now. At 1 it meets a target that keeps
- * running, and a target that turns after the shot leaves is missed.
- *
- * A target at least as fast as the shot gets a straight aim. No heading is
- * sure to meet it, and a blink is one step of enormous speed rather than a run.
+ * It looks at most `maxSecs` ahead. When nothing can meet the target by then,
+ * the answer is where the target will be at that moment.
  */
-export function leadHeading(from: Vec, target: Vec, velocity: Vec, shotSpeed: number, lead: number): number {
+export function meetingPoint(from: Vec, target: Vec, velocity: Vec, speed: number, maxSecs: number): Vec & { readonly secs: number } {
   const dx = target.x - from.x, dy = target.y - from.y;
-  if (Math.hypot(velocity.x, velocity.y) >= shotSpeed) return Math.atan2(dy, dx);
-  const vx = velocity.x * lead, vy = velocity.y * lead;
-  // |d + v t| = shotSpeed * t. The target is the slower of the two, so the
-  // quadratic has exactly one root ahead of now.
-  const gain = shotSpeed * shotSpeed - vx * vx - vy * vy;
+  const { x: vx, y: vy } = velocity;
+  const gapSq = dx * dx + dy * dy;
+  // |d + v t| = speed * t, written so that it holds whichever is the faster.
+  // A target that gets away leaves no root, or none ahead of now.
   const along = dx * vx + dy * vy;
-  const secs = (along + Math.sqrt(along * along + gain * (dx * dx + dy * dy))) / gain;
-  return Math.atan2(dy + vy * secs, dx + vx * secs);
+  const root = Math.sqrt(along * along + (speed * speed - vx * vx - vy * vy) * gapSq);
+  const meets = gapSq === 0 ? 0 : root > along ? gapSq / (root - along) : Infinity;
+  const secs = Math.min(maxSecs, meets);
+  return { x: target.x + vx * secs, y: target.y + vy * secs, secs };
 }
