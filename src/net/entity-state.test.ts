@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AbilityPhase,
+  packBlastState,
   packPlayerState,
   packShotState,
   SECONDARY_AMMO_MAX,
   ShotFlavourCode,
+  unpackBlastState,
   unpackPlayerState,
   unpackShotState,
   type PlayerVisualState,
@@ -195,5 +197,17 @@ describe('shot state packing', () => {
     expect(back.flavour).toBe(ShotFlavourCode.DYNAMITE);
     expect(Math.abs(back.aim - 4)).toBeLessThan(TAU / 256 + 1e-9);
     expect(Math.abs(back.fuse - 0.5)).toBeLessThan(1 / 16 + 1e-9);
+  });
+});
+
+describe('blast state packing', () => {
+  it.each([70, 90, 120, 180])('carries a radius of %i exactly, at every step of the fade', (radius) => {
+    for (let step = 0; step < 16; step++) {
+      expect(unpackBlastState(packBlastState({ progress: step / 16, radius }))).toEqual({ progress: step / 16, radius });
+    }
+  });
+
+  it('stops at the last step, clear of the radius', () => {
+    expect(unpackBlastState(packBlastState({ progress: 1, radius: 90 }))).toEqual({ progress: 15 / 16, radius: 90 });
   });
 });
