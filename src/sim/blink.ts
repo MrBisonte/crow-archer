@@ -12,6 +12,9 @@
  * Pure: no DOM, no randomness, no I/O, nothing that runs at import time.
  */
 
+/** What a refused hop says, in both games: cover was closer than the shortest hop. */
+export const NO_LANDING = 'NOWHERE TO LAND';
+
 /** What arriving does to everything standing where the wizard lands. */
 export interface BlinkPulse {
   /** World pixels. */

@@ -25,7 +25,7 @@ import {
 } from '../sim/towers';
 import { barrierGates, towerSites } from '../sim/bastion-terrain';
 import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../sim/targeting';
-import { escalatedPulse, hopOrdinal } from '../sim/blink';
+import { NO_LANDING, escalatedPulse, hopOrdinal } from '../sim/blink';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
   struckBeat, struckSecs, telegraphBeat,
@@ -1526,7 +1526,7 @@ const BLOCKED = {
   NO_BOMBS: 'NO BOMBS',
   NEEDS_METER: 'NEEDS A FULL METER',
   NO_FOCUS: 'NOT ENOUGH FOCUS',
-  NO_LANDING: 'NOWHERE TO LAND',
+  NO_LANDING,
   NO_ROOM: 'NO ROOM FOR THE LINE',
   NO_ROOM_AHEAD: 'NO ROOM AHEAD',
   NO_TARGET: 'NO TARGET IN RANGE',
