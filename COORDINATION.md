@@ -65,6 +65,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 |---|---|---|---|---|---|---|---|---|
 | `Merger` | `integration/round-25` | Bring in the match count; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5945a17` (PR #64). Feature branches merge here, never to `origin`.  Picked the match count 637a1a0 from feat/lobby-menu. Picked the redrawn count ad6296f from feat/lobby-menu. Its look waits for Alex. Picked the lesson 92c3437. Added the lost connection screen. Picked the letters cache 615a58a. Picked the blink and storm fix f5d49c2. |
 | `Player experience` | `feat/lobby-menu` | Count 3, 2, 1, FIGHT before a match | `finished` | `see tip` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Round 24 squashed the rest of the branch, so its one new commit `637a1a0` is picked, not merged. New work starts on a new branch from `master`. No message change; the server changes, so `fly deploy` follows the merge. |
+| `Player experience` | `docs/manual-blink` | The blink's wait and refusal in the web manual | `finished` | `see tip` | current | no | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Cut from the tip of `integration/round-25` at `81edbee`. One table row in `docs/manual.html`; no code. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
