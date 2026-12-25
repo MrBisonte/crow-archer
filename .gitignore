@@ -48,7 +48,7 @@ _design/talent-feedback/*
 __pycache__/
 
 # Flight-recorder playtest logs: JSONL the dev-server sink appends, one file
-# per server session. Diagnostic exhaust, not source; see src/dev/flight-sink.ts.
+# per page load. Diagnostic exhaust, not source; see src/dev/flight-sink.ts.
 _flightlogs/
 
 # Hand-made exports of the single-file build (`npm run build` writes dist/, and

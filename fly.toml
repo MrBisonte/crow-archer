@@ -36,7 +36,8 @@ primary_region = 'ams'
 # The flight log has to outlive the machine. A monitored playtest exists to
 # catch a stop the player cannot describe, and a machine that restarts mid-hunt
 # would take the evidence with it; a volume is the only storage on Fly that
-# survives a restart or a redeploy.
+# survives a restart or a redeploy. Recordings leave it once a day, when they are
+# over 30 days old and a copy was confirmed.
 #
 # The volume itself is created once, by hand, and is NOT created by a deploy:
 #
@@ -64,6 +65,15 @@ primary_region = 'ams'
 [[vm]]
   size = 'shared-cpu-1x'
   memory = '256mb'
+
+# Reading the recordings. FLIGHT_READ_KEY is a secret, and without it the routes
+# under /__flight/recordings answer 503. How to set it without printing it:
+# docs/playbooks/monitored-playtest.md, "Setting the read key".
+#
+# The commit a recording names as its build is a build argument, because the
+# image has no git. A deploy without it works, and recordings say `+unknown`:
+#
+#   fly deploy --build-arg GIT_COMMIT=$(git rev-parse --short=7 HEAD)
 
 # Storage alerts. The sink stops accepting records at 80% of this volume and
 # mails a warning as it crosses 60, 70, 80 and 90. Both variables are secrets

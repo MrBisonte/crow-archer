@@ -177,11 +177,11 @@ export function clientId(): string {
 
 /** Stamps a payload with the page load id.
  *
- * The sink writes one file per dev server run, so a single log holds every page
- * load of that run and log event ids restart at 1 on each. The file name
- * therefore keys nothing. `cid` does, and because it is applied here rather
- * than at each call site it rides on every kind, `bye` included. A goodbye that
- * lands in a file which never saw its `hello` stays attributable.
+ * The sink names the file after `cid`, and it is the key of a record in the
+ * per-process file too, where several page loads can meet and log event ids
+ * restart at 1 on each. Because it is applied here rather than at each call
+ * site it rides on every kind, `bye` included, so a goodbye sent after a server
+ * restart still reaches the file of its `hello`.
  *
  * The payload wins on collision, so a caller can always be explicit.
  */

@@ -149,9 +149,8 @@ describe('the page load id', () => {
   });
 
   it('stamps the goodbye too, which is what makes an orphan attributable', () => {
-    // The sink opens a new file per dev server run. A page that outlives the
-    // server sends its `bye` into a file that never saw its `hello`; without
-    // an id on the goodbye there is nothing to tie it back to.
+    // A page can outlive the server. The id on its `bye` is what sends the
+    // goodbye to the file that holds its `hello`.
     expect(stamp({ kind: 'bye', wall: 1, events: [] }).cid).toBe(clientId());
   });
 
