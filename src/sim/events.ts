@@ -25,7 +25,9 @@ export type HitSource =
   | 'whirlwind'
   | 'storm'
   | 'dynamite'
-  | 'satchel';
+  | 'satchel'
+  // Anything on the hero's side of a siege: a guard's blade or arrow, a bolt.
+  | 'guard';
 
 /** Which attack a player started. */
 export type WeaponKind =

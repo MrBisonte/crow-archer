@@ -459,6 +459,10 @@ each and the third is +1 damage. A senior foot soldier ends up at 5 hp and 2
 damage — a knight's damage on more than twice a knight's body, and the reason
 keeping one alive is worth doing.
 
+**A boss is yours to finish.** A guard or a tower lands for a quarter of its
+damage on one, and the Crow King's shield stops it. Only your own hits daze him
+or stun the Minotaur.
+
 **One priest joins at the opening and is never replaced.** It heals the hurt
 ally nearest it, and once per wave — when two of the allies around it are hurt —
 it sweeps a +3 heal over all of them, itself included. That charge comes back

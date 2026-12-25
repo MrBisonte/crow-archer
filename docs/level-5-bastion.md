@@ -14,6 +14,7 @@ named.
 - [The ladder](#the-ladder)
 - [The retinue](#the-retinue)
 - [The towers](#the-towers)
+- [The boss belongs to the hero](#the-boss-belongs-to-the-hero)
 - [How it ends](#how-it-ends)
 - [What it cost elsewhere](#what-it-cost-elsewhere)
 
@@ -265,6 +266,17 @@ nothing else, and the map's one piece of attrition would be inert. The rejected
 alternative — rubble as low cover, blocking bodies but not shots — is a
 legibility problem rather than a taste one: a player cannot read that
 distinction mid-wave with a dozen bodies on screen.
+
+## The boss belongs to the hero
+
+A guard's blade, a guard's arrow and a tower's bolt all reach a boss through
+`allyHitBoss`, and each is worth a fraction of its damage there. The figure is
+in [Balance](balance.md). Before this rule the retinue felled every boss in
+under ten seconds with the hero standing still.
+
+The path is separate from the hero's `damageBoss` for three reasons: an ally
+does not borrow the hero's boss multiplier, it does not shove, and it does not
+daze the Crow King or stun the minotaur. His shield stops an ally too.
 
 ## How it ends
 

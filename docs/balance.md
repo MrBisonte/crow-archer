@@ -175,6 +175,26 @@ roll live, the mean time to kill a shieldman over 100 seeds is 2.62 s for the
 wizard, 0.46 s for the archer and 0.59 s for the ranger. The wizard's slowest
 seed took 8.32 s.
 
+In a siege, a guard or a tower deals a boss its own damage times
+`siegeAllyBossMult`. The hero's boss multiplier does not apply to it, a boss
+shield stops it, and it does not daze, stun or shove. The rest of the wave
+takes the whole hit.
+
+| Figure | Value |
+|---|---|
+| `siegeAllyBossMult` | 0.25 |
+
+Median seconds to fell the boss on FAST with the archer, over 24 seeds, with
+every guard alive at the start. The hero in the third and fourth columns walks
+at random and shoots twice a second.
+
+| Boss | Idle, before | Idle, after | Shooting, before | Shooting, after |
+|---|---|---|---|---|
+| Crow King, wave 7 | 7 | 90 or more | 15 | 28 |
+| Dark Archer, wave 8 | 5 | 10 | 5 | 9 |
+| Dark Knight, wave 9 | 6 | 11 | 11 | 18 |
+| Minotaur and commander, wave 10 | 9 | 22 | 11 | 15 |
+
 He is still the slowest of the three, and that is the design rather than a
 leftover. The archer and the ranger are click-limited, so their rate is theirs
 to spend; the wizard's is a 1.2 s cooldown over a Focus pool, and the rate is
