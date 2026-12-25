@@ -300,6 +300,11 @@ const CONFIG = {
   // spawn so a retinue does not all solve on the same frame.
   guardRouteInterval: 0.5,
   guardShotInterval: 1.6, guardSwingInterval: 0.9, guardArrowSpeed: 420,
+  // What a guard's or a tower's hit is worth to a siege boss, as a fraction of
+  // the damage it carries. At full worth a full retinue felled every boss in
+  // under ten seconds with the hero standing still. The rest of the wave still
+  // takes the whole hit.
+  siegeAllyBossMult: 0.25,
   // The towers outrange every guard on the field and reload faster. That is
   // the trade for being unable to move, be healed, or be replaced: all of a
   // tower's value has to sit in the arc it covers while it is still up.
@@ -4713,6 +4718,9 @@ const BOSS_HIT_FX = {
   // ticks its damage every 0.2s for 3s, which is the critter-kill problem
   // wearing a different hat.
   whirlwind: null, storm: null, dynamite: null, satchel: null,
+  // Null for the same reason whirlwind is: a dozen allies land several of these
+  // a second, and the shake belongs to what the player did.
+  guard: null,
 };
 // Sound and shake per attack the player starts.
 const WEAPON_FX = {
@@ -5462,7 +5470,9 @@ events.on(e => {
       break;
 
     case 'BOSS_SHIELD_BLOCKED':
-      playSound(sndEmpty);
+      // The hero's own blocked shot is always answered. The retinue's share one
+      // voice, or a line hacking at the shield clicks like a refused key.
+      if (e.source === 'guard') retinueVoice(sndEmpty); else playSound(sndEmpty);
       burst(e.x, e.y, { count: 8, colors: ['#6EC6FF','#BFE4FF','#FFFFFF'],
         speedMin: 60, speedMax: 150, decay: 3.0, shape: 'spark',
         shadowBlur: 8, shadowColor: '#6EC6FF' });
@@ -9406,12 +9416,17 @@ function resolveBossHit(a, damage, source) {
   if (dist2(a.x, a.y, boss.x, boss.y) >= CONFIG.bossHitRadius * CONFIG.bossHitRadius)
     return BossHit.MISS;
 
+  if (a.allied) {
+    const worth = (a.damage ?? 1) * markMult(boss);
+    return allyHitBoss(worth, a.x, a.y) ? BossHit.DAMAGED : BossHit.ABSORBED;
+  }
+
   // Read once, before the damage below can start the death sequence
   const blocked = boss.shield;
 
   if (blocked) {
     knockBoss(a.x, a.y);
-    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y });
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y, source });
   } else {
     if (a.type === 'fire') igniteBoss(damage);
     // Before the bounce, so knockback is measured from the real impact point
@@ -10986,6 +11001,26 @@ function fireTowerBolt(from, target) {
   events.emit({ type: 'TOWER_SHOT', x: from.x, y: from.y });
 }
 
+/**
+ * One hit on the boss from the hero's side: a guard's blade or arrow, or a
+ * tower's bolt. Returns whether it landed, which it does not on a shield.
+ *
+ * Its own path rather than damageBoss, because three things there belong to the
+ * hero: his character's boss multiplier, the shove, and the daze or stun a hit
+ * buys. An ally wears a boss down and never decides the fight.
+ */
+function allyHitBoss(damage, x, y) {
+  if (boss.shield) {
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x, y, source: 'guard' });
+    return false;
+  }
+  boss.hitFlash = CONFIG.hitFlashSecs;
+  events.emit({ type: 'BOSS_HIT', source: 'guard' });
+  boss.hp -= damage * CONFIG.siegeAllyBossMult * netHoldMult(boss.netHold || 0);
+  if (boss.hp <= 0) startBossDeath();
+  return true;
+}
+
 /** Applies damage to whatever a guard just hit, through that kind's own path. */
 function hitSiegeTarget(target, amount) {
   if (target.kind === 'crow') {
@@ -10998,7 +11033,7 @@ function hitSiegeTarget(target, amount) {
     const j = soldiers.indexOf(target.ref);
     if (j >= 0) damageSoldier(j, amount);
   } else if (target.kind === 'boss' && boss) {
-    damageBoss(amount, target.x, target.y, 'guard');
+    allyHitBoss(amount, target.x, target.y);
   }
 }
 
