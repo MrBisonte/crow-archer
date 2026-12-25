@@ -119,7 +119,8 @@ const WATCH_MS = 500;
 const ALARM_AFTER: Record<AlarmClass, number> = {
   'loop-dead': 2, 'logic-freeze': 4, 'no-frames': 10,
 };
-const ALARM_KINDS: readonly AlarmClass[] = ['loop-dead', 'logic-freeze', 'no-frames'];
+/** Every alarm class. src/dev/flight-schema.ts publishes this list. */
+export const ALARM_KINDS: readonly AlarmClass[] = ['loop-dead', 'logic-freeze', 'no-frames'];
 /** A beat carries at most this many log events; the rest become a count. */
 const MAX_EVENTS_PER_BEAT = 400;
 /** After this many straight send failures the sink is gone; stop asking. */

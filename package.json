@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "flight:watch": "node scripts/flight-watch.mjs",
+    "schema:flight": "tsx scripts/flight-schema.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.legacy.json",
     "hooks:install": "node scripts/install-hooks.mjs"
   },
