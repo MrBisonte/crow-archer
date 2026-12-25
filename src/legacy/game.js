@@ -11911,8 +11911,8 @@ const BOUNTIES = (() => {
 
   function _grant(reward) {
     // Always a shield for the knight. A javelin takes the place of his next
-    // swing and the Fire Sword misses a body beside him, so either would cost
-    // him the Bloodlust that the streak it pays for has built.
+    // swing, which would cost him the Bloodlust his streak has built, and a
+    // shield keeps that streak.
     if (reward.type === 'shield' || selectedChar === 'knight') { playerShield = true; return; }
     if (reward.type !== 'arrows') { takeSpecial(reward.type, reward.count); return; }
     // Plain arrows are worth nothing to a hero with no quiver.

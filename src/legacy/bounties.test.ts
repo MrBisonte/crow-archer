@@ -136,8 +136,8 @@ describe('what a bounty pays each hero', () => {
     expect(inv()[pool]).toBeGreaterThan(before);
   });
 
-  // His specials replace or miss with the swing that builds Bloodlust, so
-  // either would break the streak it was earned for.
+  // A javelin replaces the swing that builds Bloodlust, so it would break the
+  // streak it was earned for.
   it.each(['double_kill', 'triple_kill', 'spree_3'])('pays the knight a shield for %s', (id) => {
     stage('knight', FAR);
     g.dealBounties([id]);
