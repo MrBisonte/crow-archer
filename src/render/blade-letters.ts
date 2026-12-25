@@ -71,25 +71,24 @@ function inside(shape: readonly Point[], x: number, y: number): boolean {
   return within;
 }
 
-/** The word as filled cells, on a grid with room round it. */
-function cellsOf(word: readonly Letter[]): { w: number; h: number; filled: (x: number, y: number) => boolean } {
-  let at = MARGIN;
-  const letters = word.map((letter) => {
-    const placed = { glyph: GLYPHS[letter], x: at };
-    at += placed.glyph.w + GAP;
-    return placed;
-  });
-  const w = at - GAP + MARGIN;
-  const h = LETTER_H + MARGIN * 2;
+/** Cells across a word, with the room round it. */
+const widthOf = (word: readonly Letter[]): number =>
+  word.reduce((w, letter) => w + GLYPHS[letter].w + GAP, MARGIN * 2 - GAP);
+
+/** Which cells of a word are filled, on a grid `w` by `h`. */
+function cellsOf(word: readonly Letter[], w: number, h: number): (x: number, y: number) => boolean {
   const on = new Uint8Array(w * h);
-  for (const { glyph, x: left } of letters) {
+  let left = MARGIN;
+  for (const letter of word) {
+    const glyph = GLYPHS[letter];
     for (let y = 0; y < LETTER_H; y++) {
       for (let x = 0; x < glyph.w; x++) {
         if (glyph.shapes.some((s) => inside(s, x + 0.5, y + 0.5))) on[(y + MARGIN) * w + left + x] = 1;
       }
     }
+    left += glyph.w + GAP;
   }
-  return { w, h, filled: (x, y) => x >= 0 && y >= 0 && x < w && y < h && on[y * w + x] === 1 };
+  return (x, y) => x >= 0 && y >= 0 && x < w && y < h && on[y * w + x] === 1;
 }
 
 /** One cell's colour. Light comes from the upper left, as it does on the map. */
@@ -108,8 +107,9 @@ function colourAt(ink: Ink, filled: (x: number, y: number) => boolean, x: number
 /** The word as one canvas, `ART_PIXEL` canvas pixels to a cell. Painted once per word and ink. */
 export function bladeLetters(word: readonly Letter[], name: InkName): HTMLCanvasElement {
   const ink = INKS[name];
-  const { w, h, filled } = cellsOf(word);
+  const w = widthOf(word), h = LETTER_H + MARGIN * 2;
   return stamps.get(`blade:${name}:${word.join('')}`, w * ART_PIXEL, h * ART_PIXEL, (g) => {
+    const filled = cellsOf(word, w, h);
     g.scale(ART_PIXEL, ART_PIXEL);
     g.shadowColor = ink.glow;
     g.shadowBlur = MARGIN;
