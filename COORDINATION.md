@@ -4,9 +4,9 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-25`, cut from `master` at `5945a17`.**
-Round 24 merged as PR #64: the player experience round. Round 25 is open. It
-starts with the 3, 2, 1, FIGHT count before a match. The
+**Current round: `integration/round-26`, cut from `master` at `7ad75a1`.**
+Round 25 merged as PR #65: the match count round. Round 26 is open. It starts
+with the match sounds and the hero's keys in the lobby. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -58,15 +58,13 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `5945a17`, `STALE` otherwise. `In r25` is whether Merger has merged
+`master` at `7ad75a1`, `STALE` otherwise. `In r26` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r25 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r26 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-25` | Bring in the match count; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5945a17` (PR #64). Feature branches merge here, never to `origin`.  Picked the match count 637a1a0 from feat/lobby-menu. Picked the redrawn count ad6296f from feat/lobby-menu. Its look waits for Alex. Picked the lesson 92c3437. Added the lost connection screen. Picked the letters cache 615a58a. Picked the blink and storm fix f5d49c2. Merged docs/manual-blink 38ff4f2. Fixed a dead player not recognised on the match screen. Fixed the blink readout under network delay. Protocol version 9, and a refused page says why. Merged feat/dark-archer-aim 68a257d, asked for by Alex. |
-| `Player experience` | `feat/lobby-menu` | Count 3, 2, 1, FIGHT before a match | `finished` | `see tip` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Round 24 squashed the rest of the branch, so its one new commit `637a1a0` is picked, not merged. New work starts on a new branch from `master`. No message change; the server changes, so `fly deploy` follows the merge. |
-| `Player experience` | `docs/manual-blink` | The blink's wait and refusal in the web manual | `finished` | `see tip` | current | no | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Cut from the tip of `integration/round-25` at `81edbee`. One table row in `docs/manual.html`; no code. |
-| `Dark archer aim` | `feat/dark-archer-aim` | The dark archer aims ahead of a running hero, circles closer and holds his volley behind a wall, by difficulty | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-dark-archer-aim`, cut from `master` `5945a17` (PR #64) for round 25. Not pushed. Single player only, no protocol change. Touches `updateBoss`, `fireBossVolley` and `PACE_PRESETS` in `game.js`. Alex keeps the difficulty numbers (2026-12-25). Ready to merge. |
+| `Merger` | `integration/round-26` | Bring in the match sounds and the lobby keys; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7ad75a1` (PR #65). Feature branches merge here, never to `origin`. |
+| `Player experience` | `feat/lobby-keys` | Sounds for hits, deaths and blasts in a match; the hero's match keys in the lobby | `finished` | `437a143` | STALE | no | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on round 25 before its squash, so `97e77aa`, `53175dc` and `437a143` are picked in that order, not merged. No message or server change. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -148,6 +146,10 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #65** (`7ad75a1`): round 25, the match count round. A 3, 2, 1, FIGHT
+  count, a screen for a lost connection, the mage's abilities in a match, and a
+  dark archer who aims ahead. Protocol version 9; `fly deploy` follows the
+  merge. Not seen in a match between two people.
 - **PR #64** (`5945a17`): round 24, the player experience round. An invite
   link, a new multiplayer lobby, and a retry at the crow king. `fly deploy`
   follows the merge. Not seen in a match between two people.
