@@ -9,8 +9,8 @@ import type { ClientMessage, ServerMessage } from './protocol';
 /** State the transport is in: idle, connecting, connected, or dead. */
 export type TransportState = 'idle' | 'connecting' | 'connected' | 'error';
 
-/** What went wrong, if state is 'error'. */
-export type TransportError = 'network' | 'timeout' | 'protocol_error';
+/** What went wrong, if state is 'error'. `refused` is a server that answered HELLO with an error. */
+export type TransportError = 'network' | 'timeout' | 'protocol_error' | 'refused';
 
 /** A transport that queues messages. The UI pulls them when ready. */
 export interface Transport {

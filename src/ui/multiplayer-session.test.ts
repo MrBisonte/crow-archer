@@ -60,6 +60,24 @@ async function connected(invited: string | null = null) {
   return { session, server, servers, says, enter, lose, retry };
 }
 
+it('says that the server refused, and why, when it answered with a refusal', async () => {
+  const { ctx, drawn } = recorder();
+  const canvas = { width: 1760, height: 1088, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  const refusing = new FakeTransport();
+  refusing.connect = () => {
+    refusing.state = 'error';
+    refusing.error = 'refused';
+    return Promise.reject(new Error('This page and the server are different versions. Reload.'));
+  };
+  const session = new MultiplayerSession(canvas, null, () => refusing);
+  await session.open();
+  session.frame({});
+  const said = drawn.map((d) => d.text);
+  expect(said).toContain('THE SERVER REFUSED THIS PAGE');
+  expect(said).toContain('THIS PAGE AND THE SERVER ARE DIFFERENT VERSIONS. RELOAD.');
+  expect(said).not.toContain('THE SERVER DID NOT ANSWER');
+});
+
 describe('losing the server', () => {
   it('says so in the lobby', async () => {
     const { enter, lose, says } = await connected();

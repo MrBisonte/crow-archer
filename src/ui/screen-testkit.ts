@@ -4,11 +4,12 @@
  */
 
 import type { ClientMessage, ServerMessage } from '../net/protocol';
-import type { Transport, TransportState } from '../net/transport';
+import type { Transport, TransportError, TransportState } from '../net/transport';
 
 /** A connected transport with a hand-fed inbox. No socket, no clock. */
 export class FakeTransport implements Transport {
   state: TransportState = 'connected';
+  error?: TransportError;
   readonly sent: ClientMessage[] = [];
   readonly #inbox: ServerMessage[] = [];
 

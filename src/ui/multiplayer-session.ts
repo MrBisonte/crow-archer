@@ -291,8 +291,10 @@ export class MultiplayerSession {
     const s = this.#screen();
     if (!s) return;
     paintFrame(s, 'MULTIPLAYER', 'ENTER  TRY AGAIN     ESC  BACK TO TITLE');
-    paintNotice(s, 'THE SERVER DID NOT ANSWER', s.h / 2 - 40, 'wrong');
+    const refused = this.#transport?.error === 'refused';
+    paintNotice(s, refused ? 'THE SERVER REFUSED THIS PAGE' : 'THE SERVER DID NOT ANSWER', s.h / 2 - 40, 'wrong');
     paintNotice(s, this.#failure.toUpperCase().slice(0, 60), s.h / 2 + 10, 'wrong');
+    if (refused) return;
     paintNotice(s, 'RUNNING THE GAME YOURSELF?  START ONE WITH  npm run server', s.h / 2 + 90, 'waiting');
   }
 }

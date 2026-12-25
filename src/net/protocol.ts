@@ -33,10 +33,10 @@ export type { MapKind };
  * 20 times a second.
  *
  * Every client builds the map from MATCH_START's seed, so a change to what a
- * seed generates is a change to what `seed` means and bumps this too. 8 is the
- * ground detail of the castle, maze, cavern and bastion.
+ * seed generates is a change to what `seed` means and bumps this too. 9 is the
+ * count before a match: nobody plays in the first ticks (`match-intro.ts`).
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Players in one room. Fixed at 4: 4-player co-op or 2v2 deathmatch. */
 export const MAX_PLAYERS = 4;
