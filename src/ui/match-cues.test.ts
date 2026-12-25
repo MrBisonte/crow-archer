@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { AbilityPhase, packPlayerState } from '../net/entity-state';
 import { EntityKind, type EntitySnapshot } from '../net/protocol';
-import { WHIRLWIND_DURATION_TICKS, WHIRLWIND_TICK_INTERVAL_TICKS } from '../sim/weapons';
+import {
+  DYNAMITE_BLAST_RADIUS, STORM_BLAST_RADIUS, WHIRLWIND_BLAST_RADIUS, WHIRLWIND_DURATION_TICKS,
+  WHIRLWIND_TICK_INTERVAL_TICKS,
+} from '../sim/weapons';
 import { HitEffects } from './hit-effects';
 import { MatchCues } from './match-cues';
 
@@ -56,7 +59,7 @@ describe('what a match makes heard', () => {
 
   it('says one thing once however many snapshots a frame catches up on', () => {
     const cues = new MatchCues(YOU);
-    for (let i = 0; i < 30; i++) cues.blast({ x: 50 * i, y: 0 }, i * 40, 'blast');
+    for (let i = 0; i < 30; i++) cues.blast({ x: 50 * i, y: 0, radius: DYNAMITE_BLAST_RADIUS }, i * 40, 'blast');
     expect(cues.take()).toEqual(['blast']);
     expect(cues.take()).toEqual([]);
   });
@@ -68,15 +71,30 @@ describe('blasts', () => {
     const said: string[] = [];
     // He walks through it, at the knight's 150 px a second.
     for (let t = 0; t <= WHIRLWIND_DURATION_TICKS; t += WHIRLWIND_TICK_INTERVAL_TICKS) {
-      cues.blast({ x: 200 + (t / 60) * 150, y: 300 }, t, 'blast');
+      cues.blast({ x: 200 + (t / 60) * 150, y: 300, radius: WHIRLWIND_BLAST_RADIUS }, t, 'blast');
       said.push(...cues.take());
     }
     expect(said).toEqual(['blast']);
   });
 
-  it('sounds a blast elsewhere during it, and one on the same spot later', () => {
+  it('sounds dynamite on the knight who is turning, and not his next tick', () => {
     const cues = new MatchCues(YOU);
-    const at = (x: number, tick: number): string[] => { cues.blast({ x, y: 300 }, tick, 'blast'); return cues.take(); };
+    const at = (radius: number, tick: number): string[] => {
+      cues.blast({ x: 200, y: 300, radius }, tick, 'blast');
+      return cues.take();
+    };
+    expect(at(WHIRLWIND_BLAST_RADIUS, 0)).toEqual(['blast']);
+    expect(at(WHIRLWIND_BLAST_RADIUS, 13)).toEqual([]);
+    expect(at(DYNAMITE_BLAST_RADIUS, 17)).toEqual(['blast']);
+    expect(at(WHIRLWIND_BLAST_RADIUS, 26)).toEqual([]);
+  });
+
+  it('sounds a second whirlwind elsewhere, and one on the same spot later', () => {
+    const cues = new MatchCues(YOU);
+    const at = (x: number, tick: number): string[] => {
+      cues.blast({ x, y: 300, radius: WHIRLWIND_BLAST_RADIUS }, tick, 'blast');
+      return cues.take();
+    };
     expect(at(200, 0)).toEqual(['blast']);
     expect(at(700, 6)).toEqual(['blast']);
     expect(at(200, 13)).toEqual([]);
@@ -85,7 +103,7 @@ describe('blasts', () => {
 
   it('gives a storm its own', () => {
     const cues = new MatchCues(YOU);
-    cues.blast({ x: 1, y: 1 }, 0, 'storm');
+    cues.blast({ x: 1, y: 1, radius: STORM_BLAST_RADIUS }, 0, 'storm');
     expect(cues.take()).toEqual(['storm']);
   });
 });

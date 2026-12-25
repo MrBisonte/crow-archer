@@ -525,8 +525,9 @@ export class MatchView {
     for (const e of snap.entities) {
       if (e.kind !== EntityKind.BLAST || this.#cleared.has(e.id)) continue;
       this.#cleared.add(e.id);
-      this.#terrain.destroyArea(e.x, e.y, unpackBlastState(e.state).radius);
-      this.#cues.blast(e, snap.tick, this.#storms.has(e.id) ? 'storm' : 'blast');
+      const { radius } = unpackBlastState(e.state);
+      this.#terrain.destroyArea(e.x, e.y, radius);
+      this.#cues.blast({ x: e.x, y: e.y, radius }, snap.tick, this.#storms.has(e.id) ? 'storm' : 'blast');
     }
   }
 

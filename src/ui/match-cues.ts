@@ -11,15 +11,17 @@
 
 import { unpackPlayerState } from '../net/entity-state';
 import { EntityKind, type EntitySnapshot } from '../net/protocol';
+import { WHIRLWIND_BLAST_RADIUS } from '../sim/weapons';
 import { EffectKind, type Effect } from './hit-effects';
 
 /** What can be heard. `struck` and `died` are you; `landed` and `felled` are anyone else. */
 export type MatchCue = 'struck' | 'landed' | 'blocked' | 'died' | 'felled' | 'blast' | 'storm';
 
 /**
- * How soon and how near the last one a blast is the same whirlwind still
- * turning. It sends one every 13 ticks for three seconds, and he walks 33 px
- * between them. A blast has no cause on the wire, so this is told by its place.
+ * How soon and how near the last one a whirlwind's blast is the same whirlwind
+ * still turning. It sends one every 13 ticks for three seconds, and he walks
+ * 33 px between them. A blast has no cause on the wire, so a whirlwind's is told
+ * by its radius, which no other blast has.
  */
 const SAME_SPIN_TICKS = 18;
 const SAME_SPIN_PX = 60;
@@ -30,7 +32,7 @@ export class MatchCues {
   readonly #due = new Set<MatchCue>();
   /** Who had a shield up in the last snapshot. */
   #shielded: ReadonlySet<number> = new Set();
-  /** Blasts young enough to be a whirlwind's last tick. */
+  /** Whirlwind blasts young enough to be the last tick of one still turning. */
   #recent: { x: number; y: number; tick: number }[] = [];
 
   constructor(you: number) {
@@ -51,11 +53,12 @@ export class MatchCues {
   }
 
   /** One blast, the first time it is on the wire. */
-  blast(at: { x: number; y: number }, tick: number, kind: 'blast' | 'storm'): void {
+  blast(at: { x: number; y: number; radius: number }, tick: number, kind: 'blast' | 'storm'): void {
+    if (at.radius !== WHIRLWIND_BLAST_RADIUS) { this.#due.add(kind); return; }
     this.#recent = this.#recent.filter((b) => tick - b.tick <= SAME_SPIN_TICKS);
     const turning = this.#recent.some((b) => Math.hypot(at.x - b.x, at.y - b.y) <= SAME_SPIN_PX);
     this.#recent.push({ x: at.x, y: at.y, tick });
-    if (kind === 'storm' || !turning) this.#due.add(kind);
+    if (!turning) this.#due.add(kind);
   }
 
   /** Everything heard since the last call. */
