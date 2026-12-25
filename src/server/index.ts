@@ -32,6 +32,8 @@ import { BattleWorld } from '../sim/battle-world';
 import { noiseFor } from '../sim/noise';
 import type { WorldFactory } from '../sim/world';
 import { FileClientPage, type ClientPage } from './client-page';
+import { answerRecordings, isRecordingsPath } from './flight-read-routes';
+import { deleteCopied } from './flight-recordings';
 import { checkStorage, storageGuard, webhookNotifier, type Notify }
   from './flight-storage';
 import { Lobby, randomRoomCode, type Outbound } from './lobby';
@@ -76,7 +78,7 @@ export function takesGzip(accepted: string | undefined): boolean {
   });
 }
 
-/** How often the volume is measured for the alert bands. */
+/** How often old recordings are deleted and the volume is measured. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -152,7 +154,12 @@ export interface ServerOptions {
   storageGuard?: () => Promise<boolean>;
   /** Where a storage alert goes. Injected so a test needs no network. */
   notify?: Notify;
-  /** The clock for recordings: receive times and file names. */
+  /**
+   * The key the recording read routes ask for. The deployment passes
+   * FLIGHT_READ_KEY; without it those routes answer 503.
+   */
+  flightReadKey?: string | undefined;
+  /** The clock for recordings: receive times, ages and cleanup. */
   now?: () => number;
 }
 
@@ -215,14 +222,26 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   const flightDir = options.flightDir ?? DEFAULT_FLIGHT_DIR;
   const now = options.now ?? Date.now;
   const flightLog = openFlightLog(flightDir, now());
+  const readOptions = { dir: flightDir, key: options.flightReadKey, now };
 
   // One tab left open writes a record a second, about 86 MB a day, and a full
   // volume takes the process down with it. The guard stops at STOP_AT; the
   // daily check mails somebody while there is still room to act.
   const flightAccepts = options.storageGuard ?? storageGuard(flightDir);
   const notify = options.notify ?? webhookNotifier();
+  const deleteOldRecordings = async (): Promise<void> => {
+    const { deleted, failed } = await deleteCopied(flightDir, now());
+    for (const name of deleted) flightLog.forget(name);
+    if (deleted.length + failed.length > 0) {
+      process.stdout.write(`flight cleanup: deleted ${deleted.length}, failed ${failed.length}\n`);
+    }
+  };
   const dailyCheck = setInterval(() => {
-    void checkStorage(flightDir, notify).then((band) => {
+    // Deleting first, so the alert speaks of what is left. A cleanup that
+    // fails must not silence the alert.
+    void deleteOldRecordings().catch((err: unknown) => {
+      process.stdout.write(`flight cleanup failed: ${String(err)}\n`);
+    }).then(() => checkStorage(flightDir, notify)).then((band) => {
       if (band !== null) {
         process.stdout.write(`flight storage: alerted at ${(band * 100).toFixed(0)}%\n`);
       }
@@ -302,6 +321,10 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     }
     if (path === FLIGHT_PATH) {
       receiveFlight(req, res);
+      return;
+    }
+    if (path !== undefined && isRecordingsPath(path)) {
+      answerRecordings(path, req, res, readOptions);
       return;
     }
     if (path !== '/' && path !== '/index.html') {
@@ -545,6 +568,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void startServer({
     port,
     flightDir: process.env['FLIGHT_LOG_DIR'],
+    flightReadKey: process.env['FLIGHT_READ_KEY'],
   }).then((server) => {
     process.stdout.write(`crow-archer on http://localhost:${server.port} (socket ${WS_PATH})\n`);
   });

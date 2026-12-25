@@ -4,13 +4,14 @@
  * clients gather in one lobby and see each other's picks?
  */
 
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { get as httpGet } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { FLIGHT_PATH, MAX_BODY_BYTES } from '../dev/flight-path';
@@ -836,6 +837,40 @@ describe('receiving a flight record', () => {
       body: '{"kind":"beat"}',
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('the daily cleanup', () => {
+  it('deletes a copied recording 30 days on, and keeps one with no copy', async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const dir = await mkdtemp(join(tmpdir(), 'flight-daily-'));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const server = await startServer({
+      port: 0, flightDir: dir, flightReadKey: 'fake-key-for-tests',
+      now: () => Date.now() + 31 * DAY_MS, notify: async () => {},
+    });
+    try {
+      const copied = 'session-2026-01-01T00-00-00-000Z_aaaaaaaa.jsonl';
+      const alone = 'session-2026-01-01T00-00-00-000Z_bbbbbbbb.jsonl';
+      await writeFile(join(dir, copied), 'a\n');
+      await writeFile(join(dir, alone), 'a\n');
+      const sha256 = createHash('sha256').update('a\n').digest('hex');
+      const res = await fetch(`http://127.0.0.1:${server.port}${FLIGHT_PATH}/recordings/${copied}/copied`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer fake-key-for-tests' },
+        body: JSON.stringify({ sha256 }),
+      });
+      expect(res.status).toBe(204);
+
+      vi.advanceTimersByTime(DAY_MS);
+      await vi.waitFor(async () => {
+        expect((await readdir(dir)).filter((f) => f.startsWith('session-'))).toEqual([alone]);
+      });
+    } finally {
+      vi.useRealTimers();
+      await server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
