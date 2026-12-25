@@ -32,6 +32,34 @@ export function clearArena(): void {
   }
 }
 
+/**
+ * Opens a boss fight on bare ground: `hero` in the middle, the boss of `stage`
+ * circling `radius` to the east of him, every summon left out.
+ */
+export function openBossFight(pace: string, stage: number, radius: number, hero = 'archer'): void {
+  const c = g.config() as { canvasW: number; rows: number; tileSize: number };
+  g.setPace(pace);
+  g.pick(hero);
+  g.go('playing');
+  g.generateMap('castle');
+  clearArena();
+  g.spawnBossNow(stage);
+  // Read after `go('playing')`, which starts a run with a hero of its own.
+  const p = g.player() as { x: number; y: number };
+  p.x = c.canvasW / 2;
+  p.y = (c.rows * c.tileSize) / 2;
+  g.go('boss_fight');
+  const b = g.boss() as unknown as { kind: string; bstate: string; orbitAngle: number; orbitRadius: number;
+    x: number; y: number; skeletonCD: number; batCD: number };
+  if (b.kind !== 'commander') b.bstate = 'orbit';
+  b.orbitAngle = 0;
+  b.orbitRadius = radius;
+  b.x = p.x + radius;
+  b.y = p.y;
+  b.skeletonCD = 999;
+  b.batCD = 999;
+}
+
 /** One second of simulation, at the fixed 60 Hz step the loop uses. */
 export const ONE_SECOND = 60;
 

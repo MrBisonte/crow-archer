@@ -157,7 +157,7 @@ when one notices you: how fast it closes, how long it stays on you, and how much
 faster than that the escalation clock is allowed to make it. Plus two that are
 about surviving the hit rather than avoiding it -- HANDICAP's strength and the
 window after a hit in which nothing else can land -- the Crow King's opening
-shield, how the Dark Archer aims, and the ammo, which is the one thing that moves
+shield, how the bosses fight, and the ammo, which is the one thing that moves
 in your favour on the easier rungs.
 
 The white crow is the figure that mattered. At 300 it is faster than every hero
@@ -169,9 +169,10 @@ the wizard and knight still cannot, and it never gets faster than it started.
 NIGHTMARE is not a new difficulty. It is the game as it shipped through round 9,
 figure for figure -- the version the ladder exists because nobody was winning --
 and `src/legacy/pace-ladder.test.ts` fails if a tune moves it, or if an easier
-rung ever thins the field out instead. The Dark Archer is the one exception: on
-NIGHTMARE he aims all the way ahead of a running hero and circles closer than he
-shipped, and CALM keeps his old aim. `PACE_PRESETS` in `src/legacy/game.js` is
+rung ever thins the field out instead. The bosses are the one exception: on FAST
+and NIGHTMARE they try to meet a running hero instead of chasing him, and on
+NIGHTMARE the Dark Archer circles closer than he shipped. CALM keeps every boss's
+old habits. See [Bosses](#bosses). `PACE_PRESETS` in `src/legacy/game.js` is
 the one home for every figure a rung carries.
 
 ### Single-player
@@ -220,7 +221,8 @@ There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses
 skip the Crow King's shield entirely, every hit lands. The dark archer
 keeps its distance, firing three-bolt volleys when it can see you and lobbing an occasional
-bomb that explodes in a radius; the dark knight closes the gap fast,
+bomb that explodes in a radius, sometimes where you are and sometimes where you
+are heading; the dark knight closes the gap fast,
 charging often and sometimes halting into a whirlwind between charges.
 Both summon one skeleton every so often too, ice from the archer and fire
 from the knight. Beating both does not end the run: the castle floor opens
@@ -342,9 +344,21 @@ flowchart LR
 | | Health | Movement | Attack | Shield |
 |---|---|---|---|---|
 | **Crow King** | 10 | Orbits the player, charges periodically | Screeches to aggro white crows, summons bats | Three phases, see [Game loop](#game-loop) |
-| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you and aimed ahead of a runner on FAST and NIGHTMARE, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
+| **Dark Archer** | 12 | Orbits at range, never closes in. The orbit is tighter on a harder rung | Three-bolt volley, held until it can see you, an occasional lobbed bomb, and a summoned ice skeleton | None, every hit lands |
 | **Dark Knight** | 16 | Short lead-in, then charges often, sometimes halting into a whirlwind | Higher contact damage than the Crow King's charge, plus a summoned fire skeleton | None, every hit lands |
 | **Minotaur** | none in the maze, 20 in the bastion | Hunts you through the maze, charges on sight, smashes the wall he hits | Contact, and more of it mid-charge | None; in the maze hits only stun him, in the bastion they stun *and* wound |
+
+On FAST and NIGHTMARE the bosses are harder to predict. They do not have more
+health or hit harder.
+
+| | What FAST and NIGHTMARE add |
+|---|---|
+| **Crow King**, **Commander** | Half the charges go where you will be if you keep running; the rest go where you stand |
+| **Dark Knight** | The same, and his charge is slower than on CALM |
+| **Dark Archer** | Half his volleys and bombs lead you, and more of the volleys on NIGHTMARE. A bomb that leads you bursts where it meets you. Every few seconds he can step off the line of one of your shots, and when rock blocks his view he circles toward a clear one |
+
+A boss picks for each strike, so neither running straight nor zigzagging is
+always safe.
 
 Each of those is one pool, the same number whoever walks in. A boss no longer
 carries a separate health bar for the wizard, another for the knight and a
