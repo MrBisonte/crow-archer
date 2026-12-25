@@ -63,7 +63,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r26 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-26` | Bring in the match sounds and the lobby keys; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7ad75a1` (PR #65). Feature branches merge here, never to `origin`. Picked the match sounds 97e77aa. Picked the lesson 53175dc. Picked the lobby keys 437a143. Their look waits for Alex. |
+| `Merger` | `integration/round-26` | Bring in the match sounds and the lobby keys; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7ad75a1` (PR #65). Feature branches merge here, never to `origin`. Picked the match sounds 97e77aa. Picked the lesson 53175dc. Picked the lobby keys 437a143. Alex approved their look and the sounds. |
 | `Player experience` | `feat/lobby-keys` | Sounds for hits, deaths and blasts in a match; the hero's match keys in the lobby | `finished` | `437a143` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on round 25 before its squash, so `97e77aa`, `53175dc` and `437a143` are picked in that order, not merged. No message or server change. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
