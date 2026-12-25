@@ -6,10 +6,36 @@
  * a guard's swing went straight through the Crow King's shield. Every case
  * here lands exactly one hit, so what is read off the pool is that hit.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mulberry32 } from '../sim/rng';
 import { stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
+
+/**
+ * Every sound the game starts, counted at the browser's end of the synth.
+ *
+ * Hoisted because game.js makes its AudioContext once, as it loads. The suite
+ * runs in node, where there is none and the synth returns early. `window` exists
+ * only for that load, so nothing else can mistake this for a browser.
+ */
+const audio = vi.hoisted(() => {
+  const heard = { started: 0 };
+  class CountingContext {
+    state = 'running';
+    destination = {};
+    createBuffer(_channels: number, length: number) {
+      return { getChannelData: () => new Float32Array(length) };
+    }
+    createBufferSource() {
+      return { buffer: null, connect: () => {}, start: () => { heard.started += 1; } };
+    }
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true, value: { AudioContext: CountingContext },
+  });
+  return heard;
+});
+Reflect.deleteProperty(globalThis, 'window');
 
 interface Boss { kind: string; x: number; y: number; hp: number; shield?: boolean; dazeTimer: number; knockX: number; knockY: number }
 interface Body { x: number; y: number; swingCD: number; shotCD: number; guard: { kind: string } }
@@ -95,6 +121,30 @@ describe('an ally against a siege boss', () => {
     swingAt(b);
     arrowAt(b, { allied: true, damage: 2 });
     expect(b.hp).toBe(before);
+  });
+
+  it('sounds his shield once per voice window, however many blades land in it', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1e9);
+    try {
+      const b = open(7);
+      expect(b.shield).toBe(true);
+      audio.started = 0;
+      for (let blow = 0; blow < 3; blow++) swingAt(b);
+      expect(audio.started, 'inside one window').toBe(1);
+      clock.mockReturnValue(1e9 + 1000);
+      swingAt(b);
+      expect(audio.started, 'after the window').toBe(2);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('answers each of the hero\'s own blocked shots', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(2e9);
+    try {
+      const b = open(7);
+      audio.started = 0;
+      for (let shot = 0; shot < 3; shot++) arrowAt(b, {});
+      expect(audio.started).toBe(3);
+    } finally { clock.mockRestore(); }
   });
 
   it('neither dazes nor shoves him, which is the hero\'s to do', () => {

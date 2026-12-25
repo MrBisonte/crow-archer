@@ -5470,7 +5470,9 @@ events.on(e => {
       break;
 
     case 'BOSS_SHIELD_BLOCKED':
-      playSound(sndEmpty);
+      // The hero's own blocked shot is always answered. The retinue's share one
+      // voice, or a line hacking at the shield clicks like a refused key.
+      if (e.source === 'guard') retinueVoice(sndEmpty); else playSound(sndEmpty);
       burst(e.x, e.y, { count: 8, colors: ['#6EC6FF','#BFE4FF','#FFFFFF'],
         speedMin: 60, speedMax: 150, decay: 3.0, shape: 'spark',
         shadowBlur: 8, shadowColor: '#6EC6FF' });
@@ -9425,7 +9427,7 @@ function resolveBossHit(a, damage, source) {
 
   if (blocked) {
     knockBoss(a.x, a.y);
-    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y });
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x: a.x, y: a.y, source });
   } else {
     if (a.type === 'fire') igniteBoss(damage);
     // Before the bounce, so knockback is measured from the real impact point
@@ -11010,7 +11012,7 @@ function fireTowerBolt(from, target) {
  */
 function allyHitBoss(damage, x, y) {
   if (boss.shield) {
-    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x, y });
+    events.emit({ type: 'BOSS_SHIELD_BLOCKED', x, y, source: 'guard' });
     return false;
   }
   boss.hitFlash = CONFIG.hitFlashSecs;

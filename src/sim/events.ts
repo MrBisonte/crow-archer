@@ -204,7 +204,7 @@ export type GameEvent =
   | { type: 'BOSS_DEATH_BURST'; x: number; y: number; phase: 'a' | 'b' | 'c' }
   | { type: 'BOSS_ENTRANCE_FLASH' }
   | { type: 'BOSS_ENTRANCE_FIRE'; x: number; y: number }
-  | { type: 'BOSS_SHIELD_BLOCKED'; x: number; y: number }
+  | { type: 'BOSS_SHIELD_BLOCKED'; x: number; y: number; source: HitSource }
   | { type: 'BOSS_BURNING'; x: number; y: number }
   // The maze's warden. He has no HP, so none of these are damage events: they
   // are the three beats of a charge, sighting you, committing, and hitting a
