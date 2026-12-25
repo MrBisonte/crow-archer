@@ -63,8 +63,8 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r25 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-25` | Bring in the match count; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5945a17` (PR #64). Feature branches merge here, never to `origin`.  |
-| `Player experience` | `feat/lobby-menu` | Count 3, 2, 1, FIGHT before a match | `finished` | `see tip` | STALE | no | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Round 24 squashed the rest of the branch, so its one new commit `637a1a0` is picked, not merged. New work starts on a new branch from `master`. No message change; the server changes, so `fly deploy` follows the merge. |
+| `Merger` | `integration/round-25` | Bring in the match count; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `5945a17` (PR #64). Feature branches merge here, never to `origin`.  Picked the match count 637a1a0 from feat/lobby-menu. |
+| `Player experience` | `feat/lobby-menu` | Count 3, 2, 1, FIGHT before a match | `finished` | `see tip` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Round 24 squashed the rest of the branch, so its one new commit `637a1a0` is picked, not merged. New work starts on a new branch from `master`. No message change; the server changes, so `fly deploy` follows the merge. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.

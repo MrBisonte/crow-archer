@@ -49,6 +49,8 @@ import { paintMark } from '../render/mark-fx';
 import { clamp01 } from '../render/stamps';
 import * as FIGURES from '../sim/weapon-figures';
 
+import { paintIntro } from '../render/match-intro-fx';
+import { introAt, playedSecs, type Intro } from '../net/match-intro';
 import { Interpolator } from '../net/interpolation';
 import { Predictor } from '../net/prediction';
 import { LocalInput, type RawInput } from '../sim/input';
@@ -109,6 +111,9 @@ export const HUD_HEIGHT = 32;
 
 /** How wide the five health pips are together. */
 const HEALTH_BAR_WIDTH = 22;
+
+/** How long a wait for the other players goes unsaid. A shorter one would only flash the words. */
+const QUIET_WAIT_MS = 500;
 
 /** Ticks per second, the rate the server counts in. */
 const TICK_RATE = 60;
@@ -212,6 +217,8 @@ export class MatchView {
   /** Walk cycle per body, and where and when (ms) each was last seen to move, to advance it. */
   readonly #walkPhase = new Map<number, number>();
   readonly #lastSeen = new Map<number, { x: number; y: number; steppedAt: number }>();
+  /** When this match opened on this client. */
+  readonly #openedAt: number;
   /** When the last frame ran, so ticks are owed against the clock. */
   #lastFrameAt: number | null = null;
   /** Simulated time owed but not yet stepped, carried between frames. */
@@ -246,6 +253,7 @@ export class MatchView {
     this.#mode = options.mode;
     this.#win = options.win;
     this.#now = options.now ?? (() => performance.now());
+    this.#openedAt = this.#now();
     this.#input = new LocalInput(() => this.#raw);
     this.#predictor = new Predictor({
       world: new MovementWorld(options.starts),
@@ -355,11 +363,16 @@ export class MatchView {
   #tick(keys: Record<string, boolean>, aim: AimInput): void {
     // A dead player is ignored by the server, so holding a key while waiting to
     // respawn would predict a walk that every snapshot then takes back.
-    this.#raw = rawInputFrom(keys, aim, {
-      dead: this.#ownState() === PlayerState.DEAD,
-      carriesSecondary: this.#secondary.kind !== 'none',
-      aimAngle: this.#angleTo(aim),
-    });
+    // The same holds before play begins. A tick still sends, because the first
+    // input is what tells the server this client has loaded.
+    const aimAngle = this.#angleTo(aim);
+    this.#raw = this.#intro().beat === 'play'
+      ? rawInputFrom(keys, aim, {
+          dead: this.#ownState() === PlayerState.DEAD,
+          carriesSecondary: this.#secondary.kind !== 'none',
+          aimAngle,
+        })
+      : { ...blankInput(), aimAngle };
 
     // A held throw winds up at the same rate the server counts it, so the bar
     // and the distance agree. Only dynamite has a wind-up: the satchel's
@@ -376,6 +389,11 @@ export class MatchView {
     } catch {
       // A closed socket is the session's business, not every tick's
     }
+  }
+
+  /** Where in its 3, 2, 1, FIGHT the match is, by the newest snapshot. */
+  #intro(): Intro {
+    return introAt(this.#latest?.tick ?? 0);
   }
 
   /** This client's own entity as the server last described it. */
@@ -454,6 +472,10 @@ export class MatchView {
 
     this.#drawEffects();
     this.#drawHud();
+    const intro = this.#intro();
+    if (intro.beat !== 'wait' || now - this.#openedAt > QUIET_WAIT_MS) {
+      paintIntro(ctx, intro, this.#canvasW, this.#canvasH);
+    }
   }
 
   /**
@@ -886,7 +908,7 @@ export class MatchView {
     const { a, b } = this.#latest?.scores ?? { a: 0, b: 0 };
     const score = `A ${a} - ${b} B`;
     if (this.#win.kind === 'frags') return `${score}  /${this.#win.target}`;
-    const left = Math.max(0, this.#win.minutes * 60 - (this.#latest?.tick ?? 0) / TICK_RATE);
+    const left = Math.max(0, this.#win.minutes * 60 - playedSecs(this.#latest?.tick ?? 0));
     const mins = Math.floor(left / 60);
     const secs = Math.floor(left % 60);
     return `${score}  ${mins}:${String(secs).padStart(2, '0')}`;

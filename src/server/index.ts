@@ -134,6 +134,8 @@ export interface ServerOptions {
    * new implementation rather than an edit in here.
    */
   makeWorld?: WorldFactory;
+  /** Ticks of 3, 2, 1, FIGHT before play. Injected so a test about playing can start in play. */
+  introTicks?: number;
   /**
    * The built client to serve. Injected for the same reason as the world: a
    * test can hand over a page without a build on disk to point at.
@@ -371,7 +373,11 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
         if (view && !matches.has(view.code)) {
           matches.set(
             view.code,
-            new Match(view, makeWorld(message.seed, message.starts, message.mode, message.mapKind)),
+            new Match(
+              view,
+              makeWorld(message.seed, message.starts, message.mode, message.mapKind),
+              options.introTicks,
+            ),
           );
           startTickLoop();
         }

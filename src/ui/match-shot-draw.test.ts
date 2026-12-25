@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { INTRO_TICKS } from '../net/match-intro';
 import { EntityKind, type PlayerStart } from '../net/protocol';
 import type { Transport } from '../net/transport';
 import { SETTLE_SECS } from '../render/shot-lift';
@@ -66,7 +67,7 @@ function heights(character: PlayerStart['character']): number[] {
   for (let i = 1; i <= 40; i++) {
     world.step(1 / 60, new Map([[0, { seq: i, buttons: i === 5 ? Button.FIRE : 0, aimAngle: 0 }]]));
     const entities = world.snapshot();
-    view.apply({ tick: i, entities, acks: [], scores: [0, 0] } as unknown as Parameters<MatchView['apply']>[0]);
+    view.apply({ tick: INTRO_TICKS + i, entities, acks: [], scores: [0, 0] } as unknown as Parameters<MatchView['apply']>[0]);
     now += TICK;
     moves.length = 0;
     view.frame({});

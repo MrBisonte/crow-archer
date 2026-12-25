@@ -15,6 +15,7 @@
 import type { InputCommand } from '../sim/input';
 import type { Kill, World } from '../sim/world';
 import { Team } from '../sim/team';
+import { INTRO_TICKS } from '../net/match-intro';
 import type {
   InputAck,
   MatchResult,
@@ -52,6 +53,12 @@ export const FIXED_DT = 1 / TICK_HZ;
  */
 export const GRACE_TICKS = TICK_HZ * 10;
 
+/**
+ * The longest a match waits for its players to load. A page in a background tab
+ * draws nothing and so never answers, and the others should not wait on it.
+ */
+export const LOAD_WAIT_TICKS = TICK_HZ * 5;
+
 export class Match {
   readonly #room: RoomView;
   readonly #world: World;
@@ -66,10 +73,16 @@ export class Match {
   #result: MatchResult | null = null;
   #tick = 0;
   #ticksSinceSnapshot = 0;
+  /** Ticks counted before anyone can move or shoot. */
+  readonly #introTicks: number;
+  /** Ticks spent waiting for players to load. The match's own tick stands still. */
+  #waited = 0;
 
-  constructor(room: RoomView, world: World) {
+  /** `introTicks` of 0 starts a match in play, for a test that is about playing. */
+  constructor(room: RoomView, world: World, introTicks: number = INTRO_TICKS) {
     this.#room = room;
     this.#world = world;
+    this.#introTicks = introTicks;
     this.#win = room.win;
     for (const slot of room.slots) this.#live.add(slot.id);
   }
@@ -131,9 +144,10 @@ export class Match {
    * between packets would stutter every player who is simply walking.
    */
   step(): Snapshot | null {
-    const kills = this.#world.step(FIXED_DT, this.#latestInput);
-    this.#tick++;
-    this.#score(kills);
+    if (!this.#loading()) {
+      this.#tick++;
+      if (this.#tick > this.#introTicks) this.#score(this.#world.step(FIXED_DT, this.#latestInput));
+    }
     this.#reapDropped();
     this.#judge();
     this.#ticksSinceSnapshot++;
@@ -146,6 +160,17 @@ export class Match {
       acks: this.#acks(),
       scores: this.scores,
     };
+  }
+
+  /**
+   * Whether the match still waits for a player to load. A client sends its first
+   * input once its arena is built and drawn, so that is what says it is ready.
+   */
+  #loading(): boolean {
+    if (this.#tick > 0 || this.#introTicks === 0 || this.#waited >= LOAD_WAIT_TICKS) return false;
+    if ([...this.#live].every((id) => this.#latestInput.has(id))) return false;
+    this.#waited++;
+    return true;
   }
 
   /** Credits each kill to the side that made it. */
@@ -170,7 +195,7 @@ export class Match {
         if (a < this.#win.target && b < this.#win.target) return;
         break;
       case 'time':
-        if (this.#tick < this.#win.minutes * 60 * TICK_HZ) return;
+        if (this.#tick - this.#introTicks < this.#win.minutes * 60 * TICK_HZ) return;
         break;
     }
     // A draw is only reachable on time. A frag target is crossed by one side.

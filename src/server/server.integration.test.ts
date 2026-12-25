@@ -128,7 +128,8 @@ describe('lobby server over websockets', () => {
     return c;
   };
 
-  beforeEach(async () => { server = await startServer({ port: 0 }); });
+  // No intro, so a match is playing from its first snapshot. The intro has its own test.
+  beforeEach(async () => { server = await startServer({ port: 0, introTicks: 0 }); });
 
   afterEach(async () => {
     for (const c of clients) c.close();
@@ -317,6 +318,30 @@ describe('lobby server over websockets', () => {
     expect(acked).toBe(7);
   });
 
+  it('holds a match at its first tick until every player has been heard from', async () => {
+    const real = await startServer({ port: 0 });
+    const solo = await Client.connect(real.port);
+    try {
+      await solo.hello('alex');
+      await solo.ask({ type: 'CREATE_ROOM' });
+      await solo.ask({ type: 'SET_MODE', mode: 'coop' });
+      solo.send({ type: 'SET_READY', ready: true });
+      await solo.next();                                    // ROOM_STATE
+      await solo.next();                                    // MATCH_START
+      const tick = async (): Promise<number> =>
+        ((await solo.next()) as Extract<ServerMessage, { type: 'SNAPSHOT' }>).snap.tick;
+
+      for (let i = 0; i < 5; i++) expect(await tick()).toBe(0);
+      solo.send({ type: 'INPUT', cmd: { seq: 1, buttons: 0, aimAngle: 0 } });
+      let seen = 0;
+      for (let i = 0; i < 10 && seen === 0; i++) seen = await tick();
+      expect(seen).toBeGreaterThan(0);
+    } finally {
+      solo.close();
+      await real.close();
+    }
+  });
+
   it('refuses to start a deathmatch with nobody to fight', async () => {
     const solo = await connect();
     await solo.hello('alex');
@@ -429,6 +454,7 @@ describe('a deathmatch that can be won', () => {
   beforeEach(async () => {
     server = await startServer({
       port: 0,
+      introTicks: 0,
       makeWorld: (seed, starts, mode) =>
         new BattleWorld({
           seed,
@@ -494,7 +520,7 @@ describe('a deathmatch that can be won', () => {
     // of arrows and respawns. What is under test here is the wiring: the score
     // reaching the wire, MATCH_END, and the room becoming playable again.
     // ArenaWorld's own rules are covered by its unit tests.
-    const fast = await startServer({ port: 0, makeWorld: () => new ScoringWorld(6) });
+    const fast = await startServer({ port: 0, introTicks: 0, makeWorld: () => new ScoringWorld(6) });
     const host = await Client.connect(fast.port);
     const guest = await Client.connect(fast.port);
     try {
