@@ -11950,17 +11950,18 @@ const BOUNTIES = (() => {
   function draw() {
     // Active bounties — top-left panel below HUD
     if (_active.length > 0) {
-      const baseY = CONFIG.hudHeight + 8;
-      ctx.font = '10px "Courier New", monospace';
-      ctx.textAlign = 'left';
+      // Sized for a 1080p screen, which shows the canvas at about half size.
+      const rowH = 28;
+      ctx.save();
+      ctx.font = 'bold 20px "Courier New", monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       _active.forEach((b, i) => {
-        const oy = baseY + i * 20;
-        ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.50)'; ctx.fillRect(4, oy - 7, 194, 16);
-        ctx.fillStyle = '#185a10';
-        ctx.fillText(`▸ ${b.desc}`, 9, oy + 2);
-        ctx.restore();
+        const top = CONFIG.hudHeight + 4 + i * rowH;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(4, top, 324, rowH - 2);
+        ctx.fillStyle = '#39FF14';
+        ctx.fillText(`▸ ${b.desc}`, 12, top + rowH / 2);
       });
+      ctx.restore();
     }
     // Completion toast — centred near bottom
     if (_toast) {
@@ -11972,10 +11973,10 @@ const BOUNTIES = (() => {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillRect(CONFIG.canvasW / 2 - 190, ty - 14, 380, 28);
+      ctx.fillRect(CONFIG.canvasW / 2 - 240, ty - 24, 480, 48);
       ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 10;
       ctx.fillStyle = '#39FF14';
-      ctx.font = 'bold 15px "Courier New", monospace';
+      ctx.font = 'bold 28px "Courier New", monospace';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(_toast.text, CONFIG.canvasW / 2, ty);
       ctx.shadowBlur = 0;
