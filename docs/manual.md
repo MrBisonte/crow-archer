@@ -410,8 +410,10 @@ Run a single instance. Rooms live in the process's memory, so a second instance 
 
 ```
 fly launch --no-deploy   # first time only, to create the app
-fly deploy
+fly deploy --build-arg GIT_COMMIT=$(git rev-parse --short=7 HEAD)
 ```
+
+`GIT_COMMIT` is the commit a [recording](playbooks/monitored-playtest.md#hello) names as its build. Without it the deploy works and recordings say `+unknown`.
 
 `fly deploy` builds the Dockerfile and prints the URL. That URL is the game. `fly.toml` sets `PORT` in `[env]` to match `internal_port`, since Fly does not inject it on its own.
 

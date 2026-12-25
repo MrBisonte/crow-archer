@@ -23,21 +23,22 @@ machine did not serve.
 | recorder | `src/dev/flight-recorder.ts` | Runs in the game page. Sends telemetry once per second and raises alarms. |
 | dev sink | `src/dev/flight-sink.ts` | A vite dev-server plugin. Answers `/__flight` under `npm run dev`. |
 | deployed sink | `src/server/index.ts` | The same route on the production server, for the published build. |
-| flight log | `session-<start>.jsonl` | The recorded session. One JSON object per line. |
-| watcher | `scripts/flight-watch.mjs` | Follows the newest log and prints one line per notable record. |
+| flight log | `session-<first record>_<cid>.jsonl` | One page load. One JSON object per line. |
+| watcher | `scripts/flight-watch.mjs` | Follows the logs that grow and prints one line per notable record. |
 
 ```mermaid
 flowchart LR
   page["game page<br/>src/dev/flight-recorder.ts"] -->|"POST /__flight<br/>beat 1/s, alarm, err, bye"| sink["a sink: the vite dev server,<br/>or src/server/index.ts"]
-  sink -->|"append line, add srv stamp"| log["session-(start).jsonl"]
+  sink -->|"append line, add srv stamp"| log["session-(first record)_(cid).jsonl"]
   log --> watch["scripts/flight-watch.mjs"]
   watch -->|"one line per event"| reader["terminal, or an agent monitor"]
 ```
 
 `src/dev/flight-path.ts` is the one home for everything the three have to
-agree on: the endpoint path `/__flight`, the 1 MB body cap, and `toLine`,
-which is the line a sink writes. It also decides the address a page posts to —
-relative wherever the page came from a server, and the deployed server by name
+agree on: the endpoint path `/__flight`, the 1 MB body cap, and `toRecord`,
+which makes the line a sink writes. `src/dev/flight-files.ts` picks the file
+that line goes to, for both sinks. `flight-path.ts` also decides the address a
+page posts to: relative wherever the page came from a server, and the deployed server by name
 from GitHub Pages, which serves the game and answers no route of its own.
 
 ### Topology
@@ -77,11 +78,11 @@ The complete system, producers to consumers:
 |    JSON -> 400, else wrap {...body, srv: Date.now()} -> 204                 |
 |    deployed only: an Origin off the allowlist -> 403, an allowed one is     |
 |    echoed back as access-control-allow-origin                               |
-|    append one line -> <log dir>/session-<server-start>.jsonl                |
+|    append one line -> <log dir>/session-<first record>_<cid>.jsonl          |
 +--------------------------------------+--------------------------------------+
                                        |
-                                       |  poll every 500 ms: pick the newest
-                                       |  *.jsonl, read from the last offset
+                                       |  poll every 500 ms: read what each
+                                       |  *.jsonl gained since the last poll
                                        v
 +------------------------------- consumers -----------------------------------+
 |  scripts/flight-watch.mjs  (npm run flight:watch)                           |
@@ -115,9 +116,9 @@ Component notes, top to bottom:
   `Origin` outside its allowlist — `PAGES_ORIGIN` and `SERVER_ORIGIN` in
   `src/net/server-url.ts`, which is where the client reads them too — because
   an open sink on a public URL is a file anyone can fill.
-- The watcher is stateless across restarts except for its read offset; on
-  attach it re-reads the newest file from the start, so its first burst is
-  history.
+- The watcher keeps one read offset per file and nothing across restarts. On
+  attach it reads the newest file from the start, so its first burst is
+  history. It takes every other file from its end.
 
 ## Running a monitored session
 
@@ -145,13 +146,15 @@ Component notes, top to bottom:
 
    Any free port works. `--strictPort` makes vite fail instead of moving to
    another port, which matters when a player is about to be handed the URL.
-   At startup the server prints `flight sink: <file>`. That file is the log
-   for this server run.
+   At startup the server prints `flight sink: <directory>`. Each page load
+   gets a file of its own there.
 
 3. Hand the player the URL **with `?rec=1` on it**. The recorder is off
    unless that parameter says otherwise, in every build — a page handed out
    without it records nothing, which is the point: a public link should not
-   collect telemetry from whoever opens it.
+   collect telemetry from whoever opens it. The page tells the player that the
+   play is recorded and published; see
+   [The publication notice](#the-publication-notice).
 
 4. Optionally follow the log live:
 
@@ -164,14 +167,13 @@ Component notes, top to bottom:
    stop during a run. An agent runs the same script as a background monitor
    and receives one notification per line.
 
-> **Note.** Two open pages still interleave into one file, and the watcher's
-> gap detection reads the interleaving as one page. Every record carries a
-> per-page `cid`, so a log can be split by page after the fact — but the
-> watcher does not do it live. One game page at a time while you are watching.
+> **Note.** Two open pages are two files. The watcher follows both, detects a
+> gap in each one separately, and starts each line with the first 8 characters
+> of the page load id.
 
-> **Note.** The watcher follows the newest `.jsonl` file in the directory
-> and reads it from the start when it attaches. The first burst of output
-> after attaching is history, not live traffic.
+> **Note.** The watcher reads the newest `.jsonl` file in the directory from
+> the start when it attaches. The first burst of output after attaching is
+> history, not live traffic.
 
 > **Note.** When a harness drives the page instead of a human: a hidden
 > Browser pane starves `requestAnimationFrame` while
@@ -183,12 +185,24 @@ Component notes, top to bottom:
 
 ## The flight log
 
-A sink writes `session-<start>.jsonl`, where `<start>` is the server start
-time in ISO format with `:` and `.` replaced by `-`. One file per server run,
-so a restart opens a new log rather than interleaving two runs with no
-boundary between them.
+A sink writes one file per page load, `session-<first record>_<cid>.jsonl`.
+`<first record>` is the receive time of its first record in ISO format, with
+`:` and `.` replaced by `-`. `<cid>` is the page load id. A page load that
+outlives the server continues the same file after the restart.
 
-Where that file lands depends on which sink took the record.
+| Case | File |
+|---|---|
+| `cid` matches `^[0-9A-Za-z-]{8,64}$` | `session-2026-12-25T01-02-03-456Z_06c7a45a-a550-468f-836b-729691f60b54.jsonl` |
+| no `cid`, or any other value | `session-<process start>.jsonl`, one per server process |
+| a new page load when 2000 page load files exist | `session-<process start>.jsonl` |
+
+The limit is `MAX_PAGE_LOADS` in `src/dev/flight-files.ts`. It bounds what a
+sender of made-up ids can use: 2000 small files on the volume and 2000 index
+entries in memory. The server counts the files when it receives its first
+record, so files deleted by hand count until the next restart. Recordings made
+before one file per page load have the `session-<process start>.jsonl` name.
+
+Where a file lands depends on which sink took the record.
 
 | Sink | Directory |
 |---|---|
@@ -220,7 +234,7 @@ closed value set bounds the length (n is the longest member), `text` where
 nothing does, and `json` for free structure. `PK` marks the real key, `cid`,
 which every record carries and which ties one page load's records together. The
 remaining size bounds are the array caps on the relations and the sink's
-1,000,000-byte limit per line (`MAX_BODY_BYTES` in `src/dev/flight-sink.ts`).
+1,000,000-byte limit per line (`MAX_BODY_BYTES` in `src/dev/flight-path.ts`).
 
 ```mermaid
 erDiagram
@@ -231,6 +245,8 @@ erDiagram
     text href "page URL"
     text ua "user agent"
     double dpr "device pixel ratio"
+    text build "package version + short commit; optional"
+    int notice "version of the publication notice; optional"
   }
   beat {
     varchar(36) cid PK "page load id"
@@ -337,7 +353,7 @@ erDiagram
 
 | `kind` | Sent when | Fields beyond `srv` and `kind` |
 |---|---|---|
-| `hello` | page session starts | `wall`, `href`, `ua`, `dpr` |
+| `hello` | page session starts | `wall`, `href`, `ua`, `dpr`, `build`, `notice` |
 | `beat` | once per second | `wall`, `perf`, `raf`, `vis`, `pulse`, `events`, `dropped` |
 | `alarm` | a watchdog classifies a stop | `class`, `wall`, `perf`, `pulse`, `blockers`, `trace`, `events` |
 | `err` | uncaught error or unhandled rejection | `wall`, `msg`, `stack`, `events` |
@@ -348,20 +364,19 @@ erDiagram
 Every record carries `cid`, a string minted once when the recorder starts and
 constant for as long as that page lives.
 
-It exists because the sink writes one file per dev server run, not one file per
-page. Reload the page five times and all five page loads append to the same
-file, while the log ring's event ids restart at 1 on each of them. The file name
-therefore identifies a server run and nothing finer, and before `cid` there was
-no way to tell one page load's beats from another's.
+A sink names the file after it. It also tells page loads apart in a
+per-process file, which can hold several, while the log ring's event ids
+restart at 1 on each of them.
 
-`cid` is applied in `send`, so it rides on every kind including `bye`. That
-matters more than it looks: a page that outlives the dev server sends its
-goodbye into a file that never saw its `hello`, and without an id on the
-goodbye there is nothing to tie it back to.
+`cid` is applied in `send`, so it rides on every kind including `bye`. A page
+that outlives the server therefore continues its own file.
+
+The first 8 characters are the recording code: the player sees it, and quotes
+it to have the recording deleted.
 
 `crypto.randomUUID` is used where the context is secure, which localhost is. A
-plain http:// LAN address is not, and there the recorder falls back to a
-timestamped random id rather than throwing on boot.
+plain http:// LAN address is not, and there the recorder makes 32 random hex
+digits with `crypto.getRandomValues` rather than throwing on boot.
 
 ### hello
 
@@ -369,6 +384,11 @@ timestamped random id rather than throwing on boot.
 - `href` (string) is `location.href` of the page.
 - `ua` (string) is `navigator.userAgent`.
 - `dpr` (number) is `devicePixelRatio`.
+- `build` (string) is the package version, `+`, and the short commit. It ends
+  in `+unknown` when the build found no commit. The dev server names the commit
+  it started on. Absent on recordings made before the field existed.
+- `notice` (integer) is the version of the publication notice the player saw.
+  Absent on recordings made before the notice existed.
 
 ```json
 {"cid": "6f1c2f0e-6d1b-4f43-9a2c-0c9c2b8f1a55",
@@ -377,6 +397,8 @@ timestamped random id rather than throwing on boot.
  "href": "http://localhost:8090/",
  "ua": "Mozilla/5.0 ...",
  "dpr": 1,
+ "build": "0.1.0+5945a17",
+ "notice": 1,
  "srv": 1788101911788}
 ```
 
@@ -585,7 +607,11 @@ The line that identified the brawl freeze, stack abridged to two frames:
 | events per beat, maximum | 400 | `flight-recorder.ts` `MAX_EVENTS_PER_BEAT` |
 | send failures before giving up | 5 consecutive | `flight-recorder.ts` `MAX_SEND_FAILURES` |
 | logger ring capacity | 500 entries | `src/sim/log.ts` `Logger` |
-| sink body limit | 1,000,000 bytes | `flight-sink.ts` `MAX_BODY_BYTES` |
+| sink body limit | 1,000,000 bytes | `flight-path.ts` `MAX_BODY_BYTES` |
+| page load files, maximum | 2000 | `flight-files.ts` `MAX_PAGE_LOADS` |
+| full publication notice | 15 s of visible time | `recording-notice.ts` `NOTICE_MS` |
+| recording closed after | 60 min without a write | `flight-recordings.ts` `CLOSED_AFTER_MS` |
+| copied recording kept for | 30 days after the last write | `flight-recordings.ts` `KEEP_MS` |
 | watcher poll interval | 500 ms | `flight-watch.mjs` `POLL_MS` |
 | watcher hang threshold | 3500 ms without a beat | `flight-watch.mjs` `HANG_AFTER_MS` |
 
@@ -646,6 +672,84 @@ node -e "const[f,a,b]=process.argv.slice(1);const t0=Date.parse(a),t1=Date.parse
 where
 - `<fromISO>` and `<toISO>` are ISO timestamps, for example
   `2026-08-30T15:13:50Z` and `2026-08-30T15:14:10Z`.
+
+## The publication notice
+
+A page with `?rec=1` shows a notice before the first record is sent. It says
+that the play is recorded and published on flightdeck without a name, gives the
+recording code, and says how to ask for deletion and how to stop.
+`src/dev/recording-notice.ts` holds the text and the rules.
+
+| When | What the page shows |
+|---|---|
+| the first 15 s of visible time, on every screen | the full text, at the bottom edge |
+| after that, during a run and in multiplayer | nothing |
+| after that, on every other screen, for example paused | `REC <code>` |
+| always | `CROW ARCHER (REC <code>)` as the page title |
+
+It is an element over the page and takes no pointer events, so clicks and keys
+reach the game. In a window with no room under the canvas it covers the bottom
+of the playfield, never the HUD. Raise `NOTICE_VERSION` when the meaning of the
+text changes.
+
+## Copying recordings off the server
+
+A server-side job copies recordings with three routes. Each needs the header
+`Authorization: Bearer <FLIGHT_READ_KEY>`. The vite dev server does not have
+them.
+
+| Route | Answer |
+|---|---|
+| `GET /__flight/recordings` | `{"recordings":[{"name","bytes","lastWrite","closed","copied"}]}`. `lastWrite` is ms since epoch. `closed` is true 60 minutes after the last write |
+| `GET /__flight/recordings/<name>` | The file as it is at that moment, `application/x-ndjson` |
+| `POST /__flight/recordings/<name>/copied` | Body `{"sha256":"<64 hex digits>"}`. 204 when the file has that hash now, 409 when it does not |
+
+| Status | Cause |
+|---|---|
+| 400 | the confirmation body holds no sha256 |
+| 401 | no key, or a wrong one |
+| 404 | the name is not in the list |
+| 405 | another method |
+| 503 | `FLIGHT_READ_KEY` is not set on the server |
+
+### Cleanup
+
+One minute after start, and then once a day, the server deletes a recording when
+both are true:
+
+- its last write is over 30 days old
+- a copy was confirmed, and the file still has the confirmed hash
+
+The confirmation is a file beside the recording, `<name>.copied`, so it survives
+a restart. A write after a confirmation sets `copied` back to false. A recording
+nobody confirmed is never deleted. The storage check runs right after it.
+
+### Setting the read key
+
+The commands make the key, give it to Fly and to the repository of the job, and
+print it nowhere. Run them in Git Bash or another POSIX shell. Fly does not show
+a secret again, so set both sides in one go. `fly secrets import` restarts the
+machine; add `--stage` to wait for the next deploy.
+
+```bash
+key=$(openssl rand -hex 32)
+printf 'FLIGHT_READ_KEY=%s\n' "$key" | fly secrets import --app crow-archer
+printf '%s' "$key" | gh secret set FLIGHT_READ_KEY --repo <owner>/<repo>
+unset key
+```
+
+where
+- `<owner>/<repo>` is the repository whose job copies the recordings.
+
+`fly secrets list --app crow-archer` shows the name and a digest, not the key.
+Running the commands again replaces the key on both sides.
+
+## The value sets
+
+`schema/flight-log.json` lists every value `state`, `mode`, `map`, `char`,
+`boss`, the alarm `class` and the event names can take, for a reader outside
+this repository. `npm run schema:flight` writes it from the TypeScript lists.
+`src/dev/flight-schema.test.ts` fails and names the value when the two differ.
 
 ## The release build
 

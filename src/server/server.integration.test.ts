@@ -4,13 +4,14 @@
  * clients gather in one lobby and see each other's picks?
  */
 
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { get as httpGet } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { FLIGHT_PATH, MAX_BODY_BYTES } from '../dev/flight-path';
@@ -33,7 +34,8 @@ import { BattleWorld } from '../sim/battle-world';
 import { MAP_COLS, MAP_ROWS, Terrain } from '../sim/arena-map';
 import { TileMap } from '../sim/tilemap';
 import type { Kill, World } from '../sim/world';
-import { HEALTH_PATH, startServer, type RunningServer } from './index';
+import { confirmCopy } from './flight-recordings';
+import { FIRST_PASS_MS, HEALTH_PATH, startServer, type RunningServer } from './index';
 
 /** A test client that queues what arrives, so a test can await the next message. */
 class Client {
@@ -751,6 +753,25 @@ describe('receiving a flight record', () => {
     expect(written[0]?.['srv']).toBeGreaterThanOrEqual(before);
   });
 
+  it('keeps one file per page load, across a restart', async () => {
+    const beat = (cid: string) => post(JSON.stringify({ cid, kind: 'beat' }));
+    await beat('aaaaaaaa');
+    await beat('bbbbbbbb');
+    await server.close();
+    server = await startServer({ port: 0, flightDir: dir });
+    await beat('aaaaaaaa');
+
+    const names = (await readdir(dir)).sort();
+    expect(names).toHaveLength(2);
+    const ofA = names.find((n) => n.endsWith('_aaaaaaaa.jsonl')) as string;
+    expect((await readFile(join(dir, ofA), 'utf8')).trim().split('\n')).toHaveLength(2);
+  });
+
+  it('writes nothing outside the directory for a hostile page load id', async () => {
+    expect((await post(JSON.stringify({ cid: '../../escaped', kind: 'beat' }))).status).toBe(204);
+    expect(await readdir(dir)).toEqual([expect.stringMatching(/^session-[0-9TZ-]+\.jsonl$/)]);
+  });
+
   it('writes nothing at all until a record arrives', async () => {
     // A directory made at startup would appear beside every server anyone
     // ever starts, including each of the dozens this suite starts.
@@ -817,6 +838,84 @@ describe('receiving a flight record', () => {
       body: '{"kind":"beat"}',
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('the cleanup and storage check', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const COPIED = 'session-2026-01-01T00-00-00-000Z_aaaaaaaa.jsonl';
+  const ALONE = 'session-2026-01-01T00-00-00-000Z_bbbbbbbb.jsonl';
+  let dir: string;
+  let server: RunningServer;
+  /** The injected clock, 31 days on. Each pass reads it. */
+  const now = vi.fn(() => Date.now() + 31 * DAY_MS);
+
+  const start = (flightDir: string) => startServer({ port: 0, flightDir, now, notify: async () => {} });
+  const recordings = async () => (await readdir(dir)).filter((f) => f.endsWith('.jsonl')).sort();
+  const addRecordings = async (): Promise<void> => {
+    await writeFile(join(dir, COPIED), 'a\n');
+    await writeFile(join(dir, ALONE), 'a\n');
+    const sha256 = createHash('sha256').update('a\n').digest('hex');
+    expect(await confirmCopy(dir, COPIED, sha256)).toBe('confirmed');
+  };
+
+  /** The storage check, the last step of a pass, rewrites or removes the mark. */
+  const setMark = () => writeFile(join(dir, '.storage-band'), '0.01');
+  const passDone = () => vi.waitFor(async () => {
+    expect(await readFile(join(dir, '.storage-band'), 'utf8').catch(() => '')).not.toBe('0.01');
+  });
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'flight-daily-'));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    now.mockClear();
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('runs soon after start, so a server restarted every day still cleans up', async () => {
+    await addRecordings();
+    await setMark();
+    server = await start(dir);
+    now.mockClear();
+    vi.advanceTimersByTime(FIRST_PASS_MS - 1);
+    expect(now).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    await passDone();
+    expect(await recordings()).toEqual([ALONE]);
+  });
+
+  it('runs again a day after start', async () => {
+    await setMark();
+    server = await start(dir);
+    vi.advanceTimersByTime(FIRST_PASS_MS);
+    await passDone();
+    await addRecordings();
+    await setMark();
+    vi.advanceTimersByTime(DAY_MS - FIRST_PASS_MS);
+    await passDone();
+    expect(await recordings()).toEqual([ALONE]);
+  });
+
+  it('does not run once the server is closed', async () => {
+    server = await start(dir);
+    now.mockClear();
+    await server.close();
+    vi.advanceTimersByTime(2 * DAY_MS);
+    expect(now).not.toHaveBeenCalled();
+  });
+
+  it('leaves a missing recordings folder missing', async () => {
+    server = await start(join(dir, 'missing'));
+    now.mockClear();
+    vi.advanceTimersByTime(FIRST_PASS_MS);
+    expect(now).toHaveBeenCalled();
+    // Real disk reads, which give the pass time to reach its last step.
+    for (let i = 0; i < 20; i++) expect(await readdir(dir)).toEqual([]);
   });
 });
 
