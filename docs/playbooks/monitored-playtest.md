@@ -714,14 +714,15 @@ them.
 
 ### Cleanup
 
-Once a day the server deletes a recording when both are true:
+One minute after start, and then once a day, the server deletes a recording when
+both are true:
 
 - its last write is over 30 days old
 - a copy was confirmed, and the file still has the confirmed hash
 
 The confirmation is a file beside the recording, `<name>.copied`, so it survives
 a restart. A write after a confirmation sets `copied` back to false. A recording
-nobody confirmed is never deleted. The day counts from the start of the process.
+nobody confirmed is never deleted. The storage check runs right after it.
 
 ### Setting the read key
 

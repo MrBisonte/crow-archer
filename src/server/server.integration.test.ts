@@ -34,7 +34,8 @@ import { BattleWorld } from '../sim/battle-world';
 import { MAP_COLS, MAP_ROWS, Terrain } from '../sim/arena-map';
 import { TileMap } from '../sim/tilemap';
 import type { Kill, World } from '../sim/world';
-import { HEALTH_PATH, startServer, type RunningServer } from './index';
+import { confirmCopy } from './flight-recordings';
+import { FIRST_PASS_MS, HEALTH_PATH, startServer, type RunningServer } from './index';
 
 /** A test client that queues what arrives, so a test can await the next message. */
 class Client {
@@ -840,37 +841,81 @@ describe('receiving a flight record', () => {
   });
 });
 
-describe('the daily cleanup', () => {
-  it('deletes a copied recording 30 days on, and keeps one with no copy', async () => {
-    const DAY_MS = 24 * 60 * 60 * 1000;
-    const dir = await mkdtemp(join(tmpdir(), 'flight-daily-'));
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const server = await startServer({
-      port: 0, flightDir: dir, flightReadKey: 'fake-key-for-tests',
-      now: () => Date.now() + 31 * DAY_MS, notify: async () => {},
-    });
-    try {
-      const copied = 'session-2026-01-01T00-00-00-000Z_aaaaaaaa.jsonl';
-      const alone = 'session-2026-01-01T00-00-00-000Z_bbbbbbbb.jsonl';
-      await writeFile(join(dir, copied), 'a\n');
-      await writeFile(join(dir, alone), 'a\n');
-      const sha256 = createHash('sha256').update('a\n').digest('hex');
-      const res = await fetch(`http://127.0.0.1:${server.port}${FLIGHT_PATH}/recordings/${copied}/copied`, {
-        method: 'POST',
-        headers: { authorization: 'Bearer fake-key-for-tests' },
-        body: JSON.stringify({ sha256 }),
-      });
-      expect(res.status).toBe(204);
+describe('the cleanup and storage check', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const COPIED = 'session-2026-01-01T00-00-00-000Z_aaaaaaaa.jsonl';
+  const ALONE = 'session-2026-01-01T00-00-00-000Z_bbbbbbbb.jsonl';
+  let dir: string;
+  let server: RunningServer;
+  /** The injected clock, 31 days on. Each pass reads it. */
+  const now = vi.fn(() => Date.now() + 31 * DAY_MS);
 
-      vi.advanceTimersByTime(DAY_MS);
-      await vi.waitFor(async () => {
-        expect((await readdir(dir)).filter((f) => f.startsWith('session-'))).toEqual([alone]);
-      });
-    } finally {
-      vi.useRealTimers();
-      await server.close();
-      await rm(dir, { recursive: true, force: true });
-    }
+  const start = (flightDir: string) => startServer({ port: 0, flightDir, now, notify: async () => {} });
+  const recordings = async () => (await readdir(dir)).filter((f) => f.endsWith('.jsonl')).sort();
+  const addRecordings = async (): Promise<void> => {
+    await writeFile(join(dir, COPIED), 'a\n');
+    await writeFile(join(dir, ALONE), 'a\n');
+    const sha256 = createHash('sha256').update('a\n').digest('hex');
+    expect(await confirmCopy(dir, COPIED, sha256)).toBe('confirmed');
+  };
+
+  /** The storage check, the last step of a pass, rewrites or removes the mark. */
+  const setMark = () => writeFile(join(dir, '.storage-band'), '0.01');
+  const passDone = () => vi.waitFor(async () => {
+    expect(await readFile(join(dir, '.storage-band'), 'utf8').catch(() => '')).not.toBe('0.01');
+  });
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'flight-daily-'));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    now.mockClear();
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('runs soon after start, so a server restarted every day still cleans up', async () => {
+    await addRecordings();
+    await setMark();
+    server = await start(dir);
+    now.mockClear();
+    vi.advanceTimersByTime(FIRST_PASS_MS - 1);
+    expect(now).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    await passDone();
+    expect(await recordings()).toEqual([ALONE]);
+  });
+
+  it('runs again a day after start', async () => {
+    await setMark();
+    server = await start(dir);
+    vi.advanceTimersByTime(FIRST_PASS_MS);
+    await passDone();
+    await addRecordings();
+    await setMark();
+    vi.advanceTimersByTime(DAY_MS - FIRST_PASS_MS);
+    await passDone();
+    expect(await recordings()).toEqual([ALONE]);
+  });
+
+  it('does not run once the server is closed', async () => {
+    server = await start(dir);
+    now.mockClear();
+    await server.close();
+    vi.advanceTimersByTime(2 * DAY_MS);
+    expect(now).not.toHaveBeenCalled();
+  });
+
+  it('leaves a missing recordings folder missing', async () => {
+    server = await start(join(dir, 'missing'));
+    now.mockClear();
+    vi.advanceTimersByTime(FIRST_PASS_MS);
+    expect(now).toHaveBeenCalled();
+    // Real disk reads, which give the pass time to reach its last step.
+    for (let i = 0; i < 20; i++) expect(await readdir(dir)).toEqual([]);
   });
 });
 

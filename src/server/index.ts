@@ -82,6 +82,12 @@ export function takesGzip(accepted: string | undefined): boolean {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * When the first pass runs after start. A server restarted every day never
+ * reaches the daily one. A minute, so it does not compete with the start.
+ */
+export const FIRST_PASS_MS = 60 * 1000;
+
+/**
  * May a page at this origin file a flight record against this host?
  *
  * Yes when the two are the same origin, whatever that origin happens to be.
@@ -236,7 +242,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       process.stdout.write(`flight cleanup: deleted ${deleted.length}, failed ${failed.length}\n`);
     }
   };
-  const dailyCheck = setInterval(() => {
+  const cleanAndCheck = (): void => {
     // Deleting first, so the alert speaks of what is left. A cleanup that
     // fails must not silence the alert.
     void deleteOldRecordings().catch((err: unknown) => {
@@ -250,9 +256,12 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       // guard answers 0 in the same case and the writes themselves still fail
       // loudly if the disk is really gone.
     });
-  }, DAY_MS);
+  };
+  const firstCheck = setTimeout(cleanAndCheck, FIRST_PASS_MS);
+  const dailyCheck = setInterval(cleanAndCheck, DAY_MS);
   // Node keeps the process alive for a pending timer, and a daily one would
   // hold a test suite open for a day.
+  firstCheck.unref();
   dailyCheck.unref();
 
   /**
@@ -532,6 +541,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
 
   const close = () =>
     new Promise<void>((resolve) => {
+      clearTimeout(firstCheck);
       clearInterval(dailyCheck);
       if (tickInterval) clearInterval(tickInterval);
       tickInterval = null;
