@@ -136,6 +136,7 @@ import { paintNet, paintSatchel } from '../render/ranger-fx';
 import { paintBomb } from '../render/bomb-art';
 import { paintPatch } from '../render/ground-fire';
 import { arcPoints, blocks, square } from '../render/cell-plot';
+import { paintWeather } from '../render/weather';
 import { paintHalo, paintIce, paintShockRing, paintVenom } from '../render/status-fx';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
@@ -16701,7 +16702,8 @@ function render(t) {
     // A net lies on the ground, so it goes down with the terrain and before
     // anything that walks over it. Blasts go over the bodies instead -- they
     // are in the air and half of what sells one is that it hides what it hit.
-    drawTiles(); FORESHADOW.drawSkyTint(); drawMazeObjective(); drawNetMats();
+    drawTiles(); paintWeather(ctx, mapKind, loopT, CONFIG.canvasW, CONFIG.canvasH - CONFIG.hudHeight, CONFIG.hudHeight);
+    FORESHADOW.drawSkyTint(); drawMazeObjective(); drawNetMats();
     drawUltimateCast(); drawDetCord(); drawLeapFx(); drawFullAutoTrail();
     drawPickups(); drawFires(); drawEarthshatter(); drawVortex(); drawArrowRain();
     drawParticles(); drawShockRings();

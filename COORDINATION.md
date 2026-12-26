@@ -62,7 +62,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r28 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-28` | Open the round; its first item waits on Alex | `started` | `see tip` | current | n/a | 2026-12-26 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `57aff04` (PR #72). Feature branches merge here, never to `origin`. opened round 28 picked the simplex-noise update of PR #70, 5f31aeb pickups, ground bombs and shots as pixel art; the light behind a pickup waits for a pick shots, bombs, pickups and fire patches lit by their shape; pixel glow chosen for pickups review of round 28: fire stands up on a burning bomb in a match merged feat/first-run-hints; the upgrade shop split goes to round 29 drew the halo, ice, poison, shock rings and the knight's skills in cells |
+| `Merger` | `integration/round-28` | Open the round; its first item waits on Alex | `started` | `see tip` | current | n/a | 2026-12-26 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `57aff04` (PR #72). Feature branches merge here, never to `origin`. opened round 28 picked the simplex-noise update of PR #70, 5f31aeb pickups, ground bombs and shots as pixel art; the light behind a pickup waits for a pick shots, bombs, pickups and fire patches lit by their shape; pixel glow chosen for pickups review of round 28: fire stands up on a burning bomb in a match merged feat/first-run-hints; the upgrade shop split goes to round 29 drew the halo, ice, poison, shock rings and the knight's skills in cells added weather to every map |
 | `Player experience` | `feat/first-run-hints` | Key hints over the hero for a new player | `finished` | `5428594` | `57aff04` | yes | 2026-12-26 | Worktree `labs/robinhood-key-hints`, cut from `integration/round-28`. Single player only: no message or server change. Merged on his word 2026-12-26; he plays it on the round. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
@@ -77,7 +77,7 @@ session saying so. Replace it with the real value.
 | A2 | Third abilities and flare in multiplayer | Reuse the existing painters in match-view.ts | Seen in a match |
 | B0 | pixelcore spike | One still of a stage, outside the repo | Alex decides on lighting |
 | A3 | Pickups | One burst() preset at collection | Gates, Alex's eyes |
-| A4 | Weather | Existing particles, per map flag, cosmetic only | Frame time unchanged |
+| A4 | Weather | Done in round 28: flecks worked out from the clock, one row per map, cosmetic only | Frame time unchanged |
 | U5 | One hero as a baked image | Inlined in the one file, size assert | Only if B0 says yes |
 
 B0 closed on 2026-12-23. A pixelcore blockout and then cast shadows on the

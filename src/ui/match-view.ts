@@ -31,6 +31,7 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES } from '../render/tiles';
+import { paintWeather } from '../render/weather';
 import { bodyPoseOf, drawCharacter, headroom, weaponHeight, type CharacterVisual } from '../render/characters';
 import { drawnHeading, liftAt } from '../render/shot-lift';
 import { ALIVE, NO_ATTACK, down, release, type Attack, type Motion, type Pose } from '../render/pose';
@@ -204,6 +205,7 @@ export interface MatchViewOptions {
 
 export class MatchView {
   readonly #ctx: CanvasRenderingContext2D;
+  readonly #mapKind: MapKind;
   readonly #canvasW: number;
   readonly #canvasH: number;
   readonly #transport: Transport;
@@ -259,6 +261,7 @@ export class MatchView {
 
   constructor(options: MatchViewOptions) {
     this.#ctx = options.ctx;
+    this.#mapKind = options.mapKind;
     this.#canvasW = options.canvasW;
     this.#canvasH = options.canvasH;
     this.#transport = options.transport;
@@ -459,6 +462,7 @@ export class MatchView {
 
     const now = this.#now();
     const loopT = now / 1000;
+    paintWeather(ctx, this.#mapKind, loopT, this.#canvasW, this.#canvasH - HUD_HEIGHT, HUD_HEIGHT);
     const visible = this.#interpolator.at(now);
     // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
     this.#crowFalls.observe(visible, now);
