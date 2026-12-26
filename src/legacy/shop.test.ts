@@ -117,6 +117,31 @@ describe('the reset', () => {
   });
 });
 
+describe('what the merchant reacts to', () => {
+  const moment = (): string | undefined => shop().view().moment?.kind;
+
+  it('follows the hero, the purchase and the reset', () => {
+    press('b');
+    press('i');
+    expect(moment()).toBe('arrived');
+    press('ArrowDown');
+    expect(moment()).toBeUndefined();
+    press('ArrowRight');
+    expect(moment()).toBe('arrived');
+    press('ArrowUp');
+    shop().grant(8);
+    press('Enter');
+    expect(moment()).toBe('bought');
+    press('Enter');
+    expect(moment()).toBe('refused');
+    shop().grant(20);
+    press('r');
+    expect(moment(), 'he asks first').toBeUndefined();
+    press('r');
+    expect(moment()).toBe('reset');
+  });
+});
+
 describe('the keys between the two shops', () => {
   it('crosses with Tab, keeps the hero, and closes with Escape', () => {
     press('ArrowRight');

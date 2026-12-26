@@ -2444,6 +2444,7 @@ function resetInv() {
 
 function transitionTo(next) {
   if (next !== 'inventory' && next !== 'talents') shopHero = null;
+  if (next === 'inventory') FEATHERS.arrive();
   if (next === 'controls') controlsFrom = appState;
   const prev = appState;
   appState = next;
@@ -11686,7 +11687,7 @@ function stepShopHero(dir) {
   if (inCeremony()) return;
   const at = CHARACTERS.indexOf(shopChar());
   shopHero = CHARACTERS[(at + dir + CHARACTERS.length) % CHARACTERS.length];
-  FEATHERS.disarm(); TALENTS.disarm();
+  FEATHERS.arrive(); TALENTS.disarm();
 }
 
 /**
@@ -11730,6 +11731,8 @@ const FEATHERS = (() => {
   let _cursor   = 0;
   /** @type {'once' | 'no'} whether the reset was pressed once already */
   let _pressed  = 'no';
+  /** @type {import('../ui/shop-view').ShopMoment | null} what the merchant reacts to */
+  let _moment   = null;
 
   function _save() {
     try { localStorage.setItem(FEATHERS_LS_KEY, JSON.stringify({ feathers: _feathers, heroes: _heroes })); } catch (_) {}
@@ -11801,7 +11804,12 @@ const FEATHERS = (() => {
     applyPurchases();
   }
 
-  function disarm() { _pressed = 'no'; }
+  /** Forgets a reset that was pressed only once, and what happened before it. */
+  function disarm() { _pressed = 'no'; _moment = null; }
+  /** @param {import('../ui/shop-view').ShopMoment['kind']} kind */
+  function _happened(kind) { disarm(); _moment = { kind, at: loopT }; }
+  /** A hero walked up: the screen opened, or shows another one. */
+  function arrive() { _happened('arrived'); }
 
   function setCursor(i) { _cursor = i; disarm(); }
   function moveCursor(dir) {
@@ -11810,26 +11818,26 @@ const FEATHERS = (() => {
   }
 
   function buyCurrent() {
-    disarm();
     const result = purchase(_progress(), rowsFor(shopChar())[_cursor]);
     if (result.kind === 'bought') _take(result.progress);
+    _happened(result.kind === 'bought' ? 'bought' : 'refused');
     return result.kind === 'bought';
   }
 
   /** The first press asks, the second hands the hero's feathers back. */
   function pressReset() {
     const result = resetHero(_progress());
-    if (result.kind !== 'reset') return;
-    if (_pressed === 'no') { _pressed = 'once'; return; }
-    disarm();
+    if (result.kind !== 'reset') { _happened('refused'); return; }
+    if (_pressed === 'no') { disarm(); _pressed = 'once'; return; }
     _take(result.progress);
+    _happened('reset');
   }
 
   /** What the shop screen shows. */
   function view() {
     const hero = shopChar();
     return shopView({
-      hero, progress: _progress(), cursor: _cursor, pressed: _pressed,
+      hero, progress: _progress(), cursor: _cursor, pressed: _pressed, moment: _moment,
       baseOf: (id) => shopBase(id, hero),
     });
   }
@@ -11873,7 +11881,7 @@ const FEATHERS = (() => {
       + '    [TAB]  TALENTS    [B]  BACK', CONFIG.canvasW / 2, CONFIG.canvasH - 22);
   }
 
-  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, disarm, view, draw };
+  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view, draw };
 })();
 
 // ── HANDICAP: configurable rubber-band difficulty (0 = off, 100 = full) ───────
