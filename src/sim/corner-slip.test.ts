@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_SLIP_PX, cornerSlip } from './collide';
+import { CORNER_SLIP_PX, cornerSlip, stepUpTo } from './collide';
 
 const TILE = 32;
 const R = 8;
@@ -58,9 +58,14 @@ describe('cornerSlip', () => {
     expect(cornerSlip(fits, at.x, at.y, 0, -3)).toEqual({ x: at.x - 3, y: at.y });
   });
 
-  it('does not slip when he walks diagonally, because he already slides', () => {
-    const at = { x: GAP_X + R + 5, y: UNDER_WALL };
-    expect(cornerSlip(fits, at.x, at.y, 2, -2)).toEqual(at);
+  it('leads a diagonal walk only into an opening one step away', () => {
+    // A corner: the way to the right is shut as well as the way up.
+    const inCorner = (beside: number): { x: number; y: number } => {
+      const wall = GAP_X + R + beside;
+      return cornerSlip((x, y) => x <= wall && fits(x, y), wall, UNDER_WALL, 2, -2);
+    };
+    expect(inCorner(1)).toEqual({ x: GAP_X + R - 1, y: UNDER_WALL });
+    expect(inCorner(5)).toEqual({ x: GAP_X + R + 5, y: UNDER_WALL });
   });
 
   it('never puts him inside something solid', () => {
@@ -68,5 +73,23 @@ describe('cornerSlip', () => {
     const boxed = bodyOn(['.###', '#.##', '####']);
     const at = { x: TILE + R, y: TILE + R };
     expect(cornerSlip(boxed, at.x, at.y, 0, -3)).toEqual(at);
+  });
+});
+
+describe('stepUpTo', () => {
+  const wallAt = (limit: number) => (d: number): boolean => d <= limit;
+
+  it('takes the whole step on open ground', () => {
+    expect(stepUpTo(3.5, () => true)).toBe(3.5);
+  });
+
+  it('goes up to a wall that is nearer than the step', () => {
+    expect(stepUpTo(3.5, wallAt(2.4))).toBe(2);
+    expect(stepUpTo(-3.5, (d) => d >= -2.4)).toBe(-2);
+  });
+
+  it('stays where it is at the wall itself', () => {
+    expect(stepUpTo(3.5, wallAt(0))).toBe(0);
+    expect(stepUpTo(0, wallAt(0))).toBe(0);
   });
 });

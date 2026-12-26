@@ -145,6 +145,22 @@ export function noteKeyUp(
 }
 
 /**
+ * Puts back every name in `wanted` whose physical key is still down.
+ *
+ * A screen that takes a press forgets the name, so that one press is one step in
+ * a menu. The player may well be holding that key to walk, and a keyboard repeats
+ * only the last key pressed: without this the others stay forgotten until each is
+ * let go and pressed again.
+ */
+export function recallHeld(
+  keys: Record<string, boolean>,
+  downAs: Readonly<Record<string, string>>,
+  wanted: readonly string[],
+): void {
+  for (const name of Object.values(downAs)) if (wanted.includes(name)) keys[name] = true;
+}
+
+/**
  * The part of a laid-out canvas this needs. Structural rather than a DOMRect,
  * so the mapping below stays testable without a DOM.
  */
