@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
-import { HINT_SECS } from '../sim/first-run-hints';
+import { HINT_SECS, type Lesson } from '../sim/first-run-hints';
 import { devHooks as g } from './game.js';
 
 /** A browser's store, empty: what a page opens on for a player who is new. */
@@ -27,6 +27,17 @@ function hold(key: string): void {
   keys[key] = false;
 }
 
+/**
+ * The step after this one, waited for with nobody in the field to end the run.
+ * On the change and not on a count of frames: a blast holds the clock still.
+ */
+function next(within: number): string | null {
+  const now = g.hints().step();
+  for (let i = 0; i < within * 60 && g.hints().step() === now; i++) { g.healHero(); g.crows().length = 0; g.stepSim(1); }
+  expect(g.hints().step()).not.toBe(now);
+  return g.hints().step();
+}
+
 beforeEach(() => {
   saved = new Map();
   vi.stubGlobal('localStorage', {
@@ -38,44 +49,48 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); g.pick('archer'); g.go('menu'); });
 
 describe('the key hints of a first run', () => {
-  it.each(CHARACTERS)('follow the %s through walking, attacking and the special', (hero) => {
-    newRun(hero);
-    expect(g.keyHint()).toContain('MOVE');
+  it('dim the direction walked, by an arrow or by its letter', () => {
+    newRun();
     hold('ArrowRight');
-    expect(g.keyHint()).toContain('ATTACK');
+    hold('w');
+    const ways: Lesson[] = ['up', 'left', 'down', 'right'];
+    expect(ways.filter((l) => g.hints().used(l))).toEqual(['up', 'right']);
+  });
+
+  it.each(CHARACTERS)('follow the %s through walking, the mouse and the third ability', (hero) => {
+    newRun(hero);
+    for (const key of ['w', 'a', 's', 'd']) hold(key);
+    expect(next(1)).toBe('mouse');
     g.shoot();
     g.stepSim(1);
-    expect(g.keyHint()).toContain('RIGHT CLICK  ');
+    expect([g.hints().used('attack'), g.hints().used('special')]).toEqual([true, false]);
     g.special('button');
-    expect(g.keyHint()).toBeNull();
+    expect(next(1)).toBe('third');
+    if (hero === 'ranger') {
+      g.shift();
+      expect(g.hints().used('third'), 'Shift is refused until his meter is full').toBe(false);
+      g.pressNet();
+    } else {
+      g.shift();
+    }
+    expect(g.hints().used('third')).toBe(true);
+    expect(next(1)).toBeNull();
   });
 
   it('go away by themselves, one after the other', () => {
     newRun();
-    for (const word of ['MOVE', 'ATTACK', 'RIGHT CLICK']) {
-      expect(g.keyHint()).toContain(word);
-      const left = Math.ceil(HINT_SECS * 60) + 1;
-      for (let i = 0; i < left; i++) { g.healHero(); g.crows().length = 0; g.stepSim(1); }
-    }
-    expect(g.keyHint()).toBeNull();
+    expect(g.hints().step()).toBe('walk');
+    expect([next(HINT_SECS + 1), next(HINT_SECS + 1), next(HINT_SECS + 1)]).toEqual(['mouse', 'third', null]);
   });
 
   it('come back until the first crow is killed, and not after', () => {
     newRun();
     newRun();
-    expect(g.keyHint()).toContain('MOVE');
+    expect(g.hints().step()).toBe('walk');
     g.spawnCrow();
     g.kill(0);
     expect(saved.has(FEATHERS)).toBe(true);
     newRun();
-    expect(g.keyHint()).toBeNull();
-  });
-
-  it('name the letters alone for a player who moved the arrows elsewhere', () => {
-    const keys = (g.config() as { keys: Record<string, string> }).keys;
-    newRun();
-    expect(g.keyHint()).toContain('ARROWS OR WASD');
-    keys.up = 'i';
-    try { expect(g.keyHint()).toBe('WASD  MOVE'); } finally { keys.up = 'ArrowUp'; }
+    expect(g.hints().step()).toBeNull();
   });
 });

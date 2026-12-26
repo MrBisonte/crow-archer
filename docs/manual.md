@@ -522,8 +522,9 @@ remapped default cannot leave this table saying the old thing -- which is
 exactly what happened to `Q`, documented here for years and bound to nothing.
 
 A single-player run shows them too, until the first crow is killed on that
-browser: a hint over the hero names the keys to move, then to attack, then the
-right click. Each one goes when the player does it, or after 5 s.
+browser: the four walking keys around the hero, then the two mouse buttons, then
+the key of the third ability (the net for the ranger). A key goes dark once it
+is used. A step goes when all its keys are used, or 5 s after the last new one.
 
 | Does | Key name | Default |
 |---|---|---|

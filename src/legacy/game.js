@@ -164,7 +164,8 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
-import { HERO_HOOK, soloSpecial } from '../ui/hero-hooks';
+import { HERO_HOOK, soloKeys } from '../ui/hero-hooks';
+import { paintKeyHints } from '../render/key-hints';
 import { invitedRoom, joinsUnasked } from '../net/invite-link';
 
 // Standalone synth reading ZzFX-style parameter arrays.
@@ -3966,6 +3967,7 @@ function holdEnemiesInRadius(cx, cy, radius, secs) {
  */
 function startRangerNet() {
   if (selectedChar !== 'ranger' || rangerNet.on || !inGame()) return;
+  hints.did('third');
   if (rangerNetCD > 0) { events.emit({ type: 'ACTION_BLOCKED' }); return; }
   rangerNet.on = true;
   rangerNet.t0 = performance.now();
@@ -4268,6 +4270,8 @@ function isKeyFor(eKey, bound) {
  * drive the same path a real keyboard does, rather than a parallel one.
  */
 function pressShift() {
+  // The ranger is taught his net instead: this key needs a full meter.
+  if (inGame() && selectedChar !== 'ranger') hints.did('third');
   if (!tryKnightChainCharge()) startKnightCharge();
   tryWizardBlink();
   startArcherDraw();
@@ -5755,7 +5759,10 @@ function updatePlayer(dt) {
   if (hasButton(cmd, Button.DOWN))  wantY += 1;
   if (hasButton(cmd, Button.LEFT))  wantX -= 1;
   if (hasButton(cmd, Button.RIGHT)) wantX += 1;
-  if (wantX || wantY) hints.did('move');
+  if (wantY < 0) hints.did('up');
+  if (wantY > 0) hints.did('down');
+  if (wantX < 0) hints.did('left');
+  if (wantX > 0) hints.did('right');
 
   // Pulling back aborts the dash. The knight commits to a direction for a
   // second and a half, which is a long time to have no say at all: pushed into
@@ -6109,7 +6116,7 @@ function updatePlayer(dt) {
 }
 
 function tryShoot() {
-  hints.did('shoot');
+  hints.did('attack');
   if (selectedChar === 'wizard') { tryWizardBolt(); return; }
   if (selectedChar === 'knight') { tryKnightAttack(); return; }
   if (selectedChar === 'ranger') { tryCrossbowBolt(); return; }
@@ -14203,32 +14210,11 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
-/** The key hint a new player sees now, or null. */
-function keyHint() {
-  switch (hints.current()) {
-    case 'move':    return `${CONFIG.keys.up === 'ArrowUp' ? 'ARROWS OR WASD' : 'WASD'}  MOVE`;
-    case 'shoot':   return 'AIM AND CLICK  ATTACK';
-    case 'special': return soloSpecial(selectedChar);
-    case null:      return null;
-  }
-}
-
-/** Writes the key hint over the hero's head, whole wherever he stands. */
-function drawKeyHint() {
-  const text = keyHint();
-  if (text === null) return;
-  ctx.save();
-  // Larger than the bounty list: a 1080p screen shows the canvas at half size,
-  // and this is read once, by someone who does not know to look for it.
-  ctx.font = 'bold 28px "Courier New", monospace';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + 24, h = 40;
-  const x = Math.max(w / 2, Math.min(CONFIG.canvasW - w / 2, player.x));
-  // Under his feet along the top edge, where there is no room over his head.
-  const y = player.y + CONFIG.hudHeight + (player.y < 70 + h / 2 ? 44 : -70);
-  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x - w / 2, y - h / 2, w, h);
-  ctx.fillStyle = '#39FF14'; ctx.fillText(text, x, y);
-  ctx.restore();
+/** The keys a new player has yet to press, at the hero. */
+function drawKeyHints() {
+  paintKeyHints(ctx, hints, soloKeys(selectedChar, CONFIG.keys),
+    { x: player.x, y: player.y + CONFIG.hudHeight },
+    { w: CONFIG.canvasW, top: CONFIG.hudHeight, bottom: CONFIG.canvasH });
 }
 
 function drawFloaters() {
@@ -17176,7 +17162,7 @@ function render(t) {
     trace.mark('hud');
     drawHUD(t);
     FORESHADOW.drawBanner(); STREAK.draw(); BOUNTIES.draw();
-    if (inGame()) drawKeyHint();
+    if (inGame()) drawKeyHints();
     // Lightning storm flash overlay
     if (_stormFlash > 0) {
       ctx.save(); ctx.globalAlpha = (_stormFlash/0.35)*0.42;
@@ -17706,7 +17692,7 @@ export const devHooks = {
   lastStand: () => lastStand,
   bests: () => BESTS,
   openingPace: (savedPace, savedFeathers) => openingPace(savedPace, savedFeathers),
-  keyHint: () => keyHint(),
+  hints: () => hints,
   hp: () => playerHP,
   // One frame with a raw millisecond gap, to test accumulator multi-stepping.
   frame(ms) {
