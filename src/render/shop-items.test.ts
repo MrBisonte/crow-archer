@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
-import { KIT_ROWS, type ShopRowId } from '../ui/shop-view';
+import { KIT_ROWS } from '../sim/upgrades';
+import type { ShopRowId } from '../ui/shop-view';
 import { brokenCell } from './cells-testing';
 import { countFilled, gridColours, gridSize, invalidColours } from './grid-testkit';
 import { ITEM_ART, ITEM_SIDE, RIM_COLOUR, artOf, footOf, itemGrid, rimOf, type Rim } from './shop-items';

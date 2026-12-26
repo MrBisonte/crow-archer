@@ -62,7 +62,7 @@ import { CHARACTERS } from '../net/protocol';
 import {
   CAPSTONE_RANK, CHAR_TREES, RANK_THRESHOLDS,
   masteryAfter, purchaseTalent, rankOf, resetTalents, riteEligible, talentHeld, talentValue,
-  anyAffordable, bossMastery, clampCursor, masteryAvailable,
+  anyAffordable, bossMastery, clampCursor,
   talentBankFrom, talentLevel, talentsOf,
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
@@ -71,7 +71,7 @@ import { StaticTileLayer, AnimatedTileOverlay, TILE_THEMES, makeVignette } from 
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
 import { paintStall, stallTargetAt } from '../render/shop-stall';
 import { paintTalentScreen, talentTargetAt } from '../render/talent-screen';
-import { talentView } from '../ui/talent-view';
+import { rankName, talentView } from '../ui/talent-view';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
 import { paintUltimateIcon } from '../render/ultimate-icon-paint';
@@ -418,10 +418,12 @@ const CONFIG = {
   fireSkeletonBlastRadius: 50, fireSkeletonBlastDamage: 1,
 
   // Ice skeleton: same movement, plus a shot on a timer aimed at wherever
-  // the player is right now. A hit chips 1 HP and locks out all input for
-  // the freeze duration, so a wave of them punishes standing still.
+  // the player is right now. A hit chips 1 HP, locks out all input for the
+  // freeze and leaves the hero slow after it, so a wave of them punishes
+  // standing still.
   iceSkeletonShotInterval: 3, iceSkeletonBoltSpeed: 300,
-  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 3,
+  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 1.5,
+  iceSkeletonSlowSecs: 1.5, iceSkeletonSlowMult: 0.5,
 
   // The cavern's garrison. Health, speed and reach are per kind and live in
   // sim/soldiers.ts with the wave table; what is here is the timing the three
@@ -2073,6 +2075,8 @@ let killCount = 0, dropStreak = 0, playerShield = false;
 // returns before reading input while it is positive, so movement, aiming
 // and every weapon lock out together for the duration.
 let playerFrozenTimer = 0;
+// The slow after that freeze. It waits for the freeze to end, then counts down.
+let playerIceSlowTimer = 0;
 // Counts down to the next escape-hatch probe — see unstickPlayer().
 let unstickCheck = 0;
 // Whether the last step was spent on the field, to notice the step he comes back.
@@ -2128,6 +2132,8 @@ function retryBoss() {
   const { spent } = heroStand;
   initGame();
   Object.assign(inv, kept.inv);
+  // A reset during the lost fight made the pools smaller than they were then.
+  capPools();
   playerShield = kept.shield;
   heroStand.spent = spent;
   // Every crow alive turns white in the entrance, so a full opening flock would
@@ -3174,7 +3180,7 @@ function forceUnstick() {
   player.x = spot.x; player.y = spot.y;
   knightDash.timer = 0; knightCharge.on = false;
   archerDraw.on = false; rangerNet.on = false;
-  playerFrozenTimer = 0;
+  playerFrozenTimer = 0; playerIceSlowTimer = 0;
   events.emit({ type: 'PLAYER_UNSTUCK', x: fromX, y: fromY, toX: spot.x, toY: spot.y });
 }
 
@@ -5682,7 +5688,7 @@ function initGame() {
   rangerNet.on = false; rangerNetCD = 0; nets = []; netMats = [];
   boss = null; bossDeathSeq = null; entrance = null; bossStage = 1; hostileBolts = [];
   lastStand = null; bossCheckpoint = null;
-  castleWave = 0; playerFrozenTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
+  castleWave = 0; playerFrozenTimer = 0; playerIceSlowTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
   resetSight(); // force an FOV recompute, and forget the last run's map
   FEATHERS.applyToGame();
   FEATHERS.resetRun();
@@ -5849,6 +5855,7 @@ function updatePlayer(dt) {
   if (unstickCheck <= 0) { unstickCheck = 0.5; unstickPlayer(); }
 
   if (playerFrozenTimer > 0) { playerFrozenTimer = Math.max(0, playerFrozenTimer - dt); return; }
+  playerIceSlowTimer = Math.max(0, playerIceSlowTimer - dt);
 
   const cmd = playerInput.sample();
   // Sniper mode is gone, and this is where it used to be set. Every one of
@@ -5910,7 +5917,7 @@ function updatePlayer(dt) {
     } else {
       vx = wantX; vy = wantY;
       const len = Math.hypot(vx, vy);
-      if (len > 0) { const sp = heroSpeed() * poisonSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
+      if (len > 0) { const sp = heroSpeed() * walkSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
     }
     const fromX = player.x, fromY = player.y;
     const stepX = stepUpTo(vx, (d) => playerFits(player.x + d, player.y));
@@ -9158,6 +9165,11 @@ function poisonSpeedMult() {
   return playerPoison.timer > 0 ? CONFIG.ratPoisonSlowMult : 1;
 }
 
+/** The share of his speed the hero walks at: the worst of what slows him, never both. */
+function walkSpeedMult() {
+  return Math.min(poisonSpeedMult(), playerIceSlowTimer > 0 ? CONFIG.iceSkeletonSlowMult : 1);
+}
+
 /**
  * Applies a fresh bite's venom. Refreshes to full rather than stacking, so a
  * swarm is dangerous through the slow it keeps renewing rather than through
@@ -10269,6 +10281,7 @@ function updateHostileBolts(dt) {
       damagePlayer(b.damage);
       if (b.freezeSecs > 0) {
         playerFrozenTimer = Math.max(playerFrozenTimer, b.freezeSecs);
+        playerIceSlowTimer = CONFIG.iceSkeletonSlowSecs;
         events.emit({ type: 'PLAYER_FROZEN', x: player.x, y: player.y });
       }
       hostileBolts.splice(i, 1);
@@ -11735,6 +11748,11 @@ function applyPurchases() {
   FEATHERS.applyToGame();
   TALENTS.applyToRun();
   playerHP = Math.min(playerHP, FEATHERS.maxHP());
+  capPools();
+}
+
+/** Takes away whatever a pool holds past its size. */
+function capPools() {
   for (const [key, pool] of Object.entries(CONFIG.resources)) inv[key] = Math.min(inv[key], pool.max);
 }
 
@@ -11796,13 +11814,9 @@ const FEATHERS = (() => {
   function maxHP() { return stat('hp'); }
   function speed() { return stat('speed'); }
   function wallet()  { return _feathers; }
-  // TALENTS buys from this same wallet; the subtraction lives with the wallet
-  // so no other module ever writes _feathers.
-  function spend(n) { _feathers = Math.max(0, _feathers - n); _save(); }
   /** Test-only wallet bypass, the sibling of TALENTS.grant. A shop test needs
    *  an exact balance, and the only earning path rolls a random bonus per
-   *  kill; without this the alternative is spend(-n), which works by exploiting
-   *  a clamp and would break the moment spend grew a guard. */
+   *  kill. */
   function grant(n) { _feathers = Math.max(0, Math.trunc(n)); _save(); }
   // Whether a run opens with the shield already up, through the same
   // playerShield a pickup and the knight's block already raise.
@@ -11874,7 +11888,7 @@ const FEATHERS = (() => {
     });
   }
 
-  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view };
+  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view };
 })();
 
 /** Click an item to pick it, and the picked one to buy it: the rule the talents
@@ -11997,8 +12011,6 @@ const TALENTS = (() => {
     _save();
   }
 
-  /** Mastery this character can still spend. */
-  function purse() { return masteryAvailable(shown()); }
 
   /** Where the shop cursor sits, clamped to the tree actually on screen -
    *  characters can be switched between visits and the trees need not be the
@@ -12181,7 +12193,7 @@ const TALENTS = (() => {
   }
 
   return {
-    init, state, award, awardBoss, purse, buy, grant, grantMastery,
+    init, state, award, awardBoss, buy, grant, grantMastery,
     resetRun, sealCapstone, capstoneActive,
     stat, held, level, stormCooldown, applyToRun, shown,
     cursor, moveCursor, setCursor, buyCurrent, lastBuy, pressReset, pressed, disarm,
@@ -12431,7 +12443,7 @@ function wizardPose() {
 }
 
 /**
- * Drawn over whichever character is selected, while playerFrozenTimer is up.
+ * Drawn over whichever character is selected, while the ice holds or slows him.
  * A separate pass rather than a branch inside drawPlayer/drawWizard/
  * drawKnight/drawRanger, so the freeze reads the same on every character
  * without touching four separate draw functions for one shared status.
@@ -12452,10 +12464,14 @@ function drawPlayerPoisonOverlay() {
   ctx.fillStyle = '#6ABF2A'; ctx.fillRect(px - bw/2, py + 13, bw * frac, bh);
 }
 
-/** The ice on the hero, a little wider than he is so that his edge shows inside it. */
+/**
+ * The ice on the hero, a little wider than he is so that his edge shows inside
+ * it. Whole while it holds him, thin and melting away while it only slows him.
+ */
 function drawPlayerFrozenOverlay() {
   const box = heroBox(selectedChar);
-  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, 1);
+  const hold = playerFrozenTimer > 0 ? 1 : 0.6 * playerIceSlowTimer / CONFIG.iceSkeletonSlowSecs;
+  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, hold);
 }
 
 // ── PIXEL SPRITES ────────────────────────────────────────────────────────────
@@ -15882,10 +15898,6 @@ for (const [lookChar, lookTree] of Object.entries(CHAR_TREES)) {
   }
 }
 
-/** The numerals the tier footer wears. The colour left with them: tier is a
- *  word, and the panel's colour now says what the talent does instead. */
-const TIER_ROMAN  = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
-
 /** The spec behind a chooser offer — a talent row or a capstone row. */
 function chooserSpec(id) {
   // An ultimate is not in the tree: it is not bought, drafted or ranked into.
@@ -16034,7 +16046,7 @@ function _drawChooserPanel(slot, id, index, sel, isRite) {
   ctx.textAlign = 'center';
   ctx.font = '11px "Courier New",monospace';
   ctx.fillStyle = sel ? PANEL_LABEL_COLOR : '#5c6b59';
-  ctx.fillText(ladder !== null ? `${kind.label} · TIER ${TIER_ROMAN[ladder.tier]}`
+  ctx.fillText(ladder !== null ? `${kind.label} · TIER ${rankName(ladder.tier)}`
                                : `${kind.label} · SEALS THE RUN`, cx, y + h - 22);
 }
 
@@ -16090,7 +16102,7 @@ function drawChooser() {
   _selectionScreenBackdrop(
     isUlt ? '── THE ULTIMATE ──' : isRite ? '── THE RITE ──' : '── THE DRAFT ──',
     isUlt ? `${selectedChar.toUpperCase()} · IT IS CHARGED · ONE OF THE TWO, THIS RUN ONLY`
-    : isRite ? `THE BOSS IS DOWN · MASTERY RANK ${TIER_ROMAN[rank] || rank} · ONE CAPSTONE, THIS RUN ONLY`
+    : isRite ? `THE BOSS IS DOWN · MASTERY RANK ${rankName(rank)} · ONE CAPSTONE, THIS RUN ONLY`
     : `${selectedChar.toUpperCase()} · OWNED TALENTS WAKE BY BEING PICKED`);
 
   const { slots, selected, hintY } = chooserLayout();
@@ -16140,8 +16152,8 @@ function _talentBuyNote(result) {
     case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: NOTE_INK.done };
     case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: NOTE_INK.nothing };
     case 'tierLocked': return {
-      text: `TIER LOCKED · MASTERY RANK ${TIER_ROMAN[result.rankNeeded] || result.rankNeeded}`
-          + ` NEEDED, RANK ${TIER_ROMAN[result.rankHeld] || result.rankHeld || '—'} HELD`,
+      text: `TIER LOCKED · MASTERY RANK ${rankName(result.rankNeeded)}`
+          + ` NEEDED, RANK ${result.rankHeld > 0 ? rankName(result.rankHeld) : '—'} HELD`,
       color: NOTE_INK.refused,
     };
   }
@@ -16595,7 +16607,7 @@ function render(t) {
     drawChargeArc(); drawUltimateAura(); drawPlayer();
     paintStand(ctx, player.x, player.y + CONFIG.hudHeight - 12, { surge: heroStand.surge / CONFIG.lastStandSecs, safe: heroStand.safe });
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
-    if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
+    if (playerFrozenTimer > 0 || playerIceSlowTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
     // Tall grass's front blades, over the feet of whoever stands in it.
     tileLayer.drawTops(ctx);

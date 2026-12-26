@@ -215,7 +215,7 @@ kind so every new threat starts light and ends heavy:
 |---|---|---|
 | 1-3 | Normal | Walks straight at you, one contact hit |
 | 4-6 | Fire | Same approach, explodes for 1 damage in a 50px radius on death |
-| 7-9 | Ice | Same approach, plus one ice bolt every 3 s aimed at you: 1 damage and a 3-second freeze that locks out all movement, aiming and attacks on a hit |
+| 7-9 | Ice | Same approach, plus one ice bolt every 3 s aimed at you: 1 damage, then 1.5 s frozen with no movement, aiming or attacks, then 1.5 s at half speed |
 
 There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses

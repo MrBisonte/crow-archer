@@ -317,10 +317,14 @@ export function purchase(progress: Progress, id: UpgradeId): Purchase {
 /** What a reset keeps for itself. The rest of the hero's feathers come back. */
 export const RESET_COST = 10;
 
+/** What the first `levels` steps of a price ladder cost together. */
+export function paidFor(costs: readonly number[], levels: number): number {
+  return costs.slice(0, levels).reduce((a, b) => a + b, 0);
+}
+
 /** Feathers paid for these levels so far. */
 export function feathersSpent(levels: UpgradeLevels): number {
-  return UPGRADE_ORDER.reduce((sum, id) => sum + UPGRADES[id].costs
-    .slice(0, levelOf(levels, id)).reduce((a, b) => a + b, 0), 0);
+  return UPGRADE_ORDER.reduce((sum, id) => sum + paidFor(UPGRADES[id].costs, levelOf(levels, id)), 0);
 }
 
 /** What came of asking for one hero's levels back. */

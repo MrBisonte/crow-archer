@@ -12,11 +12,12 @@
  * pixels, the size a hero's own pixels have on this screen.
  */
 
-import type { TalentNode, TalentTarget, TalentView } from '../ui/talent-view';
-import { drawCharacter, heroBox } from './characters';
+import { rankName, type TalentNode, type TalentTarget, type TalentView } from '../ui/talent-view';
+import { drawCharacter, heroBox, idleHero } from './characters';
 import { HERO_SCALE, NEXT_HERO, PREV_HERO, SIGN, STALL_W, middle } from './shop-layout';
 import { paintShopRoom } from './shop-room';
-import { PARCHMENT, WOODEN, paintHeroSign, type Board } from './shop-stall';
+import { PARCHMENT, WOODEN, paintHeroSign, panel, type Board } from './shop-stall';
+import { wrapWords } from './shop-words';
 import { paintTalentSigil } from './talent-sigil-paint';
 
 /** How many cells wide the screen is, whatever the canvas measures. */
@@ -93,7 +94,6 @@ export interface TalentPaint {
 
 const INK = '#1C1016', PALE_WORD = '#F6EED2', GOLD = '#FFE27A';
 const NIGHT = '#1A1426', SHUT = '#8F8798', PATH_COLOUR = '#FF6A4A';
-const ROMAN = ['', 'I', 'II', 'III'];
 
 /** How wide one letter of a talent's name is, in cells. */
 const LETTER = 4.3;
@@ -140,16 +140,8 @@ function penOf(ctx: CanvasRenderingContext2D): Pen {
   };
 }
 
-/** A board or a sheet: an outline, a face, a lit top edge and a dark foot. */
-function board({ fill }: Pen, b: Box, { face, lit, dark }: Board): void {
-  fill(b.x, b.y, b.w, b.h, INK);
-  fill(b.x + 1, b.y + 1, b.w - 2, b.h - 2, face);
-  fill(b.x + 1, b.y + 1, b.w - 2, 2, lit);
-  fill(b.x + 1, b.y + b.h - 3, b.w - 2, 2, dark);
-}
-
-const wood = (pen: Pen, b: Box): void => board(pen, b, WOODEN);
-const paper = (pen: Pen, b: Box): void => board(pen, b, PARCHMENT);
+const wood = (pen: Pen, b: Box): void => panel(pen.ctx, b, WOODEN);
+const paper = (pen: Pen, b: Box): void => panel(pen.ctx, b, PARCHMENT);
 /** The board of a talent that cannot be taken yet. */
 const SHUT_BOARD: Board = { face: '#241C2E', lit: '#3A3048', dark: '#1A1422' };
 
@@ -173,11 +165,7 @@ function paintHeroSide(pen: Pen, { view, secs }: TalentPaint): void {
   ctx.save();
   ctx.translate(Math.round(mid * cell), Math.round(FEET_Y * cell));
   ctx.scale(cell * HERO_SCALE, cell * HERO_SCALE);
-  drawCharacter(ctx, {
-    x: 0, y: -cy - ry, character: view.hero, facing: 1, aimAngle: view.hero === 'knight' ? SPEAR_UP : -0.25, walkPhase: 0, team: 0,
-    shielded: false, dead: false, swingProgress: 0, hitFlash: 0, motion: 'still',
-    hurt: { kind: 'unhurt' }, attack: { stage: 'none' }, downSecs: 0,
-  }, secs, 0);
+  drawCharacter(ctx, idleHero(view.hero, view.hero === 'knight' ? SPEAR_UP : -0.25, 0, -cy - ry), secs, 0);
   ctx.restore();
 }
 
@@ -188,31 +176,20 @@ function paintPicked(pen: Pen, { view, lookOf, note }: TalentPaint): void {
   const look = lookOf(node.id), mid = NOTE.x + NOTE.w / 2;
   paper(pen, NOTE);
   pen.write(node.label, mid, NOTE.y + 12, 8.5, '#3A1410');
-  lines(node.desc, 23).forEach((line, i) => pen.write(line, mid, NOTE.y + 26 + i * 9, 6.6, '#5A3A20'));
-  lines(look.hook, 25).forEach((line, i) => pen.write(line, mid, NOTE.y + 58 + i * 8, 6, '#8A6A44'));
+  wrapWords(node.desc, 23).forEach((line, i) => pen.write(line, mid, NOTE.y + 26 + i * 9, 6.6, '#5A3A20'));
+  wrapWords(look.hook, 25).forEach((line, i) => pen.write(line, mid, NOTE.y + 58 + i * 8, 6, '#8A6A44'));
   pips(pen, node, mid, NOTE.y + 76, '#3A1410', '#CDBB90');
   if (note !== null) {
-    lines(note.text, 24).forEach((line, i) => pen.write(line, mid, NOTE.y + 89 + i * 8, 6.4, note.color));
+    wrapWords(note.text, 24).forEach((line, i) => pen.write(line, mid, NOTE.y + 89 + i * 8, 6.4, note.color));
     return;
   }
   pen.write(node.tag, mid, NOTE.y + 89, 8, '#8A4E0C');
   if (node.state === 'open') pen.write('ENTER to take it', mid, NOTE.y + 99, 6, '#5A3A20');
 }
 
-/** `text` cut into lines of at most `width` letters, at the spaces. */
-export function lines(text: string, width: number): string[] {
-  const out: string[] = [''];
-  for (const word of text.split(' ')) {
-    const line = out[out.length - 1]!;
-    if (line !== '' && line.length + 1 + word.length > width) out.push(word);
-    else out[out.length - 1] = line === '' ? word : `${line} ${word}`;
-  }
-  return out;
-}
-
 /** A talent's name in its box, beside the picture. */
 export function nameLines(label: string, b: Box): string[] {
-  return lines(label, Math.floor((b.w - (b.h - 10) - 9) / LETTER));
+  return wrapWords(label, Math.floor((b.w - (b.h - 10) - 9) / LETTER));
 }
 
 function pips({ fill }: Pen, node: TalentNode, mid: number, y: number, held: string, empty: string): void {
@@ -244,7 +221,7 @@ function paintTabs(pen: Pen, view: TalentView, at: TalentLayout): void {
 
 function paintTierLabels(pen: Pen): void {
   for (const tier of [1, 2, 3] as const) {
-    pen.write(`TIER ${ROMAN[tier]}`, (TREE.x + TREE.right) / 2, TREE.top + (tier - 1) * TREE.pitch - 6, 6, '#C8A27A');
+    pen.write(`TIER ${rankName(tier)}`, (TREE.x + TREE.right) / 2, TREE.top + (tier - 1) * TREE.pitch - 6, 6, '#C8A27A');
   }
 }
 
@@ -262,7 +239,7 @@ function paintNode(pen: Pen, node: TalentNode, b: Box, pick: 'picked' | 'resting
   const shut = node.state === 'locked';
   const colour = shut ? SHUT : node.place === 'stand' ? PATH_COLOUR : look.color;
   if (pick === 'picked') pen.fill(b.x - 2, b.y - 2, b.w + 4, b.h + 4, GOLD);
-  board(pen, b, shut ? SHUT_BOARD : WOODEN);
+  panel(pen.ctx, b, shut ? SHUT_BOARD : WOODEN);
   const side = b.h - 10;
   pen.fill(b.x + 4, b.y + 5, side, side, INK);
   pen.fill(b.x + 5, b.y + 6, side - 2, side - 2, NIGHT);
@@ -274,7 +251,7 @@ function paintNode(pen: Pen, node: TalentNode, b: Box, pick: 'picked' | 'resting
   const name = nameLines(node.label, b);
   name.forEach((line, i) => pen.write(line, mid, b.y + (name.length === 1 ? 12 : 9) + i * 8, 7, shut ? '#C8C0CE' : PALE_WORD));
   pips(pen, node, mid, b.y + b.h - 17, node.state === 'maxed' ? GOLD : colour, '#1E1218');
-  const tag = lines(node.tag, 12);
+  const tag = wrapWords(node.tag, 12);
   pen.write(tag.length === 1 ? node.tag : 'LOCKED', mid, b.y + b.h - 8, 5.8,
     node.state === 'open' ? '#9CF08A' : node.state === 'maxed' ? GOLD : '#E8A070');
 }

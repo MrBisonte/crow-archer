@@ -20,7 +20,6 @@ import { devHooks as g } from './game.js';
 interface Feathers {
   wallet: () => number;
   grant: (n: number) => void;
-  spend: (n: number) => void;
   maxHP: () => number;
   speed: () => number;
   stat: (id: string) => number;
@@ -147,7 +146,7 @@ function measureReach(id: UpgradeId, char: CharacterKind): boolean {
     case 'plume': return movesAFigure(char, () => {
       // The bounty is a multiplier on a roll, so the floor of many white kills
       // is what stays deterministic.
-      feathers().spend(feathers().wallet());
+      feathers().grant(0);
       let least = Infinity;
       for (let i = 0; i < 40; i++) {
         const before = feathers().wallet();
