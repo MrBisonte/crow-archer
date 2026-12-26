@@ -31,6 +31,8 @@
  * `rgba()` string.
  */
 
+import { crossPoints, paintReach } from './aim-marks';
+import { arcPoints, blocks, dashed, linePoints } from './cell-plot';
 import { glowDotStamp } from './stamps';
 import { BOW_FRAME } from './archer-bow';
 
@@ -129,13 +131,6 @@ const LANE_NEAR_ALPHA = 0.4;
 // before it reached its own ring.
 const LANE_FAR_ALPHA = 0.32;
 
-/** Dash patterns for the lane and the detonation ring, and the solid state to
- * come back to. Module-level, including the empty one: passing a fresh `[]`
- * looks free and is an array allocation every frame of every held throw. */
-const LANE_DASH = [3, 6];
-const RING_DASH = [5, 5];
-const NO_DASH: number[] = [];
-
 /** Where a fully wound throw stops being "more" and starts being the maximum.
  * `frac` is clamped to 1 by the caller, so this is a state, not a spike. */
 const FULL_FRAC = 0.995;
@@ -186,8 +181,7 @@ const FUSE_DY = -0.8;
  *
  * Expects an untransformed context — world coordinates, no body mirror. Leaves
  * the context exactly as it found it; unlike the bow and the staff this one
- * touches `globalAlpha` and the line dash, and a leaked dash pattern is a bug
- * that surfaces three draw calls later in someone else's function.
+ * touches `globalAlpha`.
  */
 export function paintDynamiteCharge(ctx: CanvasRenderingContext2D, p: ChargeThrowPose): void {
   const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
@@ -211,52 +205,27 @@ function paintThrowReach(
 ): void {
   const full = wind === 'maxed';
   const near = LANE_START + (p.reach - LANE_START) * LANE_NEAR_END;
-  ctx.setLineDash(LANE_DASH);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = POWDER;
   ctx.globalAlpha = LANE_NEAR_ALPHA;
-  strokeSegment(ctx, p.x, p.y, cos, sin, LANE_START, near);
+  paintLane(ctx, p.x, p.y, cos, sin, LANE_START, near, POWDER);
   // The far band cools to ember: the end of a throw is the part a wall is most
   // likely to have eaten, and it is painted as the least certain.
-  ctx.strokeStyle = EMBER;
   ctx.globalAlpha = LANE_FAR_ALPHA;
-  strokeSegment(ctx, p.x, p.y, cos, sin, near, p.reach);
+  paintLane(ctx, p.x, p.y, cos, sin, near, p.reach, EMBER);
 
-  // Where it goes off, at the radius it goes off in — the same faint dashed
-  // ring a live stick already wears, so the preview and the thing it previews
-  // are one shape. It slides outward through the hold, which is the reach read
-  // a second time in the units that decide whether the throw is worth it.
-  const bx = p.x + cos * p.reach, by = p.y + sin * p.reach;
-  ctx.setLineDash(RING_DASH);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = full ? POWDER : EMBER;
-  // Weightier than the 0.15 a live stick's ring carries, and the difference is
-  // not taste: that ring has a lit, bobbing, ticking bomb at its centre to
-  // anchor it, and this one is 800 px from anything. At the live stick's alpha
-  // it rendered as a smudge nobody would find — which the contact sheet said
-  // immediately and the numbers did not say at all.
-  ctx.globalAlpha = 0.26 + 0.2 * p.frac;
-  ctx.beginPath();
-  ctx.arc(bx, by, p.blastRadius, 0, Math.PI * 2);
-  ctx.stroke();
-  if (full) {
-    // Maximum reach gets a second pass on the same circle rather than a new
-    // shape. A held throw is read at a glance and out of the corner of an eye;
-    // the ring going solid is legible there in a way a new glyph is not.
-    ctx.setLineDash(NO_DASH);
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.6;
-    ctx.beginPath();
-    ctx.arc(bx, by, p.blastRadius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  // A cross at the centre, so the ring has a point rather than an area — at
+  // Where it goes off, at the radius it goes off in: the ring a live stick
+  // wears, so the preview and the thing it previews are one shape. It slides
+  // outward through the hold, which is the reach read a second time in the
+  // units that decide whether the throw is worth it. Weightier than a live
+  // stick's, which has a lit, ticking bomb at its centre to anchor it.
+  const bx = p.x + cos * p.reach, by = p.y + sin * p.reach, colour = full ? POWDER : EMBER;
+  ctx.globalAlpha = full ? 0.65 : 0.26 + 0.2 * p.frac;
+  // At the longest throw the ring goes whole: that is legible out of the
+  // corner of an eye in a way a new shape is not.
+  paintReach(ctx, bx, by, p.blastRadius, colour, full ? 'whole' : 'dashed');
+  // A cross at the centre, so the ring has a point rather than an area: at
   // this distance the ring alone says "somewhere in there".
-  ctx.setLineDash(NO_DASH);
   ctx.globalAlpha = 0.5 + 0.3 * p.frac;
-  ctx.fillStyle = full ? POWDER : EMBER;
-  ctx.fillRect(bx - 5, by - 0.75, 10, 1.5);
-  ctx.fillRect(bx - 0.75, by - 5, 1.5, 10);
+  blocks(ctx, crossPoints(bx, by, 0, 5), 2, colour);
 }
 
 /**
@@ -320,18 +289,13 @@ function paintHeldStick(
   ctx.fillRect(sx - 0.75, sy - 0.75, 1.5, 1.5);
 }
 
-/** One dashed run along the aim, from `a` to `b` px out. Kept out of line
- * because the lane draws two of them and a copied four-line stroke is how the
- * two bands come to sit at different offsets. */
-function strokeSegment(
+/** One dashed run along the aim, from `a` to `b` px out. */
+function paintLane(
   ctx: CanvasRenderingContext2D,
-  x: number, y: number, cos: number, sin: number, a: number, b: number,
+  x: number, y: number, cos: number, sin: number, a: number, b: number, colour: string,
 ): void {
   if (b <= a) return;
-  ctx.beginPath();
-  ctx.moveTo(x + cos * a, y + sin * a);
-  ctx.lineTo(x + cos * b, y + sin * b);
-  ctx.stroke();
+  blocks(ctx, dashed(linePoints({ x: x + cos * a, y: y + sin * a }, { x: x + cos * b, y: y + sin * b }), 4, 5), 2, colour);
 }
 
 // ── Power shot: the draw and the loose ───────────────────────────────────────
@@ -480,26 +444,12 @@ function paintGathering(
 function paintLock(
   ctx: CanvasRenderingContext2D, p: PowerDrawPose, nx: number, ny: number,
 ): void {
-  const throb = 0.5 * Math.sin(p.t * 9);
-  ctx.strokeStyle = TRIM;
-  ctx.lineWidth = 1.2;
   ctx.globalAlpha = 0.85;
-  ctx.beginPath();
-  ctx.arc(nx, ny, 7.6 + throb, 0, Math.PI * 2);
   // Four brackets outside the ring, on the aim's own axes, so "locked" has a
   // shape and not just a colour.
-  for (let k = 0; k < 4; k++) {
-    const a = p.aim + (k * Math.PI) / 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    ctx.moveTo(nx + ca * 9.6, ny + sa * 9.6);
-    ctx.lineTo(nx + ca * 12, ny + sa * 12);
-  }
-  ctx.stroke();
-  ctx.fillStyle = WHITE;
+  blocks(ctx, [...arcPoints(nx, ny, 8 + Math.round(0.5 + 0.5 * Math.sin(p.t * 9))), ...crossPoints(nx, ny, 11, 13, p.aim)], 2, TRIM);
   ctx.globalAlpha = 0.9;
-  ctx.beginPath();
-  ctx.arc(nx, ny, 1.6, 0, Math.PI * 2);
-  ctx.fill();
+  blocks(ctx, [{ x: nx, y: ny }], 3, WHITE);
 }
 
 /** The release: a hard directional snap along the aim, over the handful of

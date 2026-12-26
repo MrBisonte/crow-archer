@@ -46,6 +46,35 @@ export function linePoints(a: Pt, b: Pt): Pt[] {
   return out;
 }
 
+/** Points round a circle at (`cx`, `cy`), or along the part of it from `from` to `to` (radians), a cell and a half apart. */
+export function arcPoints(cx: number, cy: number, r: number, from = 0, to = Math.PI * 2): Pt[] {
+  const n = Math.max(1, Math.ceil((Math.abs(to - from) * r) / 1.5));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / n;
+    return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r };
+  });
+}
+
+/** Keeps `on` points of every `on + off`: a run turned into dashes, moved `crawl` points along it. */
+export function dashed(at: readonly Pt[], on: number, off: number, crawl = 0): Pt[] {
+  const every = on + off, shift = (((-Math.floor(crawl)) % every) + every) % every;
+  return at.filter((_, i) => (i + shift) % every < on);
+}
+
+/**
+ * Many square marks `w` cells wide in one fill. Where two overlap, a
+ * see-through colour is laid down once and not twice, which separate marks
+ * would not do. Throws below `THIN`.
+ */
+export function blocks(ctx: CanvasRenderingContext2D, at: readonly Pt[], w: number, colour: string): void {
+  if (w < THIN) throw new Error(`mark ${w} cells wide; THIN (${THIN}) is the floor`);
+  const h = Math.floor(w / 2);
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  for (const p of at) ctx.rect(Math.round(p.x) - h, Math.round(p.y) - h, w, w);
+  ctx.fill();
+}
+
 /** A one-cell run laid over a wider mark already painted under it. See `overlay`. */
 export function plotOverlay(ctx: CanvasRenderingContext2D, a: Pt, b: Pt): void {
   for (const q of linePoints(a, b)) overlay(ctx, q.x, q.y);

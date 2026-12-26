@@ -200,7 +200,7 @@ deliberately: an explosive primary does not want the dynamite fallback.
 
 The legacy single-player side is not table-driven the same way, and adding a
 hero there is a dispatch line in `tryShoot`/`drawPlayer` plus rows in
-`CHAR_PANELS`, `LANE_B`, `LANE_D` and `RETICLE_PAINTERS`. That asymmetry is
+`CHAR_PANELS`, `LANE_B`, `LANE_D` and `RETICLES`. That asymmetry is
 the honest measure of what the composition pattern buys on the TS side.
 
 ### Notes

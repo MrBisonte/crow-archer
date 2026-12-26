@@ -31,6 +31,8 @@ import {
 import { Terrain, TILE_SIZE } from '../sim/arena-map';
 import { noiseFor } from '../sim/noise';
 import { StaticTileLayer, TILE_THEMES } from '../render/tiles';
+import { paintWeather } from '../render/weather';
+import type { WeatherSetting } from './weather-setting';
 import { bodyPoseOf, drawCharacter, headroom, weaponHeight, type CharacterVisual } from '../render/characters';
 import { drawnHeading, liftAt } from '../render/shot-lift';
 import { ALIVE, NO_ATTACK, down, release, type Attack, type Motion, type Pose } from '../render/pose';
@@ -38,7 +40,7 @@ import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { throwAttack } from '../render/heroes/sapper';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
-import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
+import { drawCrow, drawPickup, drawShot, drawShotFlame, type ShotFlavour, type ShotVisual } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
@@ -196,6 +198,8 @@ export interface MatchViewOptions {
   seed: number;
   /** Which arena, so the client paints the same theme the server generated. */
   mapKind: MapKind;
+  /** Whether the player has the weather on. On when nobody says. */
+  weather?: WeatherSetting;
   /** Injected so the interpolation clock is the same one the tests drive. */
   now?: () => number;
   /** Makes one thing heard. The game owns the sounds. */
@@ -204,6 +208,8 @@ export interface MatchViewOptions {
 
 export class MatchView {
   readonly #ctx: CanvasRenderingContext2D;
+  readonly #mapKind: MapKind;
+  readonly #weather: WeatherSetting;
   readonly #canvasW: number;
   readonly #canvasH: number;
   readonly #transport: Transport;
@@ -259,6 +265,8 @@ export class MatchView {
 
   constructor(options: MatchViewOptions) {
     this.#ctx = options.ctx;
+    this.#mapKind = options.mapKind;
+    this.#weather = options.weather ?? 'on';
     this.#canvasW = options.canvasW;
     this.#canvasH = options.canvasH;
     this.#transport = options.transport;
@@ -459,6 +467,7 @@ export class MatchView {
 
     const now = this.#now();
     const loopT = now / 1000;
+    if (this.#weather === 'on') paintWeather(ctx, this.#mapKind, loopT, this.#canvasW, this.#canvasH - HUD_HEIGHT, HUD_HEIGHT);
     const visible = this.#interpolator.at(now);
     // Off the drawn view, so a fall starts on the frame its crow leaves the screen.
     this.#crowFalls.observe(visible, now);
@@ -686,37 +695,9 @@ export class MatchView {
       Math.cos(wire.aim) * FIGURES.ARROW_SPEED, Math.sin(wire.aim) * FIGURES.ARROW_SPEED, height, secs,
     );
     const y = e.y - liftAt(height, secs);
-    if (wire.fiery) this.#drawFlame({ ...e, y }, loopT);
-    drawShot(
-      this.#ctx,
-      { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
-        fuse: wire.fuse },
-      loopT,
-      HUD_HEIGHT,
-    );
-  }
-
-  /**
-   * The flame on a burning shot, drawn under it.
-   *
-   * Under rather than over, so the shot itself stays the readable part and the
-   * fire is what makes it unmistakable at a glance.
-   */
-  #drawFlame(e: EntitySnapshot, loopT: number): void {
-    const ctx = this.#ctx;
-    const flicker = 4 + Math.sin(loopT * 24 + e.id) * 1.5;
-    ctx.save();
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = '#FF6600';
-    ctx.beginPath();
-    ctx.arc(e.x, e.y + HUD_HEIGHT, flicker + 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFD400';
-    ctx.beginPath();
-    ctx.arc(e.x, e.y + HUD_HEIGHT, flicker * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    const shot: ShotVisual = { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team, fuse: wire.fuse };
+    if (wire.fiery) drawShotFlame(this.#ctx, shot, loopT, HUD_HEIGHT);
+    drawShot(this.#ctx, shot, loopT, HUD_HEIGHT);
   }
 
   #drawDrop(e: EntitySnapshot, loopT: number): void {

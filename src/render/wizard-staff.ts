@@ -21,7 +21,7 @@
 
 import type { WizardRig } from './heroes/wizard';
 import { litSide } from './knight-weapon';
-import { cell, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
+import { arcPoints, blocks, cell, plotHand, plotLine, plotLitLimb, plotOverlay, type Pt } from './cell-plot';
 
 /** Cells of shaft behind the grip, and from the grip to the head. */
 const BUTT = 9;
@@ -132,11 +132,7 @@ export function paintWizardStaff(ctx: CanvasRenderingContext2D, p: StaffPose): v
   if (p.cooldown !== null) {
     ctx.save();
     ctx.globalAlpha = 0.65;
-    ctx.strokeStyle = ORB;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, 7, -Math.PI / 2, -Math.PI / 2 + p.cooldown * Math.PI * 2);
-    ctx.stroke();
+    blocks(ctx, arcPoints(head.x, head.y, 7, -Math.PI / 2, -Math.PI / 2 + p.cooldown * Math.PI * 2), 2, ORB);
     ctx.restore();
   }
 }

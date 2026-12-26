@@ -263,9 +263,8 @@ describe('drawCharacter', () => {
       const bare = draw({ character });
       const shielded = draw({ character, shielded: true });
       expect(shielded.calls.length).toBeGreaterThan(bare.calls.length);
-      expect(shielded.valuesOf('strokeStyle').some(
-        (v) => typeof v === 'string' && v.startsWith('rgba(255,180,0'),
-      )).toBe(true);
+      expect(shielded.valuesOf('fillStyle')).toContain('#FFB400');
+      expect(bare.valuesOf('fillStyle')).not.toContain('#FFB400');
     });
 
     it(`stands the ${character} on a contact shadow`, () => {

@@ -635,7 +635,7 @@ same one-line guard.
 The chest and the door are two rows in `MAZE_LOCKS`, keyed by which key they
 eat and what opening them buys. They are one interaction, and treating them as
 two branches would have meant editing that interaction twice forever. Painting
-them is a second table, `MAZE_LOCK_PAINTERS`, in the shape `RETICLE_PAINTERS`
+them is a second table, `MAZE_LOCK_PAINTERS`, in the shape `RETICLES`
 already uses.
 
 Nothing new is bound to the keyboard. Pickups already teach that walking onto a

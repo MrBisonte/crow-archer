@@ -37,7 +37,7 @@ async function connected(invited: string | null = null) {
   const { ctx, drawn } = recorder();
   const canvas = { width: 1760, height: 1088, getContext: () => ctx } as unknown as HTMLCanvasElement;
   const heard: string[] = [];
-  const session = new MultiplayerSession(canvas, invited, (cue) => heard.push(cue), ({ onMessage }) => {
+  const session = new MultiplayerSession(canvas, invited, (cue) => heard.push(cue), 'on', ({ onMessage }) => {
     const server = new FakeTransport(onMessage);
     servers.push(server);
     return server;
@@ -70,7 +70,7 @@ it('says that the server refused, and why, when it answered with a refusal', asy
     refusing.error = 'refused';
     return Promise.reject(new Error('This page and the server are different versions. Reload.'));
   };
-  const session = new MultiplayerSession(canvas, null, () => {}, () => refusing);
+  const session = new MultiplayerSession(canvas, null, () => {}, 'on', () => refusing);
   await session.open();
   session.frame({});
   const said = drawn.map((d) => d.text);

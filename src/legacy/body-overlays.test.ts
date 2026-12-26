@@ -12,6 +12,7 @@ import { ONE_SECOND, aimAt, clearArena, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 import { heroBox, weaponHeight } from '../render/characters';
 import { SETTLE_SECS } from '../render/shot-lift';
+import { ICE_PAD } from '../render/status-fx';
 
 type Call = { readonly name: string; readonly args: readonly number[] };
 
@@ -63,6 +64,14 @@ function shoot(): void {
   stepPast(1);
 }
 
+/** The height a draw function put its first sprite at, by the sprite's middle. A shot is blitted on whole pixels. */
+function spriteY(name: string): number {
+  const [sprite, , y] = drawn(name).find((c) => c.name === 'drawImage')!.args as unknown as [{ height: number }, number, number];
+  return y + sprite.height / 2;
+}
+/** How far whole pixels can put a sprite off its true height. */
+const SNAP = 0.5;
+
 const HUD = (): number => (g.config() as { hudHeight: number }).hudHeight;
 
 describe('a shot in flight', () => {
@@ -79,18 +88,15 @@ describe('a shot in flight', () => {
       const p = hero(kind);
       const { shots, draw } = fire();
       expect(shots.length).toBeGreaterThan(0);
-      const drawnY = (): number => {
-        const at = drawn(draw).find((c) => c.name === 'translate');
-        return at!.args[1]! - HUD();
-      };
+      const drawnY = (): number => spriteY(draw) - HUD();
       const shot = shots[0]!;
       const above = shot.y - drawnY();
       expect(above, 'at the muzzle').toBeGreaterThan(weaponHeight(kind as 'archer') * 0.6);
-      expect(above).toBeLessThanOrEqual(weaponHeight(kind as 'archer'));
+      expect(above).toBeLessThanOrEqual(weaponHeight(kind as 'archer') + SNAP);
       expect(Math.abs(shot.y - p.y), 'the shot itself never moved off its line').toBeLessThan(40);
       stepPast(Math.ceil(SETTLE_SECS * ONE_SECOND) + 1);
       expect(shots[0], 'still flying').toBe(shot);
-      expect(drawnY()).toBeCloseTo(shot.y, 5);
+      expect(Math.abs(drawnY() - shot.y)).toBeLessThanOrEqual(SNAP);
     });
   }
 });
@@ -107,7 +113,7 @@ describe('a fire arrow leaving the bow', () => {
       const before = g.counts().particles;
       stepPast(1);
       if (g.counts().particles === before) continue;
-      const shaft = drawn('arrows').find((c) => c.name === 'translate')!.args[1]!;
+      const shaft = spriteY('arrows');
       // The newest flame, a stamp drawn by its corner.
       const [stamp, x, y] = drawn('particles').filter((c) => c.name === 'drawImage').at(-1)!.args as unknown as
         [{ width: number; height: number }, number, number];
@@ -120,7 +126,13 @@ describe('a fire arrow leaving the bow', () => {
 });
 
 describe('what goes over a body covers it', () => {
-  const ellipseOf = (log: Call[]): readonly number[] => log.find((c) => c.name === 'ellipse')!.args;
+  /** The rows the ice covers, from the body's origin at `y`: its picture, less the frame round it. */
+  function iceRows(log: Call[], y: number): { top: number; bottom: number } {
+    // The ice is the last thing drawn over the body.
+    const [sprite, , at] = log.filter((c) => c.name === 'drawImage').at(-1)!.args as unknown as [{ height: number }, number, number];
+    const top = at - HUD() - y;
+    return { top: top + ICE_PAD, bottom: top + sprite.height - ICE_PAD };
+  }
 
   interface Foe { x: number; y: number; frozenTimer: number; heldTimer: number; white?: boolean }
 
@@ -146,13 +158,9 @@ describe('what goes over a body covers it', () => {
     it(`ice on a ${name} reaches from its head to its feet`, () => {
       const foe = alone(list, spawn);
       foe.frozenTimer = 2;
-      const log = drawn('foes');
-      // The ice is the last thing drawn over the body.
-      const last = (call: string) => log.filter((c) => c.name === call).at(-1)!.args;
-      const cy = last('translate')[1]! - HUD() - foe.y;
-      const ry = last('ellipse')[3]!;
-      expect(cy - ry).toBeCloseTo(top, 0);
-      expect(cy + ry).toBeCloseTo(bottom, 0);
+      const ice = iceRows(drawn('foes'), foe.y);
+      expect(Math.abs(ice.top - top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(ice.bottom - bottom)).toBeLessThanOrEqual(1);
     });
   }
 
@@ -164,13 +172,16 @@ describe('what goes over a body covers it', () => {
 
   for (const kind of ['archer', 'wizard', 'knight', 'ranger', 'sapper'] as const) {
     it(`ice and poison on the ${kind} are as tall as the drawn hero`, () => {
-      hero(kind);
-      const { rx, ry } = heroBox(kind);
-      const ice = ellipseOf(drawn('frozenPlayer'));
-      expect(ice[2]).toBeGreaterThan(rx);
-      expect(ice[3]).toBeGreaterThan(ry);
-      const venom = ellipseOf(drawn('poisonedPlayer'));
-      expect(venom.slice(1, 4)).toEqual([heroBox(kind).cy, rx, ry]);
+      const { y } = hero(kind);
+      const { cy, ry } = heroBox(kind);
+      const ice = iceRows(drawn('frozenPlayer'), y);
+      expect(ice.top).toBeLessThan(cy - ry);
+      expect(ice.bottom).toBeGreaterThan(cy + ry);
+      // The haze is the first shape filled, the bubbles come after it.
+      const log = drawn('poisonedPlayer');
+      const haze = log.slice(0, log.findIndex((c) => c.name === 'fill')).filter((c) => c.name === 'rect').map((c) => c.args[1]! - HUD() - y);
+      expect(Math.abs(Math.min(...haze) - (cy - ry))).toBeLessThanOrEqual(3);
+      expect(Math.abs(Math.max(...haze) + 2 - (cy + ry))).toBeLessThanOrEqual(3);
     });
   }
 
@@ -226,5 +237,22 @@ describe('out of ammunition', () => {
     expect(reachAcross(), 'mid-release').toBeGreaterThan(10);
     stepPast(ONE_SECOND);
     expect(reachAcross(), 'after it').toBeLessThan(6);
+  });
+});
+
+describe('the reticle', () => {
+  it.each(['archer', 'wizard', 'knight', 'ranger', 'sapper'])('of the %s is drawn on the point the shot goes to', (kind) => {
+    hero(kind);
+    const at = g.reticleAt() as { x: number; y: number };
+    const log = drawn('reticle');
+    expect(log.find((c) => c.name === 'translate')!.args).toEqual([Math.round(at.x), Math.round(at.y)]);
+    expect(log.some((c) => c.name === 'rect')).toBe(true);
+  });
+
+  it('of the sapper shows the reach his bomb has', () => {
+    hero('sapper');
+    const reach = (g.config() as { dynamiteBlastRadius: number }).dynamiteBlastRadius;
+    const xs = drawn('reticle').filter((c) => c.name === 'rect').map((c) => c.args[0]! + c.args[2]!);
+    expect(Math.max(...xs)).toBe(reach);
   });
 });

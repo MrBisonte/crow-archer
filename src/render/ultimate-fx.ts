@@ -33,6 +33,7 @@
  * impact points ARROW RAIN computed. A painter that derived its own would be
  * free to draw a promise the game does not keep.
  */
+import { arcPoints, blocks, dashed, type Pt } from './cell-plot';
 import { clamp01, stamps } from './stamps';
 
 /**
@@ -69,6 +70,10 @@ function groundEllipse(
   ctx.beginPath();
   ctx.ellipse(x, y, r, r * GROUND_SQUASH, 0, 0, TAU);
 }
+
+/** The points of the same ellipse, its marks two cells wide and ending on `r`. */
+const groundRing = (x: number, y: number, r: number): Pt[] =>
+  arcPoints(0, 0, Math.max(1, r - 1)).map((p) => ({ x: x + p.x, y: y + p.y * GROUND_SQUASH }));
 
 // ── The commit beat, shared by all ten ───────────────────────────────────────
 
@@ -218,13 +223,7 @@ export function paintUltimateCharge(ctx: CanvasRenderingContext2D, p: UltimateCh
   groundEllipse(ctx, p.x, p.y + 6, p.reach);
   ctx.fill();
   ctx.globalAlpha = 0.45 + 0.5 * burnt;
-  ctx.strokeStyle = ULTIMATE_GOLD.bright;
-  ctx.lineWidth = 2;
-  ctx.setLineDash([9, 7]);
-  ctx.lineDashOffset = -p.t * 22;
-  groundEllipse(ctx, p.x, p.y + 6, p.reach);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  blocks(ctx, dashed(groundRing(p.x, p.y + 6, p.reach), 6, 5, p.t * 15), 2, ULTIMATE_GOLD.bright);
   ctx.globalAlpha = 1;
 
   // The body. Banded and bolted, and NOT round: the sapper's own bomb is a
@@ -816,22 +815,15 @@ export function paintLeapArc(
 ): void {
   ctx.save();
   ctx.globalAlpha = 0.75;
-  ctx.strokeStyle = ULTIMATE_GOLD.bright;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([4, 5]);
-  ctx.lineDashOffset = -t * 26;
-  ctx.beginPath();
-  for (let k = 0; k <= 1.001; k += 0.04) {
-    const px = x0 + (x1 - x0) * k;
-    const py = y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lift;
-    if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-  }
-  ctx.stroke();
-  ctx.setLineDash([]);
+  const steps = Math.max(1, Math.ceil((Math.hypot(x1 - x0, y1 - y0) + 2 * Math.abs(lift)) / 1.5));
+  const arc = Array.from({ length: steps + 1 }, (_, i) => {
+    const k = i / steps;
+    return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lift };
+  });
+  blocks(ctx, dashed(arc, 4, 4, t * 17), 2, ULTIMATE_GOLD.bright);
   // The ground he is coming down on, at the reach the landing will damage.
   ctx.globalAlpha = 0.5;
-  groundEllipse(ctx, x1, y1 + 6, radius);
-  ctx.stroke();
+  blocks(ctx, groundRing(x1, y1 + 6, radius), 2, ULTIMATE_GOLD.bright);
   ctx.restore();
 }
 

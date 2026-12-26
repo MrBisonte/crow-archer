@@ -21,6 +21,7 @@ import { DEFAULT_NAME } from './lobby-menu';
 import { paintFrame, paintNotice, type Screen } from './lobby-screen';
 import { someoneJoined } from './lobby-state';
 import type { MatchCue } from './match-cues';
+import type { WeatherSetting } from './weather-setting';
 import { MatchView, type AimInput } from './match-view';
 
 /** Remembered display name. Per-profile naming is a later phase. */
@@ -57,6 +58,7 @@ async function copyInvite(code: RoomCode): Promise<string> {
 export class MultiplayerSession {
   readonly #canvas: HTMLCanvasElement;
   readonly #play: (cue: SessionCue) => void;
+  readonly #weather: WeatherSetting;
   readonly #connectTo: (options: WsTransportOptions) => Transport;
   #transport: Transport | null = null;
   #controller: LobbyController | null = null;
@@ -69,18 +71,21 @@ export class MultiplayerSession {
   #room: RoomCode | null;
 
   /**
-   * `play` makes a cue heard. `connectTo` makes the connection, so a test can
+   * `play` makes a cue heard. `weather` is the player's choice for the match
+   * to draw. `connectTo` makes the connection, so a test can
    * hand over one with no socket.
    */
   constructor(
     canvas: HTMLCanvasElement,
     invited: RoomCode | null,
     play: (cue: SessionCue) => void,
+    weather: WeatherSetting,
     connectTo = (options: WsTransportOptions): Transport => new WsTransport(options),
   ) {
     this.#canvas = canvas;
     this.#room = invited;
     this.#play = play;
+    this.#weather = weather;
     this.#connectTo = connectTo;
   }
 
@@ -240,6 +245,7 @@ export class MultiplayerSession {
       starts: started.starts,
       mode: started.mode,
       mapKind: started.mapKind,
+      weather: this.#weather,
       win: started.win,
       seed: started.seed,
       you: this.#controller?.state.userSlot ?? 0,
