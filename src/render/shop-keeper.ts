@@ -13,7 +13,7 @@ import {
 } from './shop-keeper-art';
 import { PER_BOARD } from './shop-layout';
 import { disc } from './shop-room';
-import type { ShopMoment, StallView } from './shop-words';
+import type { ShopMoment, ShopView } from '../ui/shop-view';
 
 // ── What the merchant does ───────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ const BREATH_SECS = 3, BLINK_EVERY = 4.1, BLINK_SECS = 0.14;
 const REACT_SECS = 0.4, REACT_CELLS = 3;
 
 /** Where the merchant looks: at the hero when there is a question, at the player in a greeting, else at the picked item. */
-function lookOf(view: StallView): Look {
+function lookOf(view: ShopView): Look {
   if (view.reset === 'armed') return { x: -1, y: 1 };
   if (view.moment?.kind === 'arrived') return { x: 0, y: 0 };
   return { x: view.cursor % PER_BOARD === PER_BOARD - 1 ? 0 : -1, y: view.cursor < PER_BOARD ? -1 : 1 };
@@ -47,7 +47,7 @@ function reaction(moment: ShopMoment, now: number): { readonly dx: number; reado
 }
 
 /** The merchant at `now` seconds. */
-export function keeperPose(view: StallView, now: number): KeeperPose {
+export function keeperPose(view: ShopView, now: number): KeeperPose {
   const breath = Math.sin((now / BREATH_SECS) * Math.PI * 2) > 0 ? 1 : 0;
   const moved = view.moment ? reaction(view.moment, now) : null;
   return {

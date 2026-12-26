@@ -8,7 +8,7 @@
  */
 
 import type { CharacterKind } from '../net/protocol';
-import type { ShopRow, ShopTarget } from '../ui/shop-view';
+import type { ShopRow, ShopTarget, ShopView } from '../ui/shop-view';
 import { drawCharacter, heroBox } from './characters';
 import { GOLD, WOOD, tonesOf, type Form, type Tones } from './lit-form';
 import { memoBy } from './paint-kit';
@@ -22,9 +22,7 @@ import {
   middle, slotRect, tagRect, targetAt, type Rect,
 } from './shop-layout';
 import { CANDLE, disc, fill, flickerAt, lightCanvas, paintCoins, paintSkull, roomCanvas } from './shop-room';
-import { LINE_LETTERS, speech, wrapWords, type StallView } from './shop-words';
-
-export type { ShopMoment, StallView } from './shop-words';
+import { LINE_LETTERS, speech, wrapWords } from './shop-words';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -108,7 +106,7 @@ function arrow(ctx: Ctx, x: number, y: number, way: -1 | 1): void {
 }
 
 /** The hero's name between the two arrows, and the purse. */
-function paintSign(ctx: Ctx, view: StallView): void {
+function paintSign(ctx: Ctx, view: ShopView): void {
   const { x } = middle(SIGN);
   panel(ctx, SIGN, WOODEN);
   for (const [at, way] of [[PREV_HERO, -1], [NEXT_HERO, 1]] as const) arrow(ctx, middle(at).x, middle(at).y, way);
@@ -136,7 +134,7 @@ function paintLevels(ctx: Ctx, row: ShopRow, x: number, y: number): void {
 }
 
 /** The card of the picked item: its name, what it does, now and next, its levels, its price. */
-function paintCard(ctx: Ctx, view: StallView): void {
+function paintCard(ctx: Ctx, view: ShopView): void {
   const row = view.rows[view.cursor];
   panel(ctx, CARD, PARCHMENT);
   if (!row) return;
@@ -163,7 +161,7 @@ function paintFigures(ctx: Ctx, row: ShopRow, x: number, y: number): void {
 }
 
 /** What the merchant says, in a bubble that points at them. */
-function paintBubble(ctx: Ctx, view: StallView, loopT: number): void {
+function paintBubble(ctx: Ctx, view: ShopView, loopT: number): void {
   const { x, y } = middle(BUBBLE), foot = BUBBLE.y + BUBBLE.h;
   panel(ctx, BUBBLE, { face: PAPER_LIT, lit: '#FFFFFF', dark: PAPER });
   box(ctx, x - 6, foot - 1, 12, 2, EDGE);
@@ -220,7 +218,7 @@ const hoard: Form = (u, v) => {
 const openChest: Form = frontOf(chestBox(FULL_CHEST), hoard, placed(block(19, 5, 3, 4, tonesOf('#4E2C14')), 0, -13));
 
 /** The chest for each answer the reset can give: open while the merchant waits for one. */
-const chestGrid = memoBy((reset: StallView['reset']) => reset, (reset: StallView['reset']): PixelGrid => {
+const chestGrid = memoBy((reset: ShopView['reset']) => reset, (reset: ShopView['reset']): PixelGrid => {
   switch (reset) {
     case 'armed': return drawnForm(openChest, CHEST_SIDE);
     case 'nothingToReset': return drawnForm(shutChest(EMPTY_CHEST), CHEST_SIDE);
@@ -229,14 +227,14 @@ const chestGrid = memoBy((reset: StallView['reset']) => reset, (reset: StallView
   }
 });
 
-function paintChest(g: Ctx, reset: StallView['reset']): void {
+function paintChest(g: Ctx, reset: ShopView['reset']): void {
   g.drawImage(spriteCanvas(`stall|chest|${reset}`, chestGrid(reset), CHEST_SIDE, CHEST_SIDE), middle(CHEST).x - CHEST_SIDE / 2, CHEST.y);
 }
 
-const RESET_COLOUR: Readonly<Record<StallView['reset'], string>> = { open: GOLD_WORD, armed: '#FFFFFF', tooPoor: '#FF7A6A', nothingToReset: '#A9A6B8' };
+const RESET_COLOUR: Readonly<Record<ShopView['reset'], string>> = { open: GOLD_WORD, armed: '#FFFFFF', tooPoor: '#FF7A6A', nothingToReset: '#A9A6B8' };
 
 /** The words under the chest. */
-function paintResetWords(ctx: Ctx, view: StallView): void {
+function paintResetWords(ctx: Ctx, view: ShopView): void {
   const { x } = middle(CHEST), colour = RESET_COLOUR[view.reset];
   keyAndWords(ctx, 'R', view.reset === 'armed' ? 'SURE?' : 'RESET', x, CHEST.y + 49, colour);
   price(ctx, `${view.resetCost}`, x, CHEST.y + 61, SMALLEST_WORDS, colour);
@@ -273,7 +271,7 @@ const TAG_FACE: Readonly<Record<ShopRow['state'], readonly [string, string]>> = 
 const LIFT = 4;
 
 /** One thing on the shelf: its picture, lifted when picked, and its tag with a stud for each level. */
-function paintItem(g: Ctx, row: ShopRow, index: number, view: StallView): void {
+function paintItem(g: Ctx, row: ShopRow, index: number, view: ShopView): void {
   const slot = slotRect(index), tag = tagRect(index), x = slot.x + slot.w / 2, picked = index === view.cursor;
   if (picked) paintGlow(g, x, slot.y + 25);
   const art = artOf(row.id, view.hero), stands = slot.y + SLOT_BOARD - footOf(art);
@@ -290,7 +288,7 @@ function paintItem(g: Ctx, row: ShopRow, index: number, view: StallView): void {
 }
 
 /** The prices, over the tags. */
-function paintPrices(ctx: Ctx, view: StallView): void {
+function paintPrices(ctx: Ctx, view: ShopView): void {
   view.rows.forEach((row, index) => {
     const tag = tagRect(index), { x } = middle(tag), y = tag.y + 6.5;
     if (row.cost === null) say(ctx, 'FULL', x, y, SMALLEST_WORDS, INK);
@@ -334,7 +332,7 @@ function paintFires(g: Ctx, loopT: number): void {
 }
 
 /** Everything the lamp shines on. */
-function paintScene(g: Ctx, view: StallView, loopT: number): void {
+function paintScene(g: Ctx, view: ShopView, loopT: number): void {
   g.drawImage(roomCanvas(), 0, 0);
   view.rows.forEach((row, index) => paintItem(g, row, index, view));
   paintKeeper(g, KEEPER.x, KEEPER.y, keeperPose(view, loopT));
@@ -355,7 +353,7 @@ function paintScene(g: Ctx, view: StallView, loopT: number): void {
  * breath, the lamp and the hero's idle run on it, and `view.moment` is read
  * against it. The context comes back as it was given.
  */
-export function paintStall(ctx: Ctx, view: StallView, loopT: number): void {
+export function paintStall(ctx: Ctx, view: ShopView, loopT: number): void {
   const canvas = sceneCanvas(), g = canvas.getContext('2d');
   if (!g) return;
   paintScene(g, view, loopT);
@@ -372,6 +370,6 @@ export function paintStall(ctx: Ctx, view: StallView, loopT: number): void {
 }
 
 /** What a click at a canvas pixel hits, null for nothing. */
-export function stallTargetAt(x: number, y: number, view: StallView): ShopTarget | null {
+export function stallTargetAt(x: number, y: number, view: ShopView): ShopTarget | null {
   return targetAt(x / CELL, y / CELL, view.rows.length);
 }

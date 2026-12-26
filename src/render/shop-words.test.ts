@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
-import type { ShopRowId } from '../ui/shop-view';
-import { LINE_LETTERS, MOST_LINES, WORD_SECS, itemLine, speech, wrapWords, type StallView } from './shop-words';
+import type { ShopRowId, ShopView } from '../ui/shop-view';
+import { LINE_LETTERS, MOST_LINES, WORD_SECS, itemLine, speech, wrapWords } from './shop-words';
 import { stallView } from './shop-testkit';
 
-const lines = (view: StallView, now = 0): string[] => wrapWords(speech(view, now), LINE_LETTERS);
+const lines = (view: ShopView, now = 0): string[] => wrapWords(speech(view, now), LINE_LETTERS);
 const fits = (said: string[]): void => {
   expect(said.length, said.join('/')).toBeLessThanOrEqual(MOST_LINES);
   for (const line of said) expect(line.length, line).toBeLessThanOrEqual(LINE_LETTERS);
@@ -48,8 +48,9 @@ describe('the merchant', () => {
     const view = stallView('knight', { reset: 'armed', resetReturns: 424, moment: { kind: 'bought', at: 0 } });
     expect(speech(view, 0)).toBe('424 feathers back. I keep 10. Sure?');
     fits(lines(view));
-    const { resetReturns: _, ...without } = view;
-    fits(lines(without));
+    const poorer = stallView('knight', { reset: 'armed', resetReturns: -5 });
+    expect(speech(poorer, 0)).toContain('costs you 5 more');
+    fits(lines(poorer));
   });
 
   it('speaks of the thing the hero sees', () => {

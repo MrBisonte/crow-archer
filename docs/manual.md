@@ -300,8 +300,8 @@ flowchart LR
 |--------|-------------|
 | **FORESHADOW** | Sky tint darkens and banners appear at kill milestones leading up to the boss |
 | **STREAK** | Announcer chain: Double Kill, Multi Kill, Mega Kill, Ultra Kill, Monster Kill |
-| **FEATHERS** | Meta-currency earned from kills, persisted in `localStorage`. Spend on the upgrade tree (`src/sim/upgrades.ts`) in the inventory screen: arrow capacity, HP, pitchfork range, move speed, tool capacity, arrows per pickup, a feather bounty, and a shield on every run |
-| **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. See [Talents](talents.md) |
+| **FEATHERS** | Meta-currency earned from kills, persisted in `localStorage`. One purse for all heroes, spent on levels that belong to one hero (`src/sim/upgrades.ts`). [Which rows each hero is sold](talents.md#the-upgrades-beside-them) |
+| **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. LAST STAND, a path beside every tree, survives one killing hit per stage. See [Talents](talents.md) |
 | **BESTS** | The best score on each mode, persisted in `localStorage` (`src/sim/best-scores.ts`) and shown on both end screens. The game-over screen also shows the feathers the run earned and how much health the boss had left |
 | **HANDICAP** | Rubber-bands crow speed and drop rate against the player's health. `CONFIG.handicap` (0 to 100) is set by the difficulty rung, and is 0 -- inert -- on NIGHTMARE |
 | **BOUNTIES** | Two goals on offer at a time, in a new order each run (`src/sim/bounties.ts`): kill streaks for every hero, and for the archer and the ranger a kill from 15 tiles away or with a ricochet. Each pays a shield or ammunition the hero can use |

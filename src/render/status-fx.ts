@@ -1,6 +1,6 @@
 /**
  * What a body carries, and what an area effect leaves, in cells: the shield's
- * halo, ice, poison, and the ring that shows how far a blast reached.
+ * halo, LAST STAND, ice, poison, and the ring that shows how far a blast reached.
  *
  * Every size comes from the caller, which reads it off the body or off the
  * figure the damage used. Single player and a match draw from here.
@@ -59,6 +59,32 @@ export function paintHalo(ctx: CanvasRenderingContext2D, x: number, y: number, r
     blocks(ctx, pts.slice(i, i + glint), 2, GOLD_LIT);
   }
   ctx.globalAlpha = alpha;
+}
+
+// ── Last Stand ───────────────────────────────────────────────────────────────
+
+const STAND_RED = '#FF5A4A', STAND_DEEP = '#8A1E22', STAND_LIT = '#FFE9D0';
+/** Outside the shield's halo and the knight's two rings. */
+const SURGE_R = 33, SAFE_R = 38;
+/** The safe ring blinks for this long before it goes, in seconds. */
+const SAFE_WARNING = 0.5;
+
+/** What is left of a LAST STAND. */
+export interface StandPose {
+  /** The share of the surge still to run, 0 to 1. */
+  readonly surge: number;
+  /** Seconds in which nothing hurts. */
+  readonly safe: number;
+}
+
+/** A red ring that empties with the surge, and a pale one outside it while nothing hurts. */
+export function paintStand(ctx: CanvasRenderingContext2D, x: number, y: number, pose: StandPose): void {
+  if (pose.surge > 0) {
+    blocks(ctx, arcPoints(x, y, SURGE_R), 2, STAND_DEEP);
+    blocks(ctx, arcPoints(x, y, SURGE_R, -TAU / 4, -TAU / 4 + TAU * clamp01(pose.surge)), 3, STAND_RED);
+  }
+  const lit = pose.safe > SAFE_WARNING || Math.floor(pose.safe * 12) % 2 === 1;
+  if (pose.safe > 0 && lit) blocks(ctx, arcPoints(x, y, SAFE_R), 3, STAND_LIT);
 }
 
 // ── Ice ──────────────────────────────────────────────────────────────────────

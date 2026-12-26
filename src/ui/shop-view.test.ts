@@ -4,7 +4,7 @@ import { NO_UPGRADES, rowsFor } from '../sim/upgrades';
 import { shopView, type ShopInput } from './shop-view';
 
 const input = (over: Partial<ShopInput> = {}): ShopInput => ({
-  hero: 'knight', cursor: 4, pressed: 'no',
+  hero: 'knight', cursor: 4, pressed: 'no', moment: null,
   progress: { feathers: 6, levels: NO_UPGRADES },
   baseOf: (id) => (id === 'plume' ? 1 : id === 'spearRest' ? 1 : 10),
   ...over,
@@ -29,6 +29,14 @@ describe('the shop view', () => {
     expect(row({}, 'whirlRest').state).toBe('tooPoor');
     const full = { feathers: 99, levels: { ...NO_UPGRADES, ward: 1 } };
     expect(row({ progress: full }, 'ward')).toMatchObject({ state: 'maxed', cost: null, next: null, now: 'shield' });
+  });
+
+  it('says what a reset puts in the wallet, with the price taken off', () => {
+    const returns = (feathers: number, levels: Partial<typeof NO_UPGRADES>) =>
+      shopView(input({ progress: { feathers, levels: { ...NO_UPGRADES, ...levels } } })).resetReturns;
+    expect(returns(0, { hp: 2 })).toBe(18);
+    expect(returns(20, { spearRest: 1 })).toBe(-5);
+    expect(returns(0, { spearRest: 1 })).toBe(0);
   });
 
   it('asks twice before a reset, and only when there is one to do', () => {

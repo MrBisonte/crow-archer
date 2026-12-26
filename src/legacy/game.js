@@ -53,22 +53,24 @@ import { Hitstop } from '../sim/hitstop';
 import { log, attachToEvents } from '../sim/log';
 import { SPANS, countingContext, trace } from '../render/trace';
 import { DEFAULT_POP, panelAt, panelSlots } from '../render/panel-row';
-import { listRows, rowAt } from '../render/list-rows';
+import { listRows } from '../render/list-rows';
 import {
   featherYield, perkHeld, purchase, resetHero, rowsFor, shopSaveFrom, statValue,
 } from '../sim/upgrades';
 import { shopView } from '../ui/shop-view';
 import { CHARACTERS } from '../net/protocol';
 import {
-  CAPSTONE_RANK, CHAR_TREES, LAST_STAND, RANK_THRESHOLDS,
+  CAPSTONE_RANK, CHAR_TREES, RANK_THRESHOLDS,
   masteryAfter, purchaseTalent, rankOf, resetTalents, riteEligible, talentHeld, talentValue,
   anyAffordable, bossMastery, clampCursor, masteryAvailable,
-  talentBankFrom, talentLevel, talentResetCost, talentsOf, tierOpenAt,
+  talentBankFrom, talentLevel, talentsOf,
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
 import { StaticTileLayer, AnimatedTileOverlay, TILE_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
+import { paintTalentScreen, talentTargetAt } from '../render/talent-screen';
+import { talentView } from '../ui/talent-view';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
 import { paintUltimateIcon } from '../render/ultimate-icon-paint';
@@ -138,7 +140,7 @@ import { paintPatch } from '../render/ground-fire';
 import { arcPoints, blocks, square } from '../render/cell-plot';
 import { paintWeather } from '../render/weather';
 import { crossPoints, paintAimLine, paintReach, paintRefusal, paintReticle } from '../render/aim-marks';
-import { paintHalo, paintIce, paintShockRing, paintVenom } from '../render/status-fx';
+import { paintHalo, paintIce, paintShockRing, paintStand, paintVenom } from '../render/status-fx';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
@@ -2442,6 +2444,7 @@ function resetInv() {
 
 function transitionTo(next) {
   if (next !== 'inventory' && next !== 'talents') shopHero = null;
+  if (next === 'inventory') FEATHERS.arrive();
   if (next === 'controls') controlsFrom = appState;
   const prev = appState;
   appState = next;
@@ -2959,10 +2962,10 @@ let cursorStyle = 'crosshair';
 /** Whether the pointer is over something a click would act on. */
 function _overClickable() {
   if (appState === 'multiplayer') return multiplayerSession?.clickable(mouse.x, mouse.y) ?? false;
-  // The talent tree is a list rather than a panel row, so it answers through
-  // its own hit test. Same rule either way: the rects the draw used.
+  // The talents answer through their own hit test. Same rule either way: the
+  // boxes the draw used.
   if (appState === 'talents') {
-    return rowAt(talentTreeLayout().rows, mouse.x, mouse.y) !== null;
+    return talentTargetAt(mouse.x, mouse.y, CONFIG.canvasW, talentShopView()) !== null;
   }
   const layout = appState === 'charselect' ? charSelectLayout()
     : appState === 'chooser' && chooser !== null ? chooserLayout()
@@ -4574,7 +4577,7 @@ function installInput() {
     if (appState === 'charselect') { _clickCharSelect(e); return; }
     if (appState === 'multiplayer') { _clickMultiplayer(e); return; }
     if (appState === 'chooser') { _clickChooser(e); return; }
-    if (appState === 'talents') { _clickTalentTree(e); return; }
+    if (appState === 'talents') { _clickTalentTree(_canvasPoint(e)); return; }
     if (appState !== 'controls') return;
     const r  = canvas.getBoundingClientRect();
     const cy = (e.clientY - r.top) * (CONFIG.canvasH / r.height);
@@ -11684,7 +11687,7 @@ function stepShopHero(dir) {
   if (inCeremony()) return;
   const at = CHARACTERS.indexOf(shopChar());
   shopHero = CHARACTERS[(at + dir + CHARACTERS.length) % CHARACTERS.length];
-  FEATHERS.disarm(); TALENTS.disarm();
+  FEATHERS.arrive(); TALENTS.disarm();
 }
 
 /**
@@ -11728,6 +11731,8 @@ const FEATHERS = (() => {
   let _cursor   = 0;
   /** @type {'once' | 'no'} whether the reset was pressed once already */
   let _pressed  = 'no';
+  /** @type {import('../ui/shop-view').ShopMoment | null} what the merchant reacts to */
+  let _moment   = null;
 
   function _save() {
     try { localStorage.setItem(FEATHERS_LS_KEY, JSON.stringify({ feathers: _feathers, heroes: _heroes })); } catch (_) {}
@@ -11799,7 +11804,12 @@ const FEATHERS = (() => {
     applyPurchases();
   }
 
-  function disarm() { _pressed = 'no'; }
+  /** Forgets a reset that was pressed only once, and what happened before it. */
+  function disarm() { _pressed = 'no'; _moment = null; }
+  /** @param {import('../ui/shop-view').ShopMoment['kind']} kind */
+  function _happened(kind) { disarm(); _moment = { kind, at: loopT }; }
+  /** A hero walked up: the screen opened, or shows another one. */
+  function arrive() { _happened('arrived'); }
 
   function setCursor(i) { _cursor = i; disarm(); }
   function moveCursor(dir) {
@@ -11808,26 +11818,26 @@ const FEATHERS = (() => {
   }
 
   function buyCurrent() {
-    disarm();
     const result = purchase(_progress(), rowsFor(shopChar())[_cursor]);
     if (result.kind === 'bought') _take(result.progress);
+    _happened(result.kind === 'bought' ? 'bought' : 'refused');
     return result.kind === 'bought';
   }
 
   /** The first press asks, the second hands the hero's feathers back. */
   function pressReset() {
     const result = resetHero(_progress());
-    if (result.kind !== 'reset') return;
-    if (_pressed === 'no') { _pressed = 'once'; return; }
-    disarm();
+    if (result.kind !== 'reset') { _happened('refused'); return; }
+    if (_pressed === 'no') { disarm(); _pressed = 'once'; return; }
     _take(result.progress);
+    _happened('reset');
   }
 
   /** What the shop screen shows. */
   function view() {
     const hero = shopChar();
     return shopView({
-      hero, progress: _progress(), cursor: _cursor, pressed: _pressed,
+      hero, progress: _progress(), cursor: _cursor, pressed: _pressed, moment: _moment,
       baseOf: (id) => shopBase(id, hero),
     });
   }
@@ -11871,7 +11881,7 @@ const FEATHERS = (() => {
       + '    [TAB]  TALENTS    [B]  BACK', CONFIG.canvasW / 2, CONFIG.canvasH - 22);
   }
 
-  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, disarm, view, draw };
+  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view, draw };
 })();
 
 // ── HANDICAP: configurable rubber-band difficulty (0 = off, 100 = full) ───────
@@ -12011,11 +12021,8 @@ const TALENTS = (() => {
     if (result.kind === 'reset') { _own(shopChar(), result.state); _save(); }
   }
 
-  /** What the reset key costs and says. */
-  function reset() {
-    const { kind } = resetTalents(CHAR_TREES[shopChar()], shown());
-    return { cost: talentResetCost(shown().resets), words: RESET_WORDS[kind !== 'reset' ? kind : _pressed === 'once' ? 'armed' : 'open'] };
-  }
+  /** Whether the reset was pressed once already. */
+  function pressed() { return _pressed; }
 
   /** The last purchase attempt, or null. The screen reads its `kind`. */
   function lastBuy() { return _lastBuy; }
@@ -12168,7 +12175,7 @@ const TALENTS = (() => {
     init, state, award, awardBoss, purse, buy, grant, grantMastery,
     resetRun, sealCapstone, capstoneActive,
     stat, held, level, stormCooldown, applyToRun, shown,
-    cursor, moveCursor, setCursor, buyCurrent, lastBuy, pressReset, reset, disarm,
+    cursor, moveCursor, setCursor, buyCurrent, lastBuy, pressReset, pressed, disarm,
   };
 })();
 
@@ -16100,47 +16107,33 @@ function _clickChooser(e) {
   chooser.cursor = hit;
 }
 
-/**
- * Where the talent shop's rows and its rite footer sit.
- *
- * One function, read by the draw and by the click handler, for the reason
- * `charSelectLayout` gives: a rect computed twice is a rect that drifts.
- */
-function talentTreeLayout() {
-  const H = CONFIG.canvasH;
-  const hintY = H - 34;
-  // The rite footer is a fixed block, so the rows take what is left above it
-  // rather than the footer taking what the rows leave.
-  const riteY = hintY - 86;
-  return {
-    hintY, riteY,
-    cursor: TALENTS.cursor(),
-    rows: _shopRows(talentsOf(CHAR_TREES[shopChar()]).length, {
-      top: Math.round(H * 0.185),
-      bottom: riteY - 26,
-      // Taller than an upgrade row: a talent carries a sigil, a kind, a tier
-      // and a description where an upgrade carries a label and a line.
-      maxPitch: 116, maxBandH: 104,
-    }),
-  };
+/** The talents as the screen shows them. */
+function talentShopView() {
+  return talentView({
+    hero: shopChar(), state: TALENTS.shown(), cursor: TALENTS.cursor(),
+    visit: inCeremony() ? 'ceremony' : 'shop', pressed: TALENTS.pressed(),
+  });
 }
+
+/** Dark enough for the paper card the note is written on. */
+const NOTE_INK = { done: '#1E5A24', nothing: '#7A4E00', refused: '#9A2A10' };
 
 /** What the shop should say about the last thing the player tried to buy. */
 function _talentBuyNote(result) {
   if (result === null) return null;
   switch (result.kind) {
-    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: '#39FF14' };
-    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: '#FFB400' };
+    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: NOTE_INK.done };
+    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: NOTE_INK.nothing };
     case 'tooPoor':    return {
-      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: '#C86A2A',
+      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: NOTE_INK.refused,
     };
-    case 'pathLocked': return { text: `FINISH ${result.needs} FIRST`, color: '#C86A2A' };
-    case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: '#39FF14' };
-    case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: '#FFB400' };
+    case 'pathLocked': return { text: `FINISH ${result.needs} FIRST`, color: NOTE_INK.refused };
+    case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: NOTE_INK.done };
+    case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: NOTE_INK.nothing };
     case 'tierLocked': return {
       text: `TIER LOCKED · MASTERY RANK ${TIER_ROMAN[result.rankNeeded] || result.rankNeeded}`
           + ` NEEDED, RANK ${TIER_ROMAN[result.rankHeld] || result.rankHeld || '—'} HELD`,
-      color: '#C86A2A',
+      color: NOTE_INK.refused,
     };
   }
   // Every kind the model returns is named above. A new one arriving silently
@@ -16148,155 +16141,36 @@ function _talentBuyNote(result) {
   throw new Error(`no shop note for purchase kind '${result.kind}'`);
 }
 
-/** How far along the mastery ladder this character is, in words. */
-function _masteryLine(points) {
-  const rank = rankOf(points);
-  if (rank >= RANK_THRESHOLDS.length) {
-    return `RANK ${TIER_ROMAN[rank] || rank} · EVERY TIER OPEN`;
-  }
-  const next = RANK_THRESHOLDS[rank];
-  return `RANK ${rank === 0 ? '—' : TIER_ROMAN[rank]}`
-       + ` · ${points}/${next} EARNED TOWARD RANK ${TIER_ROMAN[rank + 1]}`;
-}
-
-/**
- * One talent's row: sigil, name, what kind of thing it is, and its price.
- *
- * Coloured by kind, the same three colours the draft uses, so a player meets
- * a talent's colour here and recognises it when the chooser deals it.
- */
-function _drawTalentRow(row, spec, sel, mastery, purse) {
-  const look = TALENT_LOOK[spec.id], kind = TALENT_KINDS[look.kind];
-  const tierOpen = tierOpenAt(mastery, spec.tier);
-  const open = tierOpen;
-  const level = talentLevel(TALENTS.shown(), spec.id);
-  const maxed = level >= spec.costs.length;
-  const cost = maxed ? 0 : spec.costs[level];
-  // A locked row is dimmed rather than hidden: what you are climbing toward
-  // is the reason to climb. Dimmed, not unreadable — #5c6659 measured 3.3:1
-  // against black, under the 4.5 floor the screens playbook set, and a talent
-  // you cannot read yet is not a goal.
-  const tint = !open ? '#5c6b59' : sel ? kind.color : kind.dim;
-  const lockedInk = '#7a8877';
-
-  ctx.fillStyle = sel ? kind.bg : 'rgba(0,0,0,0)';
-  ctx.fillRect(row.x, row.y, row.w, row.h);
-  ctx.strokeStyle = tint; ctx.lineWidth = sel ? 1.5 : 1;
-  if (sel) { ctx.shadowColor = kind.color; ctx.shadowBlur = 12; }
-  ctx.strokeRect(row.x, row.y, row.w, row.h);
-  ctx.shadowBlur = 0;
-
-  const sigilBox = row.h;
-  paintTalentSigil(ctx, spec.id, {
-    x: row.x + sigilBox / 2, y: row.midY,
-    // Two thirds of the row. The chooser's picked panel draws its sigil at
-    // 74 px and this lands near it, so a talent looks the same size where you
-    // buy it as where you wake it.
-    size: Math.round(row.h * 0.64),
-    color: tint,
-    glow: sel ? 10 : 0,
-  });
-
-  const textX = row.x + sigilBox;
-  const rightX = row.x + row.w - 20;
-  const textW = rightX - textX - 150;
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = open ? (sel ? kind.color : '#8f9a8c') : lockedInk;
-  ctx.font = `${sel ? 19 : 17}px "Courier New",monospace`;
-  ctx.fillText(_fitText(spec.label, textW), textX, row.midY - 18);
-
-  ctx.font = '10px "Courier New",monospace';
-  ctx.fillStyle = PANEL_LABEL_COLOR;
-  ctx.fillText(`${kind.label} · TIER ${TIER_ROMAN[spec.tier]}`, textX, row.midY + 2);
-
-  ctx.font = '11.5px "Courier New",monospace';
-  ctx.fillStyle = open ? '#93a08f' : lockedInk;
-  ctx.fillText(_fitText(spec.desc, textW), textX, row.midY + 22);
-
-  // Price and ladder, right-aligned, on the same two lines as the name and
-  // the description so the eye reads across rather than hunting.
-  ctx.textAlign = 'right';
-  ctx.font = '13px "Courier New",monospace';
-  if (!tierOpen) {
-    ctx.fillStyle = '#C86A2A';
-    ctx.fillText(`LOCKED · RANK ${TIER_ROMAN[spec.tier - 1] || spec.tier - 1}`, rightX, row.midY - 18);
-  } else if (maxed) {
-    ctx.fillStyle = '#FFB400';
-    ctx.fillText('◆ MAXED', rightX, row.midY - 18);
-  } else {
-    ctx.fillStyle = purse >= cost ? '#8ED1FF' : '#31506b';
-    ctx.fillText(`${cost} MASTERY`, rightX, row.midY - 18);
-  }
-  _drawOwnedPips(rightX - 130, row.midY + 20, 130, level, spec.costs.length,
-    open ? (sel ? kind.color : '#5c6b59') : lockedInk);
-}
-
-/**
- * The talent shop: the one screen that spends feathers on a tree.
- *
- * `TALENTS.buy()` has enforced the mastery gate and the wallet since the model
- * landed, and until this screen there was no way to reach it but the console.
- */
+/** The talent shop: the one screen that spends mastery. */
 function drawTalentTree() {
-  const tree = CHAR_TREES[shopChar()];
-  const mastery = TALENTS.shown().mastery;
-  const purse = TALENTS.purse();
-  // Feathers are deliberately absent from this screen. They buy upgrades, and
-  // naming them here would invite the player to look for a price in the wrong
-  // currency.
-  _selectionScreenBackdrop(
-    inCeremony() ? '── SPEND WHAT THE FIGHT PAID ──' : `── ◄ ${shopChar().toUpperCase()} TALENTS ► ──`,
-    `${purse} MASTERY TO SPEND  ·  ${_masteryLine(mastery)}`);
-
-  const { rows, cursor, hintY, riteY } = talentTreeLayout();
-  talentsOf(tree).forEach((spec, i) => _drawTalentRow(rows[i], spec, i === cursor, mastery, purse));
-
-  // Under the last row rather than above the rite: a message about a purchase
-  // belongs beside the thing that was bought, and the rows are centred in
-  // their band, so the foot of the block moves with the tree's length.
-  const note = _talentBuyNote(TALENTS.lastBuy());
-  if (note !== null && rows.length > 0) {
-    const foot = rows[rows.length - 1];
-    ctx.textAlign = 'center'; ctx.font = '13px "Courier New",monospace';
-    ctx.fillStyle = note.color;
-    ctx.fillText(note.text, CONFIG.canvasW / 2, foot.y + foot.h + 32);
-  }
-
-  // The rite, which is earned and not bought — shown so the ladder has a
-  // visible top, and greyed until the rank that opens it.
-  const earned = riteEligible(mastery);
-  ctx.textAlign = 'center';
-  ctx.font = '11px "Courier New",monospace';
-  ctx.fillStyle = PANEL_LABEL_COLOR;
-  ctx.fillText(`THE RITE · MASTERY RANK ${TIER_ROMAN[CAPSTONE_RANK]} · EARNED, NEVER BOUGHT`,
-    CONFIG.canvasW / 2, riteY);
-  ctx.font = '15px "Courier New",monospace';
-  ctx.fillStyle = earned ? '#FFB400' : '#7a8877';
-  ctx.fillText(tree.capstones.map((c) => c.label).join('   ·   ') || 'NONE YET',
-    CONFIG.canvasW / 2, riteY + 24);
-
-  // The hint has to match what the keys actually do. Inside a ceremony the
-  // crossing to the upgrades is refused and [B] hands the run back, so
-  // advertising UPGRADES and BACK there would be the screen lying about
-  // itself.
-  ctx.font = '12px "Courier New",monospace'; ctx.fillStyle = '#6f8a6c';
-  ctx.fillText(inCeremony()
-    ? 'CLICK OR ↑ ↓  NAVIGATE    ENTER  TAKE IT    [B]  DONE'
-    : `← →  HERO    ↑ ↓  NAVIGATE    ENTER  BUY    [R]  ${TALENTS.reset().words} · ${TALENTS.reset().cost} MASTERY    [TAB]  UPGRADES    [B]  BACK`,
-    CONFIG.canvasW / 2, hintY);
+  paintTalentScreen(ctx, {
+    view: talentShopView(),
+    lookOf: (id) => {
+      const { kind, hook } = TALENT_LOOK[id];
+      return { color: TALENT_KINDS[kind].color, hook };
+    },
+    note: _talentBuyNote(TALENTS.lastBuy()),
+    secs: loopT,
+  });
 }
 
-/** Click a row to move to it; click the one you are on to buy it. The same
- *  two-gesture rule char select and the chooser use, over the same rects. */
-function _clickTalentTree(e) {
-  const at = _canvasPoint(e);
-  if (at === null) return;
-  const { rows, cursor } = talentTreeLayout();
-  const hit = rowAt(rows, at.x, at.y);
-  if (hit === null) return;
-  if (hit === cursor) { TALENTS.buyCurrent(); return; }
-  TALENTS.setCursor(hit);
+/** Leaves the talents: back to the run a boss interrupted, or to the pause menu. */
+function closeTalents() { if (inCeremony()) finishCeremony(); else transitionTo('paused'); }
+
+/** Click a talent to move to it, and the one you are on to buy it: the rule
+ *  char select and the chooser use. The rest of the screen answers at once. */
+function _clickTalentTree(at) {
+  const target = at && talentTargetAt(at.x, at.y, CONFIG.canvasW, talentShopView());
+  if (!target) return;
+  switch (target.kind) {
+    case 'node':
+      if (target.index === TALENTS.cursor()) TALENTS.buyCurrent(); else TALENTS.setCursor(target.index);
+      return;
+    case 'hero': stepShopHero(target.step); return;
+    case 'reset': TALENTS.pressReset(); return;
+    case 'upgrades': transitionTo('inventory'); return;
+    case 'back': closeTalents(); return;
+  }
 }
 
 function drawCharSelect(t) {
@@ -16710,6 +16584,7 @@ function render(t) {
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
     drawChargeArc(); drawUltimateAura(); drawPlayer();
+    paintStand(ctx, player.x, player.y + CONFIG.hudHeight - 12, { surge: heroStand.surge / CONFIG.lastStandSecs, safe: heroStand.safe });
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
     if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
@@ -17012,7 +16887,7 @@ function stepGame(dt) {
       // spent and handed back, and wandering into another screen from inside a
       // ceremony loses the hand-off it was holding.
       if (tapped('u', 'U', 'Tab') && !inCeremony()) transitionTo('inventory');
-      if (tapped('b', 'B')) { if (inCeremony()) finishCeremony(); else transitionTo('paused'); }
+      if (tapped('b', 'B')) closeTalents();
       else if (!inCeremony() && tapped('Escape')) transitionTo('paused');
       break;
 
@@ -17585,7 +17460,8 @@ export const devHooks = {
   talentLook: () => ({ kinds: TALENT_KINDS, look: TALENT_LOOK }),
   /** The talent shop's row geometry, held to the same playbook: canvas-derived,
    *  inside the canvas, and the exact rects the click handler tests. */
-  talentTreeLayout: () => talentTreeLayout(),
+  talentView: () => talentShopView(),
+  clickTalents(x, y) { _clickTalentTree({ x, y }); },
   /** What the shop prints about a purchase. Exposed because the alternative
    *  is driving the real painter, and a refusal the screen cannot word is a
    *  screen that says nothing when a purchase fails. */

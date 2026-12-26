@@ -5,7 +5,7 @@ import { brokenCell } from './cells-testing';
 import { invalidColours } from './grid-testkit';
 import { keeperPose, type KeeperPose } from './shop-keeper';
 import { bodyGrid, headGrid } from './shop-keeper-art';
-import type { ShopMoment } from './shop-words';
+import type { ShopMoment } from '../ui/shop-view';
 import { stallView, type StallChange } from './shop-testkit';
 
 const over = (change: StallChange, from: number, to: number): KeeperPose[] =>

@@ -1,25 +1,12 @@
 /**
- * What the merchant says, as rules on the {@link StallView} and nothing drawn.
+ * What the merchant says, as rules on the {@link ShopView} and nothing drawn.
  *
  * The bubble has one voice at a time. A question goes first, then what just
  * happened, then what stops the player from buying, then a line on the item.
  */
 
 import type { CharacterKind } from '../net/protocol';
-import type { ShopRow, ShopRowId, ShopView } from '../ui/shop-view';
-
-/** What just happened at the stall, at `at` seconds of the clock the painter is given. */
-export interface ShopMoment {
-  readonly kind: 'arrived' | 'bought' | 'refused' | 'reset';
-  readonly at: number;
-}
-
-/** The shop as the stall shows it. Without the two extra facts the merchant only speaks of the items. */
-export interface StallView extends ShopView {
-  readonly moment?: ShopMoment | null;
-  /** The feathers a reset puts back in the purse, its price taken off. */
-  readonly resetReturns?: number;
-}
+import type { ShopMoment, ShopRow, ShopRowId, ShopView } from '../ui/shop-view';
 
 /** Seconds a word on what was just done stays up. */
 export const WORD_SECS = 1.8;
@@ -70,14 +57,14 @@ export const itemLine = (id: ShopRowId, hero: CharacterKind): string => HERO_ITE
 const fresh = (moment: ShopMoment, now: number): boolean => now >= moment.at && now - moment.at < WORD_SECS;
 
 /** What is said of the picked row when nothing just happened. */
-function rowLine(row: ShopRow, view: StallView): string {
+function rowLine(row: ShopRow, view: ShopView): string {
   if (row.state === 'maxed') return 'You have all I can sell of that.';
   if (row.state === 'tooPoor') return `Come back with ${(row.cost ?? 0) - view.feathers} more feathers.`;
   return itemLine(row.id, view.hero);
 }
 
 /** What was said to what just happened, null when it is not news any more. */
-function momentLine(view: StallView, now: number): string | null {
+function momentLine(view: ShopView, now: number): string | null {
   const moment = view.moment;
   if (!moment) return null;
   switch (moment.kind) {
@@ -90,14 +77,14 @@ function momentLine(view: StallView, now: number): string | null {
   }
 }
 
-/** The question before a reset. */
-function resetLine(view: StallView): string {
-  const back = view.resetReturns;
-  return back === undefined ? `All of it back, less ${view.resetCost} for me. Sure?` : `${back} feathers back. I keep ${view.resetCost}. Sure?`;
+/** The question before a reset: what comes back, or what it costs a hero who spent less than her price. */
+function resetLine({ resetReturns: back, resetCost }: ShopView): string {
+  if (back < 0) return `It costs you ${-back} more. All the same?`;
+  return `${back} feathers back. I keep ${resetCost}. Sure?`;
 }
 
 /** What the merchant says now. */
-export function speech(view: StallView, now: number): string {
+export function speech(view: ShopView, now: number): string {
   if (view.reset === 'armed') return resetLine(view);
   const row = view.rows[view.cursor];
   return momentLine(view, now) ?? (row ? rowLine(row, view) : GREETING[view.hero]);

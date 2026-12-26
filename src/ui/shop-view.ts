@@ -33,6 +33,12 @@ export interface ShopRow {
   readonly state: RowState;
 }
 
+/** What the merchant reacts to, and when it happened on the clock the screen is drawn with, in seconds. */
+export interface ShopMoment {
+  readonly kind: 'arrived' | 'bought' | 'refused' | 'reset';
+  readonly at: number;
+}
+
 /** The shop as one hero sees it: the shared rows first, then the kit rows. */
 export interface ShopView {
   readonly hero: CharacterKind;
@@ -43,6 +49,13 @@ export interface ShopView {
   readonly resetCost: number;
   /** `armed` is after a first press: the next one resets. */
   readonly reset: 'open' | 'armed' | 'tooPoor' | 'nothingToReset';
+  /**
+   * How much the wallet changes by a reset, the price taken off. Below zero
+   * when the hero spent less than the price, and 0 when no reset can be done.
+   */
+  readonly resetReturns: number;
+  /** The last thing that happened, or null once the cursor has moved. */
+  readonly moment: ShopMoment | null;
 }
 
 /** What is under the pointer. */
@@ -60,6 +73,7 @@ export interface ShopInput {
   readonly cursor: number;
   /** Whether the reset was pressed once already. */
   readonly pressed: 'once' | 'no';
+  readonly moment: ShopMoment | null;
   /** The figure a row starts from, before any level. */
   readonly baseOf: (id: StatId) => number;
 }
@@ -67,14 +81,16 @@ export interface ShopInput {
 /** The shop as `hero` sees it, ready to draw. */
 export function shopView(input: ShopInput): ShopView {
   const { hero, progress } = input;
-  const reset = resetHero(progress).kind;
+  const reset = resetHero(progress);
   return {
     hero,
     feathers: progress.feathers,
     rows: rowsFor(hero).map((id) => shopRow(id, progress, input.baseOf)),
     cursor: input.cursor,
     resetCost: RESET_COST,
-    reset: reset !== 'reset' ? reset : input.pressed === 'once' ? 'armed' : 'open',
+    reset: reset.kind !== 'reset' ? reset.kind : input.pressed === 'once' ? 'armed' : 'open',
+    resetReturns: reset.kind === 'reset' ? reset.progress.feathers - progress.feathers : 0,
+    moment: input.moment,
   };
 }
 
