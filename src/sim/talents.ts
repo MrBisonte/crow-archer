@@ -36,7 +36,7 @@
 
 import { CHARACTERS, type CharacterKind } from '../net/protocol';
 import type { Rng } from './rng';
-import { countFrom, type UpgradeEffect } from './upgrades';
+import { countFrom, paidFor, type UpgradeEffect } from './upgrades';
 
 /**
  * The climbable tiers. A tree uses the first three; the fourth opens with the
@@ -421,14 +421,13 @@ export function talentResetCost(resets: number): number {
 
 /** Mastery that went into resets and never comes back. */
 function resetsPaid(resets: number): number {
-  const rising = TALENT_RESET_COSTS.slice(0, resets).reduce((a, b) => a + b, 0);
-  return rising + Math.max(0, resets - TALENT_RESET_COSTS.length) * talentResetCost(resets);
+  return paidFor(TALENT_RESET_COSTS, resets)
+    + Math.max(0, resets - TALENT_RESET_COSTS.length) * talentResetCost(resets);
 }
 
 /** Mastery that went into the levels held. */
 function levelsPaid(tree: CharTree, levels: Readonly<Record<string, number>>): number {
-  return talentsOf(tree).reduce((sum, spec) => sum + spec.costs
-    .slice(0, levels[spec.id] ?? 0).reduce((a, b) => a + b, 0), 0);
+  return talentsOf(tree).reduce((sum, spec) => sum + paidFor(spec.costs, levels[spec.id] ?? 0), 0);
 }
 
 /** What this character can still spend. Never negative, whatever a save holds. */

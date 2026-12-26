@@ -149,14 +149,12 @@ const throat: Form = frontOf(
   (u, v) => (v > 8 && v < 22 && Math.abs(u) < 4.4 ? { height: 4 + bar(u, 4.4) * 0.6, tones: ASH, ...(v < 18 ? { fixed: Math.abs(u) > 3 ? 1 : 2 } : {}) } : null),
 );
 
-const headKey = (lids: Lids, look: Look): string => `keeper|${lids}|${lids === 'shut' ? '' : `${look.x},${look.y}`}`;
+/** The cache key of {@link headGrid}'s canvas. */
+export const headKey = (lids: Lids, look: Look): string => `keeper|${lids}|${lids === 'shut' ? '' : `${look.x},${look.y}`}`;
 
 /** The head with its eyes one way. */
 export const headGrid = memoBy(headKey, (lids: Lids, look: Look): PixelGrid =>
   drawnForm(frontOf(crown, fringe, beak, lips, eye(-1, lids, look), eye(1, lids, look), face, throat, backHair), HEAD_SIDE));
-
-/** The cache key of {@link headGrid}'s canvas. */
-export { headKey };
 
 // ── Body ─────────────────────────────────────────────────────────────────────
 

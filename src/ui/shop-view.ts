@@ -12,8 +12,7 @@ import {
   type Progress, type StatId, type UpgradeId as ShopRowId, type UpgradeLevels,
 } from '../sim/upgrades';
 
-export { KIT_ROWS } from '../sim/upgrades';
-export type { KitRowId, SharedRowId, UpgradeId as ShopRowId } from '../sim/upgrades';
+export type { UpgradeId as ShopRowId } from '../sim/upgrades';
 
 /** Whether the next level can be bought: yes, not with these feathers, or there is none. */
 export type RowState = 'open' | 'tooPoor' | 'maxed';

@@ -9,12 +9,11 @@
 
 import type { CharacterKind } from '../net/protocol';
 import type { ShopRow, ShopTarget, ShopView } from '../ui/shop-view';
-import { drawCharacter, heroBox } from './characters';
+import { drawCharacter, heroBox, idleHero } from './characters';
 import { GOLD, WOOD, tonesOf, type Form, type Tones } from './lit-form';
 import { memoBy } from './paint-kit';
 import type { PixelGrid } from './pixel-grid';
 import { spriteCanvas } from './pixel-sprite';
-import { NO_ATTACK, UNHURT } from './pose';
 import { artOf, block, drawnForm, footOf, frontOf, itemCanvas, placed, rimOf, ITEM_SIDE } from './shop-items';
 import { keeperPose, paintFlame, paintKeeper } from './shop-keeper';
 import {
@@ -93,7 +92,8 @@ export interface Board { readonly face: string; readonly lit: string; readonly d
 export const WOODEN: Board = { face: PLANK, lit: PLANK_LIT, dark: '#36211F' };
 export const PARCHMENT: Board = { face: PAPER, lit: PAPER_LIT, dark: PAPER_DARK };
 
-function panel(ctx: Ctx, r: Rect, { face, lit, dark }: Board): void {
+/** A board or a sheet, its place in cells. */
+export function panel(ctx: Ctx, r: Rect, { face, lit, dark }: Board): void {
   box(ctx, r.x, r.y, r.w, r.h, EDGE);
   box(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, face);
   box(ctx, r.x + 1, r.y + 1, r.w - 2, 2, lit);
@@ -318,14 +318,12 @@ function paintMat(g: Ctx): void {
   fill(g, MAT.x, MAT.y + MAT.h - 2, MAT.w, 2, GOLD[2]);
 }
 
-/** The hero's own canvas, one pixel a pixel of theirs, and where their feet are on it: room for the knight's spear. */
+/** A canvas of its own for `what`, made once and painted again every frame. */
+const ownCanvas = memoBy((what: 'hero' | 'scene', _w: number, _h: number) => what, (_what, w, h): HTMLCanvasElement =>
+  Object.assign(document.createElement('canvas'), { width: w, height: h }));
+
+/** The size of the hero's canvas, one pixel a pixel of theirs, and where their feet are on it: room for the knight's spear. */
 const HERO_W = 128, HERO_H = 84, HERO_FEET = { x: 48, y: 76 } as const;
-const heroCanvas = memoBy(() => 'one', (): HTMLCanvasElement => {
-  const canvas = document.createElement('canvas');
-  canvas.width = HERO_W;
-  canvas.height = HERO_H;
-  return canvas;
-});
 
 /**
  * The hero on the mat, feet on its line, {@link HERO_SCALE} times their size.
@@ -333,25 +331,12 @@ const heroCanvas = memoBy(() => 'one', (): HTMLCanvasElement => {
  * has no place on the scene's own lattice.
  */
 function paintHero(ctx: Ctx, hero: CharacterKind, loopT: number): void {
-  const canvas = heroCanvas(), g = canvas.getContext('2d');
+  const canvas = ownCanvas('hero', HERO_W, HERO_H), g = canvas.getContext('2d');
   if (!g) return;
   g.clearRect(0, 0, HERO_W, HERO_H);
   const { cy, ry } = heroBox(hero), side = HERO_SCALE * CELL;
-  drawCharacter(g, {
-    x: HERO_FEET.x, y: HERO_FEET.y - cy - ry, character: hero, facing: 1, aimAngle: WAITING[hero].aim, walkPhase: 0, team: 0, shielded: false,
-    dead: false, swingProgress: 0, hitFlash: 0, motion: 'still', hurt: UNHURT, attack: NO_ATTACK, downSecs: 0,
-  }, loopT, 0);
+  drawCharacter(g, idleHero(hero, WAITING[hero].aim, HERO_FEET.x, HERO_FEET.y - cy - ry), loopT, 0);
   ctx.drawImage(canvas, (FEET.x - WAITING[hero].back) * CELL - HERO_FEET.x * side, FEET.y * CELL - HERO_FEET.y * side, HERO_W * side, HERO_H * side);
-}
-
-/** The scene's own canvas, one pixel a cell, painted again every frame. */
-let scene: HTMLCanvasElement | null = null;
-function sceneCanvas(): HTMLCanvasElement {
-  if (scene) return scene;
-  scene = document.createElement('canvas');
-  scene.width = STALL_W;
-  scene.height = STALL_H;
-  return scene;
 }
 
 /** What burns by itself, over the dark: the flame in her hand and the candle on the skull. */
@@ -386,7 +371,8 @@ function paintScene(g: Ctx, view: ShopView, loopT: number): void {
  * against it. The context comes back as it was given.
  */
 export function paintStall(ctx: Ctx, view: ShopView, loopT: number): void {
-  const canvas = sceneCanvas(), g = canvas.getContext('2d');
+  // One pixel a cell.
+  const canvas = ownCanvas('scene', STALL_W, STALL_H), g = canvas.getContext('2d');
   if (!g) return;
   paintScene(g, view, loopT);
   ctx.save();

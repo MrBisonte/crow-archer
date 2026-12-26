@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../net/protocol';
 import { CHAR_TREES, talentBankFrom, talentsOf } from '../sim/talents';
 import { talentView, type TalentView, type TalentVisit } from '../ui/talent-view';
-import { lines, nameLines, talentLayout, talentTargetAt, type Box } from './talent-screen';
+import { wrapWords } from './shop-words';
+import { nameLines, talentLayout, talentTargetAt, type Box } from './talent-screen';
 
 const bank = talentBankFrom(null);
 const viewOf = (hero: (typeof CHARACTERS)[number], visit: TalentVisit = 'shop'): TalentView =>
@@ -55,7 +56,7 @@ describe('the words on the card', () => {
     for (const hero of CHARACTERS) {
       const { nodes } = talentLayout(viewOf(hero).nodes);
       talentsOf(CHAR_TREES[hero]).forEach(({ label, desc }, i) => {
-        expect(lines(desc, 23).length, desc).toBeLessThanOrEqual(3);
+        expect(wrapWords(desc, 23).length, desc).toBeLessThanOrEqual(3);
         // The boxes of the path are lower: a second line would cover the levels.
         expect(nameLines(label, nodes[i]!).length, label).toBeLessThanOrEqual(nodes[i]!.h > 40 ? 2 : 1);
       });
@@ -63,6 +64,6 @@ describe('the words on the card', () => {
   });
 
   it('break at the spaces only', () => {
-    expect(lines('a long word here', 6)).toEqual(['a long', 'word', 'here']);
+    expect(wrapWords('a long word here', 6)).toEqual(['a long', 'word', 'here']);
   });
 });

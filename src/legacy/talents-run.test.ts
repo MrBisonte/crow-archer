@@ -50,7 +50,6 @@ interface Talents {
   stat: (id: string) => number;
   held: (id: string) => boolean;
   grantMastery: (points: number) => void;
-  purse: () => number;
   cursor: () => number;
   moveCursor: (dir: number) => void;
   setCursor: (i: number) => void;
@@ -878,7 +877,7 @@ describe('the choosers', () => {
 
     expect(g.state(), 'the boss paid mastery and offered nothing').toBe('talents');
     expect((g.chooser() as unknown as Chooser).kind).toBe('tree');
-    expect(talents().purse(), 'the boss paid nothing to spend').toBeGreaterThan(0);
+    expect(g.talentView().purse, 'the boss paid nothing to spend').toBeGreaterThan(0);
   });
 
   it('hands the run back when the tree is done with', () => {
@@ -1842,7 +1841,7 @@ describe('the rite: the capstones that change the field', () => {
 describe('the talent shop', () => {
   const view = (): TalentView => g.talentView();
   /** What the shop can spend: mastery earned and not yet spent. */
-  const purse = (): number => talents().purse();
+  const purse = (): number => g.talentView().purse;
   /** Earns exactly `n` mastery and clears any debt, so the purse is `n`. */
   const setPurse = (n: number): void => talents().grantMastery(n);
   /** The feather wallet, which a talent must never touch. */
@@ -2125,7 +2124,7 @@ describe('talents are bought with mastery, never with feathers', () => {
         if (talents().buy(t.id).kind === 'bought') spent += t.costs[lvl]!;
       }
     }
-    expect(talents().purse(), 'the purse should be spent out').toBe(0);
+    expect(g.talentView().purse, 'the purse should be spent out').toBe(0);
 
     expect(talents().buy(tier2.id).kind, 'an empty purse shut a tier the rank opened')
       .toBe('tooPoor');
