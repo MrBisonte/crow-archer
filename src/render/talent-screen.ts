@@ -13,11 +13,14 @@
  */
 
 import type { TalentNode, TalentTarget, TalentView } from '../ui/talent-view';
-import { drawCharacter } from './characters';
+import { drawCharacter, heroBox } from './characters';
+import { HERO_SCALE, STALL_H, STALL_W } from './shop-layout';
+import { flickerAt, litWallCanvas } from './shop-room';
+import { PARCHMENT, WOODEN, type Board } from './shop-stall';
 import { paintTalentSigil } from './talent-sigil-paint';
 
-/** The screen in cells, whatever the canvas measures. */
-const COLS = 440, ROWS = 276;
+/** How many cells wide the screen is, whatever the canvas measures. */
+const COLS = STALL_W;
 
 /** A box on the screen, in cells. */
 export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -89,8 +92,7 @@ export interface TalentPaint {
   readonly secs: number;
 }
 
-const INK = '#2C170C', PAPER = '#E2D4AE', PAPER_LIT = '#F6EED2', PAPER_DARK = '#B8A47C';
-const WOOD = '#7A4A20', WOOD_LIT = '#A87034', WOOD_DARK = '#4A2A12', GOLD = '#FFE27A';
+const INK = '#1C1016', PALE_WORD = '#F6EED2', GOLD = '#FFE27A';
 const NIGHT = '#1A1426', SHUT = '#8F8798', PATH_COLOUR = '#FF6A4A';
 const ROMAN = ['', 'I', 'II', 'III'];
 
@@ -102,7 +104,7 @@ export function paintTalentScreen(ctx: CanvasRenderingContext2D, p: TalentPaint)
   const pen = penOf(ctx), at = talentLayout(p.view.nodes);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  paintWall(pen);
+  ctx.drawImage(litWallCanvas(flickerAt(p.secs)), 0, 0, COLS * pen.cell, STALL_H * pen.cell);
   paintHeroSide(pen, p);
   paintPicked(pen, p);
   paintTabs(pen, p.view, at);
@@ -140,41 +142,36 @@ function penOf(ctx: CanvasRenderingContext2D): Pen {
 }
 
 /** A board or a sheet: an outline, a face, a lit top edge and a dark foot. */
-function board({ fill }: Pen, b: Box, face: string, lit: string, dark: string): void {
+function board({ fill }: Pen, b: Box, { face, lit, dark }: Board): void {
   fill(b.x, b.y, b.w, b.h, INK);
   fill(b.x + 1, b.y + 1, b.w - 2, b.h - 2, face);
   fill(b.x + 1, b.y + 1, b.w - 2, 2, lit);
   fill(b.x + 1, b.y + b.h - 3, b.w - 2, 2, dark);
 }
 
-const wood = (pen: Pen, b: Box): void => board(pen, b, WOOD, WOOD_LIT, WOOD_DARK);
-const paper = (pen: Pen, b: Box): void => board(pen, b, PAPER, PAPER_LIT, PAPER_DARK);
-
-function paintWall({ fill }: Pen): void {
-  fill(0, 0, COLS, ROWS, '#2B1A14');
-  for (let x = 0; x < COLS; x += 22) {
-    fill(x, 0, 21, ROWS, x % 44 === 0 ? '#3A2318' : '#35201A');
-    fill(x, 0, 2, ROWS, '#4A2E1E');
-  }
-  fill(0, 244, COLS, ROWS - 244, '#241510');
-  fill(0, 244, COLS, 2, '#4A2E1E');
-}
+const wood = (pen: Pen, b: Box): void => board(pen, b, WOODEN);
+const paper = (pen: Pen, b: Box): void => board(pen, b, PARCHMENT);
+/** The board of a talent that cannot be taken yet. */
+const SHUT_BOARD: Board = { face: '#241C2E', lit: '#3A3048', dark: '#1A1422' };
 
 /** Upright, so the spear stays clear of the talents beside him. */
 const SPEAR_UP = -1.2;
+
+/** The line every hero's feet stand on. */
+const FEET_Y = 241;
 
 /** The name plate with the purse, and the hero standing under the card. */
 function paintHeroSide(pen: Pen, { view, secs }: TalentPaint): void {
   wood(pen, PLATE);
   const mid = PLATE.x + PLATE.w / 2, name = view.hero.toUpperCase();
   pen.write(view.visit === 'ceremony' ? name : `◄ ${name} ►`, mid, PLATE.y + 12, 11, GOLD);
-  pen.write(`${view.purse} mastery to spend`, mid, PLATE.y + 25, 7, PAPER_LIT);
-  const { ctx, cell } = pen;
+  pen.write(`${view.purse} mastery to spend`, mid, PLATE.y + 25, 7, PALE_WORD);
+  const { ctx, cell } = pen, { cy, ry } = heroBox(view.hero);
   ctx.save();
-  ctx.translate(Math.round(mid * cell), Math.round(222 * cell));
-  ctx.scale(cell, cell);
+  ctx.translate(Math.round(mid * cell), Math.round(FEET_Y * cell));
+  ctx.scale(cell * HERO_SCALE, cell * HERO_SCALE);
   drawCharacter(ctx, {
-    x: 0, y: 0, character: view.hero, facing: 1, aimAngle: view.hero === 'knight' ? SPEAR_UP : -0.25, walkPhase: 0, team: 0,
+    x: 0, y: -cy - ry, character: view.hero, facing: 1, aimAngle: view.hero === 'knight' ? SPEAR_UP : -0.25, walkPhase: 0, team: 0,
     shielded: false, dead: false, swingProgress: 0, hitFlash: 0, motion: 'still',
     hurt: { kind: 'unhurt' }, attack: { stage: 'none' }, downSecs: 0,
   }, secs, 0);
@@ -227,7 +224,7 @@ function paintTabs(pen: Pen, view: TalentView, at: TalentLayout): void {
   const here: Box = { ...at.upgrades, x: at.upgrades.x + at.upgrades.w + 6 };
   if (view.visit === 'shop') {
     wood(pen, at.upgrades);
-    pen.write('UPGRADES [TAB]', at.upgrades.x + at.upgrades.w / 2, at.upgrades.y + 9, 7.5, PAPER_LIT);
+    pen.write('UPGRADES [TAB]', at.upgrades.x + at.upgrades.w / 2, at.upgrades.y + 9, 7.5, PALE_WORD);
     paper(pen, here);
     pen.write('TALENTS', here.x + here.w / 2, here.y + 9, 7.5, '#3A1410');
   } else {
@@ -239,7 +236,7 @@ function paintTabs(pen: Pen, view: TalentView, at: TalentLayout): void {
   const sign: Box = { x: PATH.x, y: 8, w: PATH.w, h: 34 };
   wood(pen, sign);
   pen.write('LAST STAND', sign.x + sign.w / 2, sign.y + 12, 10, '#FF9A7A');
-  pen.write('once per stage', sign.x + sign.w / 2, sign.y + 25, 7, PAPER_LIT);
+  pen.write('once per stage', sign.x + sign.w / 2, sign.y + 25, 7, PALE_WORD);
 }
 
 function paintTierLabels(pen: Pen): void {
@@ -262,7 +259,7 @@ function paintNode(pen: Pen, node: TalentNode, b: Box, pick: 'picked' | 'resting
   const shut = node.state === 'locked';
   const colour = shut ? SHUT : node.place === 'stand' ? PATH_COLOUR : look.color;
   if (pick === 'picked') pen.fill(b.x - 2, b.y - 2, b.w + 4, b.h + 4, GOLD);
-  board(pen, b, shut ? '#2E2230' : WOOD, shut ? '#3E3040' : WOOD_LIT, shut ? '#221828' : WOOD_DARK);
+  board(pen, b, shut ? SHUT_BOARD : WOODEN);
   const side = b.h - 10;
   pen.fill(b.x + 4, b.y + 5, side, side, INK);
   pen.fill(b.x + 5, b.y + 6, side - 2, side - 2, NIGHT);
@@ -272,7 +269,7 @@ function paintNode(pen: Pen, node: TalentNode, b: Box, pick: 'picked' | 'resting
   });
   const mid = b.x + side + 5 + (b.w - side - 7) / 2;
   const name = nameLines(node.label, b);
-  name.forEach((line, i) => pen.write(line, mid, b.y + (name.length === 1 ? 12 : 9) + i * 8, 7, shut ? '#C8C0CE' : PAPER_LIT));
+  name.forEach((line, i) => pen.write(line, mid, b.y + (name.length === 1 ? 12 : 9) + i * 8, 7, shut ? '#C8C0CE' : PALE_WORD));
   pips(pen, node, mid, b.y + b.h - 17, node.state === 'maxed' ? GOLD : colour, '#1E1218');
   const tag = lines(node.tag, 12);
   pen.write(tag.length === 1 ? node.tag : 'LOCKED', mid, b.y + b.h - 8, 5.8,
@@ -283,7 +280,7 @@ function paintRite(pen: Pen, view: TalentView): void {
   wood(pen, RITE);
   const mid = RITE.x + RITE.w / 2, earned = view.rite === 'earned';
   pen.write(earned ? 'THE RITE: choose one in the next stage' : 'THE RITE: earned at rank III, never bought',
-    mid, RITE.y + 8, 6.2, PAPER_LIT);
+    mid, RITE.y + 8, 6.2, PALE_WORD);
   pen.write(view.rites.join(' · '), mid, RITE.y + 17, 6.2, earned ? GOLD : '#D8B890');
 }
 
@@ -299,7 +296,7 @@ function paintButtons(pen: Pen, view: TalentView, at: TalentLayout): void {
     wood(pen, b);
     pen.write(text, b.x + b.w / 2, b.y + b.h / 2, 7, colour);
   };
-  button(at.back, view.visit === 'ceremony' ? '[B] DONE' : '[B] BACK', PAPER_LIT);
+  button(at.back, view.visit === 'ceremony' ? '[B] DONE' : '[B] BACK', PALE_WORD);
   const keys = view.visit === 'ceremony' ? '▲ ▼ pick   ENTER take' : '▲ ▼ pick   ENTER take   ◄ ► hero';
   pen.write(keys, (TREE.x + TREE.right) / 2, at.back.y + 8, 7, '#C8A27A');
   if (view.visit === 'ceremony') return;

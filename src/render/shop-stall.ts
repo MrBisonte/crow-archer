@@ -89,9 +89,9 @@ function keyAndWords(ctx: Ctx, key: string, words: string, x: number, y: number,
 // ── Panels ───────────────────────────────────────────────────────────────────
 
 /** What a panel is made of: its edge, its face, its lit top and its shaded foot. */
-interface Board { readonly face: string; readonly lit: string; readonly dark: string }
-const WOODEN: Board = { face: PLANK, lit: PLANK_LIT, dark: '#36211F' };
-const PARCHMENT: Board = { face: PAPER, lit: PAPER_LIT, dark: PAPER_DARK };
+export interface Board { readonly face: string; readonly lit: string; readonly dark: string }
+export const WOODEN: Board = { face: PLANK, lit: PLANK_LIT, dark: '#36211F' };
+export const PARCHMENT: Board = { face: PAPER, lit: PAPER_LIT, dark: PAPER_DARK };
 
 function panel(ctx: Ctx, r: Rect, { face, lit, dark }: Board): void {
   box(ctx, r.x, r.y, r.w, r.h, EDGE);

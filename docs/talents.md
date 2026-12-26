@@ -615,6 +615,8 @@ a run stays with the game.
 | The rite and ultimate screens | `drawChooser()` and `TALENT_LOOK` in `src/legacy/game.js` |
 | The buy screen, filled and painted | `drawTalentTree()` in `src/legacy/game.js` |
 | What the screen shows, and what a click on it means | `src/ui/talent-view.ts`, `src/render/talent-screen.ts` |
+| The upgrade screen, a merchant's stall, and what a click on it means | `src/render/shop-stall.ts`, its places in `src/render/shop-layout.ts` |
+| What passes between the upgrade rules and that screen | `src/ui/shop-view.ts` |
 | Which upgrades a hero is sold | `KIT_ROWS` in `src/sim/upgrades.ts`, checked by `src/legacy/upgrades-reach.test.ts` |
 | Purchases, spending mastery | `TALENTS.buy()`; feathers are never touched |
 | What each boss pays | `BOSS_MASTERY` in `src/sim/talents.ts` |

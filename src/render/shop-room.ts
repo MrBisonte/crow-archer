@@ -206,10 +206,15 @@ function paintLantern(g: Ctx): void {
   g.drawImage(canvas, LAMP.x - LANTERN_SIDE / 2, LAMP.y - LANTERN_SIDE / 2);
 }
 
-/** The room with nobody in it and nothing for sale. */
-export const roomCanvas = (): HTMLCanvasElement => stamps.get('stall|room', STALL_W, STALL_H, (g) => {
+/** The wall and the floor, bare. */
+function paintShell(g: Ctx): void {
   paintPlanks(g, { x: 0, y: 0, w: STALL_W, h: FLOOR_Y }, { tall: 12, base: '#2A1E26', seed: 1 });
   paintFloor(g);
+}
+
+/** The room with nobody in it and nothing for sale. */
+export const roomCanvas = (): HTMLCanvasElement => stamps.get('stall|room', STALL_W, STALL_H, (g) => {
+  paintShell(g);
   paintWindow(g);
   paintCase(g);
   paintWeb(g, CASE.x + 4, CASE.y, 1);
@@ -248,4 +253,12 @@ function lightAt(x: number, y: number, reach: number): string {
 export const lightCanvas = (flicker: number): HTMLCanvasElement =>
   stamps.get(`stall|light|${flicker}`, STALL_W, STALL_H, (g, w, h) => {
     fillRuns(g, w, h, (x, y) => lightAt(x, y, FLICKERS[flicker] ?? 1));
+  });
+
+/** The bare end of the room at one step of the flicker, lit: the wall the talents hang on. */
+export const litWallCanvas = (flicker: number): HTMLCanvasElement =>
+  stamps.get(`stall|wall|${flicker}`, STALL_W, STALL_H, (g) => {
+    paintShell(g);
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(lightCanvas(flicker), 0, 0);
   });
