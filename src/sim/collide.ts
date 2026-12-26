@@ -43,8 +43,25 @@ export function slide(
   return { x: nx, y: ny };
 }
 
-/** How far to the side an opening may be for a walking body to be led into it. */
-export const CORNER_SLIP_PX = 12;
+/**
+ * How much of one step a body can take: all of it, or as many whole pixels as
+ * lead up to what is in the way. Without it a hero whose step is 3.5 px stops up
+ * to 3.5 px short of a wall, and of the opening beside it.
+ */
+export function stepUpTo(step: number, free: (step: number) => boolean): number {
+  if (step === 0 || free(step)) return step;
+  for (let px = Math.floor(Math.abs(step)); px > 0; px--) {
+    const part = Math.sign(step) * px;
+    if (free(part)) return part;
+  }
+  return 0;
+}
+
+/**
+ * How far to the side an opening may be for a walking body to be led into it: the
+ * width of a hero, so any opening he stands partly in front of lets him in.
+ */
+export const CORNER_SLIP_PX = 16;
 
 /**
  * Leads a body round the corner that stopped it.
@@ -55,8 +72,10 @@ export const CORNER_SLIP_PX = 12;
  * walking straight into something, with room to go on a little to one side,
  * moves towards that side instead of standing still.
  *
- * Never further in one step than the step it was refused, and never when it
- * walks diagonally: there the free axis already slides.
+ * Never further in one step than the step it was refused. A body that walks
+ * diagonally into a corner is pushing away from every opening beside it, so it is
+ * led only into one that a single step reaches: any further and the other key
+ * would take it straight back.
  */
 export function cornerSlip(
   fits: (x: number, y: number) => boolean,
@@ -65,10 +84,25 @@ export function cornerSlip(
   dx: number,
   dy: number,
 ): { x: number; y: number } {
-  const stay = { x, y };
-  if ((dx === 0) === (dy === 0)) return stay;
+  const diagonal = dx !== 0 && dy !== 0;
+  const reach = (step: number): number => (diagonal ? Math.floor(Math.abs(step)) : CORNER_SLIP_PX);
+  return slipAlong(fits, x, y, dx, 0, reach(dx))
+    ?? slipAlong(fits, x, y, 0, dy, reach(dy))
+    ?? { x, y };
+}
+
+/** The slip for a step along one axis, or null when no opening is that near. */
+function slipAlong(
+  fits: (x: number, y: number) => boolean,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  reach: number,
+): { x: number; y: number } | null {
   const step = Math.abs(dx + dy);
-  for (let off = 1; off <= CORNER_SLIP_PX; off++) {
+  if (step === 0) return null;
+  for (let off = 1; off <= reach; off++) {
     for (const side of [off, -off]) {
       const ox = dx === 0 ? side : 0;
       const oy = dy === 0 ? side : 0;
@@ -78,5 +112,5 @@ export function cornerSlip(
       if (fits(to.x, to.y)) return to;
     }
   }
-  return stay;
+  return null;
 }

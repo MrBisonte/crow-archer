@@ -30,7 +30,7 @@ import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../si
 import { meetingPoint } from '../sim/lead-shot';
 import { clearerTurn, dodgeTurn } from '../sim/orbit-turns';
 import { NO_LANDING, escalatedPulse, hopOrdinal } from '../sim/blink';
-import { cornerSlip } from '../sim/collide';
+import { cornerSlip, stepUpTo } from '../sim/collide';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
   struckBeat, struckSecs, telegraphBeat,
@@ -45,7 +45,7 @@ import {
   Engagement, REIN_SECS, commanderPose, fallenPose, soldierPose,
 } from '../render/garrison-pose';
 import { PathScheduler, FovMap } from '../sim/pathfinding';
-import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas } from '../sim/input';
+import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas, recallHeld } from '../sim/input';
 import { CHARACTER_STATS } from '../sim/arena';
 import * as FIGURES from '../sim/weapon-figures';
 import { Team, canDamage } from '../sim/team';
@@ -2075,6 +2075,8 @@ let killCount = 0, dropStreak = 0, playerShield = false;
 let playerFrozenTimer = 0;
 // Counts down to the next escape-hatch probe — see unstickPlayer().
 let unstickCheck = 0;
+// Whether the last step was spent on the field, to notice the step he comes back.
+let wasInGame = false;
 // How long the player has been asking to move without moving, and how far
 // they were when it started — see the refusal report in updatePlayer().
 let refusedFor = 0, refusedAt = null, refusedReported = false;
@@ -2539,10 +2541,40 @@ const regrowth = new Regrowth(tileMap, mapKind, undefined, (row, col) => {
         && Math.floor((b.y - radius) / ts) <= row && row <= Math.floor((b.y + radius) / ts);
   };
   return overlaps(player, CONFIG.playerRadius)
+    || wouldShutHeroIn(row, col)
     || overlaps(boss, 0)
     || skeletons.some((s) => overlaps(s, 0))
     || pickups.some((p) => overlaps(p, 0));
 });
+
+/** The least ground, in tiles, a hero must be able to walk to when a tree grows. */
+const OPEN_GROUND_TILES = 100;
+
+/**
+ * Would something solid on this tile leave the hero in a small closed space?
+ *
+ * He burns his way through trees, and the way he came grows back behind him.
+ * Counts the tiles he can still walk to and stops at {@link OPEN_GROUND_TILES},
+ * so on an open field it costs a hundred tiles and nothing more. The tree is not
+ * refused, only late: regrowth asks again until he has moved on.
+ */
+function wouldShutHeroIn(row, col) {
+  if (!Number.isFinite(player.x) || !Number.isFinite(player.y)) return false;
+  const at = (r, c) => r * CONFIG.cols + c;
+  const start = [Math.floor(player.y / CONFIG.tileSize), Math.floor(player.x / CONFIG.tileSize)];
+  const seen = new Set([at(row, col), at(start[0], start[1])]);
+  const open = [start];
+  for (let i = 0; i < open.length; i++) {
+    if (open.length >= OPEN_GROUND_TILES) return false;
+    const [r, c] = open[i];
+    for (const [nr, nc] of [[r + 1, c], [r - 1, c], [r, c + 1], [r, c - 1]]) {
+      if (seen.has(at(nr, nc)) || nr < 0 || nc < 0 || nr >= CONFIG.rows || nc >= CONFIG.cols) continue;
+      seen.add(at(nr, nc));
+      if (tilePassable(tileMap.get(nr, nc))) open.push([nr, nc]);
+    }
+  }
+  return true;
+}
 
 /**
  * Generates the map, defaulting to 'forest' so a bare call is still a valid
@@ -4489,8 +4521,9 @@ function releaseCharge() {
  * (alt-tab, a notification) swallows it with nothing here listening for
  * blur. Either way the flag stays stuck true — rooting the character — until
  * some later, unrelated keypress both releases it and fires an unintended
- * dash. Called on pause and on window blur so neither path can reach that
- * state.
+ * dash. Called on pause and, by {@link forgetTheKeyboard}, on window blur so
+ * neither path can reach that state. Which keys are down is kept: a pause still
+ * hears them come up.
  */
 function cancelHeldActions() {
   knightCharge.on = false;
@@ -4498,7 +4531,18 @@ function cancelHeldActions() {
   rangerNet.on = false;
   charge.on = false;
   for (const k in keys) delete keys[k];
+}
+
+/** The window lost the player's attention: every key counts as let go. */
+function forgetTheKeyboard() {
+  cancelHeldActions();
   for (const c in keyDownAs) delete keyDownAs[c];
+}
+
+/** The keys a hero walks with, under every name the keyboard gives them. */
+function walkingKeys() {
+  const { up, down, left, right } = CONFIG.keys;
+  return [up, down, left, right, ...'wasdWASD'];
 }
 
 let mouseRightHeld = false;
@@ -4576,8 +4620,8 @@ function installInput() {
   });
   // Focus can vanish without ever delivering the matching keyup (alt-tab, a
   // notification stealing the window) — see cancelHeldActions().
-  window.addEventListener('blur', cancelHeldActions);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelHeldActions(); });
+  window.addEventListener('blur', forgetTheKeyboard);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) forgetTheKeyboard(); });
 
   canvas.addEventListener('click', e => {
     initAudio();
@@ -5869,10 +5913,10 @@ function updatePlayer(dt) {
       if (len > 0) { const sp = heroSpeed() * poisonSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
     }
     const fromX = player.x, fromY = player.y;
-    const nx = player.x + vx;
-    if (playerFits(nx, player.y)) player.x = clampArenaX(nx);
-    const ny = player.y + vy;
-    if (playerFits(player.x, ny)) player.y = clampArenaY(ny);
+    const stepX = stepUpTo(vx, (d) => playerFits(player.x + d, player.y));
+    if (stepX !== 0) player.x = clampArenaX(player.x + stepX);
+    const stepY = stepUpTo(vy, (d) => playerFits(player.x, player.y + d));
+    if (stepY !== 0) player.y = clampArenaY(player.y + stepY);
     // Stopped dead by a corner beside an opening: walk round it. Never for a
     // dash, which ends at whatever it hits.
     if (knightDash.timer <= 0 && player.x === fromX && player.y === fromY) {
@@ -6803,8 +6847,8 @@ function throwDynamite(chargeFrac) {
  * the whole control -- a stick at his feet is a leap, a stick thrown long is
  * an attack he happens to be standing near.
  *
- * Walls are respected per axis, the way `pushBodiesFrom` does it, so a hop
- * into a rock slides along it rather than posting him inside it.
+ * Walls are respected per axis and with his whole body, so a hop into a rock
+ * slides along it rather than posting him partly inside it.
  */
 function hopFromBlast(cx, cy, radius) {
   const d = Math.hypot(player.x - cx, player.y - cy);
@@ -6820,8 +6864,8 @@ function hopFromBlast(cx, cy, radius) {
   // him up to the wall and stops there, which is what sliding means.
   const nx = clampArenaX(player.x + Math.cos(angle) * push);
   const ny = clampArenaY(player.y + Math.sin(angle) * push);
-  if (tilePassable(tileAt(nx, player.y))) player.x = nx;
-  if (tilePassable(tileAt(player.x, ny))) player.y = ny;
+  player.x += stepUpTo(nx - player.x, (d) => playerFits(player.x + d, player.y));
+  player.y += stepUpTo(ny - player.y, (d) => playerFits(player.x, player.y + d));
   return push;
 }
 
@@ -16748,6 +16792,9 @@ let accumulator = 0;
 
 // One fixed simulation step. Same body as before; dt is always FIXED_DT now.
 function stepGame(dt) {
+  // Back on the field: the keys he kept holding walk him again.
+  if (inGame() && !wasInGame) recallHeld(keys, keyDownAs, walkingKeys());
+  wasInGame = inGame();
   switch (appState) {
     case 'menu':        handleMenuInput(); break;
     case 'multiplayer': handleMultiplayerInput(); break;
@@ -17194,12 +17241,21 @@ export const devHooks = {
   // without waiting out the half-second probe timer.
   unstick() { unstickPlayer(); },
   forceUnstick() { forceUnstick(); },
+  // A physical key going down and coming up, past the DOM a test does not have.
+  holdKey(code, key) { noteKeyDown(keys, keyDownAs, { code, key, repeat: false }); },
+  letKeyGo(code, key) { noteKeyUp(keys, keyDownAs, code, key); },
+  growBack(secs) { regrowth.tick(secs); },
+  /** The archer's own blast, thrown from (x, y): moves him and hurts nothing. */
+  hopFromBlast(x, y, radius) { return hopFromBlast(x, y, radius); },
   boxedIn: () => boxedInAt(player.x, player.y),
   fits: (x = player.x, y = player.y) => playerFits(x, y),
   movementBlockers: () => ({
     frozen: playerFrozenTimer,
     charging: knightCharge.on,
     dashing: knightDash.timer,
+    drawing: archerDraw.on,
+    beaming: beam !== null,
+    leaping: knightLeap !== null,
     buried: !playerFits(player.x, player.y),
     snipeKeyHeld: !!keys[CONFIG.keys.snipe],
     snipeKeyName: CONFIG.keys.snipe,
@@ -17334,7 +17390,7 @@ export const devHooks = {
   // keyboard does rather than calling one ability directly.
   shift() { pressShift(); },
   // What the window does when the player looks at something else.
-  loseFocus() { cancelHeldActions(); },
+  loseFocus() { forgetTheKeyboard(); },
   // The net's own key now, not the sniper hold. A test that still drives it
   // through shift() is testing a binding that no longer exists.
   pressNet() { startRangerNet(); },

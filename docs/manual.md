@@ -314,7 +314,8 @@ flowchart LR
 - Trees burn to ash on boss arrival, opening the arena
 - Dynamite, Lightning Storm and Whirlwind destroy ROCK, TREE and HUT tiles.
   On maps that allow it, ash grows back through SAPLING into TREE; the maze
-  allows none of it, and nothing there can be broken at all
+  allows none of it, and nothing there can be broken at all. A tree waits with
+  growing while it would shut the hero in
 - An oak burns or breaks whole, all four tiles. Meadow, flowers and tall
   grass are walked over; a blast or a burning patch chars them, and they grow
   back as what burned. A dirt path does not burn
@@ -539,8 +540,8 @@ is used. A step goes when all its keys are used, or 5 s after the last new one.
 | Get unstuck | `unstick` | u |
 | Pause | `pause` | Escape |
 
-Walking straight at a corner beside an opening leads the hero round it, when the
-opening is no more than 12 px to the side.
+Walking straight at a wall leads the hero into any opening he stands partly in
+front of. A walking key held through a pause or a pick walks him on afterwards.
 
 The special and the ultimate share **F** and a right click, and that pair is
 hardcoded rather than remappable.
