@@ -539,6 +539,9 @@ is used. A step goes when all its keys are used, or 5 s after the last new one.
 | Get unstuck | `unstick` | u |
 | Pause | `pause` | Escape |
 
+Walking straight at a corner beside an opening leads the hero round it, when the
+opening is no more than 12 px to the side.
+
 The special and the ultimate share **F** and a right click, and that pair is
 hardcoded rather than remappable.
 

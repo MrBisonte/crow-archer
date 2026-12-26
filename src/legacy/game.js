@@ -30,6 +30,7 @@ import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../si
 import { meetingPoint } from '../sim/lead-shot';
 import { clearerTurn, dodgeTurn } from '../sim/orbit-turns';
 import { NO_LANDING, escalatedPulse, hopOrdinal } from '../sim/blink';
+import { cornerSlip } from '../sim/collide';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
   struckBeat, struckSecs, telegraphBeat,
@@ -4480,8 +4481,9 @@ function releaseCharge() {
 }
 
 /**
- * Drops every held key and cancels knightCharge/charge with no side effect —
- * no dash, no throw. A keyup is the only other thing that clears those, and
+ * Drops every held key and cancels every hold (the knight's charge, the
+ * archer's draw, the ranger's net, a thrown special) with no side effect — no
+ * dash, no shot, no throw. A keyup is the only other thing that clears those, and
  * a keyup can be lost outright: a mid-charge Controls remap changes which
  * physical key the eventual keyup has to match, and an OS focus change
  * (alt-tab, a notification) swallows it with nothing here listening for
@@ -4492,6 +4494,8 @@ function releaseCharge() {
  */
 function cancelHeldActions() {
   knightCharge.on = false;
+  archerDraw.on = false;
+  rangerNet.on = false;
   charge.on = false;
   for (const k in keys) delete keys[k];
   for (const c in keyDownAs) delete keyDownAs[c];
@@ -5869,6 +5873,12 @@ function updatePlayer(dt) {
     if (playerFits(nx, player.y)) player.x = clampArenaX(nx);
     const ny = player.y + vy;
     if (playerFits(player.x, ny)) player.y = clampArenaY(ny);
+    // Stopped dead by a corner beside an opening: walk round it. Never for a
+    // dash, which ends at whatever it hits.
+    if (knightDash.timer <= 0 && player.x === fromX && player.y === fromY) {
+      const round = cornerSlip(playerFits, player.x, player.y, vx, vy);
+      player.x = clampArenaX(round.x); player.y = clampArenaY(round.y);
+    }
 
     // Two heroes carry a meter driven by movement, pointed opposite ways: the
     // archer's Brace fills while he is still, the ranger's Momentum fills while
@@ -17323,6 +17333,8 @@ export const devHooks = {
   // The whole sniper-key path, so a test exercises the same routing the
   // keyboard does rather than calling one ability directly.
   shift() { pressShift(); },
+  // What the window does when the player looks at something else.
+  loseFocus() { cancelHeldActions(); },
   // The net's own key now, not the sniper hold. A test that still drives it
   // through shift() is testing a binding that no longer exists.
   pressNet() { startRangerNet(); },
