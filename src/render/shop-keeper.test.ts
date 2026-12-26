@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { brokenCell } from './cells-testing';
 import { invalidColours } from './grid-testkit';
-import { bodyGrid, headGrid, keeperPose, type KeeperPose } from './shop-keeper';
+import { keeperPose, type KeeperPose } from './shop-keeper';
+import { bodyGrid, headGrid } from './shop-keeper-art';
 import type { ShopMoment } from './shop-words';
 import { stallView, type StallChange } from './shop-testkit';
 

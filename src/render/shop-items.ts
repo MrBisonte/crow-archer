@@ -347,7 +347,9 @@ export const itemGrid = memoBy(itemKey, (art: ItemArt, rim: Rim): PixelGrid => {
   const g = makePixelGrid(ITEM_SIDE, ITEM_SIDE), from = PICTURES[art]();
   const ox = (ITEM_SIDE - from[0]!.length) / 2, oy = (ITEM_SIDE - from.length) / 2;
   from.forEach((row, y) => row.forEach((c, x) => { if (c) setPixel(g, ox + x, oy + y, c); }));
-  return rim === 'none' ? g : pixelOutline(g, RIM_COLOUR[rim]);
+  if (rim === 'none') return g;
+  // Two cells, so the metal still reads when the canvas is scaled down.
+  return pixelOutline(pixelOutline(g, RIM_COLOUR[rim]), RIM_COLOUR[rim]);
 });
 
 /** The row of the frame just under a picture's last cell: where the board is when the thing stands on it. */

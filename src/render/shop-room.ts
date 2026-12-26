@@ -6,8 +6,8 @@
 import { GOLD, tonesOf, type Form } from './lit-form';
 import { mixHex } from './pixel-grid';
 import { spriteCanvas } from './pixel-sprite';
-import { block, drawnForm, frontOf, placed } from './shop-items';
-import { BOARDS, CASE, COUNTER_Y, FRONT, LAMP, STALL_H, STALL_W, FEET, type Rect } from './shop-layout';
+import { ball, block, drawnForm, frontOf, placed } from './shop-items';
+import { BOARDS, CASE, COUNTER_Y, FRONT, KEEPER, LAMP, STALL_H, STALL_W, FEET, type Rect } from './shop-layout';
 import { fillRuns, stamps } from './stamps';
 import { hash01, latticeSeed } from './tile-kit';
 
@@ -19,8 +19,17 @@ export function fill(g: Ctx, x: number, y: number, w: number, h: number, colour:
   g.fillRect(x, y, w, h);
 }
 
-const INK = '#1A0E08';
-const LIT_WOOD = '#D09A54', MID_WOOD = '#A87034', DARK_WOOD = '#7A4A20', DEEP_WOOD = '#2C170C';
+/** Fills a stepped disc of radius `r`, two cells a step. */
+export function disc(g: Ctx, x: number, y: number, r: number, colour: string): void {
+  g.fillStyle = colour;
+  for (let dy = -r; dy < r; dy += 2) {
+    const half = Math.floor(Math.sqrt(Math.max(0, r * r - (dy + 1) ** 2)) / 2) * 2;
+    if (half > 0) g.fillRect(x - half, y + dy, half * 2, 2);
+  }
+}
+
+const INK = '#0E080C';
+const LIT_WOOD = '#A98062', MID_WOOD = '#7C5642', DARK_WOOD = '#52362E', DEEP_WOOD = '#1E1216';
 
 // ── Wall and floor ───────────────────────────────────────────────────────────
 
@@ -34,10 +43,10 @@ function paintPlanks(g: Ctx, r: Rect, { tall, base, seed }: Planks): void {
     for (let x = -offset; x < r.w; x += 14) {
       const n = hash01(latticeSeed(Math.round((x + row * 37) / 14), row + seed), 3);
       const from = Math.max(0, x), to = Math.min(r.w, x + 14);
-      fill(g, r.x + from, y, to - from, h, mixHex(base, n > 0.66 ? '#1A0E10' : '#8A5A34', 0.06 + n * 0.1));
+      fill(g, r.x + from, y, to - from, h, mixHex(base, n > 0.66 ? '#120A12' : '#7A5A50', 0.06 + n * 0.1));
     }
     fill(g, r.x, y, r.w, 1, mixHex(base, '#0A0608', 0.6));
-    fill(g, r.x, y + 1, r.w, 1, mixHex(base, '#E0A860', 0.14));
+    fill(g, r.x, y + 1, r.w, 1, mixHex(base, '#C8A890', 0.12));
   }
 }
 
@@ -45,12 +54,12 @@ const FLOOR_Y = 216;
 
 /** A floor of cut stones. */
 function paintFloor(g: Ctx): void {
-  fill(g, 0, FLOOR_Y, STALL_W, STALL_H - FLOOR_Y, '#15131C');
+  fill(g, 0, FLOOR_Y, STALL_W, STALL_H - FLOOR_Y, '#0E0B14');
   for (let row = 0; FLOOR_Y + row * 10 < STALL_H; row++)
     for (let x = -28 + (row % 2) * 14; x < STALL_W; x += 28) {
       const n = hash01(latticeSeed(x, row), 7), y = FLOOR_Y + row * 10;
-      fill(g, x, y, 27, 9, mixHex('#3B3A48', '#5A5868', n * 0.6));
-      fill(g, x, y, 27, 2, mixHex('#5A5868', '#8A8898', n * 0.5));
+      fill(g, x, y, 27, 9, mixHex('#2C2838', '#464054', n * 0.6));
+      fill(g, x, y, 27, 2, mixHex('#464054', '#6C647E', n * 0.5));
     }
 }
 
@@ -61,12 +70,12 @@ function paintBoard(g: Ctx, y: number): void {
   fill(g, CASE.x, y, CASE.w, 2, LIT_WOOD);
   fill(g, CASE.x, y + 2, CASE.w, 4, DARK_WOOD);
   fill(g, CASE.x, y + 6, CASE.w, 2, DEEP_WOOD);
-  fill(g, CASE.x + 4, y + 8, CASE.w - 8, 3, '#130B10');
+  fill(g, CASE.x + 4, y + 8, CASE.w - 8, 3, '#0C070E');
 }
 
 function paintCase(g: Ctx): void {
-  fill(g, CASE.x, CASE.y, CASE.w, CASE.h, '#1D1216');
-  for (let x = CASE.x + 26; x < CASE.x + CASE.w - 8; x += 24) fill(g, x, CASE.y, 2, CASE.h, '#170E12');
+  fill(g, CASE.x, CASE.y, CASE.w, CASE.h, '#17101A');
+  for (let x = CASE.x + 26; x < CASE.x + CASE.w - 8; x += 24) fill(g, x, CASE.y, 2, CASE.h, '#100A13');
   for (const x of [CASE.x, CASE.x + CASE.w - 4]) {
     fill(g, x, CASE.y, 4, CASE.h, DARK_WOOD);
     fill(g, x, CASE.y, 2, CASE.h, MID_WOOD);
@@ -77,7 +86,7 @@ function paintCase(g: Ctx): void {
 /** The counter: its top, its front, and small piles of coins on it. */
 function paintCounter(g: Ctx): void {
   const x = FRONT.x - 2, w = FRONT.w + 2;
-  paintPlanks(g, FRONT, { tall: 11, base: '#5A3418', seed: 5 });
+  paintPlanks(g, FRONT, { tall: 11, base: '#3E2826', seed: 5 });
   fill(g, x, COUNTER_Y, w, 4, LIT_WOOD);
   fill(g, x, COUNTER_Y + 4, w, 3, MID_WOOD);
   fill(g, x, COUNTER_Y + 7, w, 2, DEEP_WOOD);
@@ -85,9 +94,9 @@ function paintCounter(g: Ctx): void {
 }
 
 /** Where the coins lie on the counter: left edge and height over it. */
-const COINS: readonly (readonly [number, number])[] = [[296, 3], [303, 3], [299, 6], [311, 3], [426, 3], [433, 3], [429, 6]];
+const COINS: readonly (readonly [number, number])[] = [[296, 3], [303, 3], [299, 6], [311, 3]];
 
-/** The coins, drawn over the merchant's cloak. */
+/** The coins, drawn over the merchant's sleeve. */
 export function paintCoins(g: Ctx): void {
   for (const [x, up] of COINS) {
     fill(g, x, COUNTER_Y - up, 7, 3, '#8A4E0C');
@@ -97,19 +106,78 @@ export function paintCoins(g: Ctx): void {
 }
 
 const STRIPE = 13;
-const RED_STRIPE = ['#C82C34', '#98182A', '#64101C'] as const, PALE_STRIPE = ['#F6EED2', '#E2D4AE', '#B8A47C'] as const;
+const PLUM_STRIPE = ['#5E2A66', '#451C4E', '#2E1236'] as const, NIGHT_STRIPE = ['#2C2438', '#211A2C', '#16111E'] as const;
+const TRIM = ['#8E6A24', '#5E4416'] as const;
 
-/** The awning: striped cloth with a scalloped edge, and the shadow it throws. */
+/** How far each strip of the awning's torn edge hangs, in cells. */
+const torn = (i: number): number => 2 + Math.floor(hash01(i, 21) * 5) * 2;
+
+/** The awning: dark striped cloth, a tarnished braid, a torn edge, and the shadow it throws. */
 function paintAwning(g: Ctx): void {
-  fill(g, 118, 36, STALL_W - 118, 3, '#120A0C');
+  fill(g, 118, 34, STALL_W - 118, 3, '#0A060C');
   for (let i = 0; 118 + i * STRIPE < STALL_W; i++) {
-    const x = 118 + i * STRIPE, [top, mid, low] = i % 2 === 0 ? RED_STRIPE : PALE_STRIPE;
+    const x = 118 + i * STRIPE, [top, mid, low] = i % 2 === 0 ? PLUM_STRIPE : NIGHT_STRIPE;
     fill(g, x, 0, STRIPE, 14, top);
-    fill(g, x, 14, STRIPE, 12, mid);
-    fill(g, x, 26, STRIPE, 5, low);
-    fill(g, x + 2, 31, STRIPE - 4, 3, low);
-    fill(g, x + 4, 34, STRIPE - 8, 2, low);
+    fill(g, x, 14, STRIPE, 11, mid);
+    fill(g, x, 25, STRIPE, 6, low);
+    for (let k = 0; k < 3; k++) fill(g, x + k * 4 + (k > 0 ? 1 : 0), 31, 4, torn(i * 3 + k), low);
   }
+  fill(g, 118, 24, STALL_W - 118, 2, TRIM[0]);
+  fill(g, 118, 26, STALL_W - 118, 2, TRIM[1]);
+}
+
+// ── What a witch keeps ───────────────────────────────────────────────────────
+
+/** The window behind the merchant: an arch of night, a large moon, and lead between the panes. */
+function paintWindow(g: Ctx): void {
+  const { x } = KEEPER, half = 45, spring = 142;
+  const arch = (grow: number, colour: string): void => {
+    fill(g, x - half - grow, spring, (half + grow) * 2, COUNTER_Y - spring, colour);
+    for (let y = spring - half - grow; y < spring; y += 2) {
+      const w = Math.floor(Math.sqrt(Math.max(0, (half + grow) ** 2 - (spring - y - 1) ** 2)) / 2) * 2;
+      fill(g, x - w, y, w * 2, 2, colour);
+    }
+  };
+  arch(5, '#0E0914');
+  arch(3, '#4A3E58');
+  arch(1, '#241C30');
+  arch(0, '#2E2C5A');
+  disc(g, x - 14, spring - 8, 32, '#4A4880');
+  disc(g, x - 14, spring - 8, 26, '#8E8CB8');
+  disc(g, x - 14, spring - 8, 24, '#C2C0DC');
+  for (const [cx, cy, r] of [[-26, -20, 4], [-30, -2, 6], [-22, 8, 4]] as const) disc(g, x + cx, spring + cy, r, '#A4A2C8');
+  for (const dx of [-24, 24]) fill(g, x + dx - 1, spring - 37, 2, COUNTER_Y - spring + 37, '#1A1424');
+  fill(g, x - half, spring + 14, half * 2, 2, '#1A1424');
+}
+
+/** A web in the top corner of a case, two cells thick so it is seen on a small screen. */
+function paintWeb(g: Ctx, x: number, y: number, way: -1 | 1): void {
+  const thread = '#5A5468';
+  for (const [dx, dy] of [[1, 0.35], [0.75, 0.75], [0.35, 1]] as const)
+    for (let i = 0; i < 24; i += 1) fill(g, Math.round(x + way * i * dx) - (way < 0 ? 2 : 0), Math.round(y + i * dy), 2, 2, thread);
+  for (const r of [10, 18]) for (let a = 0.1; a < 1.5; a += 0.08) {
+    const sag = r * (1 - 0.14 * Math.abs(Math.sin(a * 4)));
+    fill(g, Math.round(x + way * Math.cos(a) * sag) - (way < 0 ? 2 : 0), Math.round(y + Math.sin(a) * sag), 2, 2, thread);
+  }
+}
+
+const BONE = tonesOf('#B8AE98'), SOCKET = tonesOf('#1C1420');
+/** A small skull with a candle burnt down on top of it. */
+const skull: Form = frontOf(
+  (u, v) => (Math.hypot(Math.abs(u) - 3.4, v - 1) < 2.3 ? { height: 9, tones: SOCKET, fixed: 0 } : null),
+  (u, v) => (Math.abs(u) < 1.1 && v > 3 && v < 6 ? { height: 9, tones: SOCKET, fixed: 0 } : null),
+  placed(block(2.6, 4, 1.2, 4, tonesOf('#8E8478')), 0, -11),
+  placed(ball(8, BONE), 0, 0),
+  placed(block(5, 3.6, 1.5, 6, BONE), 0, 7.4),
+);
+const SKULL_SIDE = 32;
+/** Where the skull stands on the counter, and where its candle burns. */
+const SKULL = { x: 332, y: COUNTER_Y - 11 } as const;
+export const CANDLE = { x: SKULL.x, y: SKULL.y - 18 } as const;
+
+/** The skull on the counter, drawn over the merchant. */
+export function paintSkull(g: Ctx): void {
+  g.drawImage(spriteCanvas('stall|skull', drawnForm(skull, SKULL_SIDE), SKULL_SIDE, SKULL_SIDE), SKULL.x - SKULL_SIDE / 2, SKULL.y - SKULL_SIDE / 2);
 }
 
 /** The post that carries the awning, in front of the counter's left end. */
@@ -140,9 +208,12 @@ function paintLantern(g: Ctx): void {
 
 /** The room with nobody in it and nothing for sale. */
 export const roomCanvas = (): HTMLCanvasElement => stamps.get('stall|room', STALL_W, STALL_H, (g) => {
-  paintPlanks(g, { x: 0, y: 0, w: STALL_W, h: FLOOR_Y }, { tall: 12, base: '#33221E', seed: 1 });
+  paintPlanks(g, { x: 0, y: 0, w: STALL_W, h: FLOOR_Y }, { tall: 12, base: '#2A1E26', seed: 1 });
   paintFloor(g);
+  paintWindow(g);
   paintCase(g);
+  paintWeb(g, CASE.x + 4, CASE.y, 1);
+  paintWeb(g, CASE.x + CASE.w - 4, CASE.y, -1);
   paintCounter(g);
   paintAwning(g);
   paintPost(g);
@@ -164,12 +235,12 @@ export function flickerAt(now: number): number {
 /** Steps of the light, so it falls in bands and not in a smear. */
 const BANDS = 12;
 
-/** The colour the room is multiplied by at a cell: warm white at the lamp, blue and dim away from it. */
+/** The colour the room is multiplied by at a cell: warm white at the lamp, violet and dim away from it. */
 function lightAt(x: number, y: number, reach: number): string {
   const lamp = Math.hypot((x - LAMP.x) * 0.8, y - LAMP.y) / (300 * reach);
   const hero = Math.hypot(x - FEET.x, (y - FEET.y + 30) * 1.2) / 170 + 0.06;
-  const far = Math.min(1, Math.floor(Math.min(lamp, hero) * BANDS) / BANDS), k = 1 - 0.46 * far;
-  const c = [k, k * (0.97 + far * 0.02), Math.min(1, k * (0.88 + far * 0.36))];
+  const far = Math.min(1, Math.floor(Math.min(lamp, hero) * BANDS) / BANDS), k = 1 - 0.5 * far;
+  const c = [k * (1 - far * 0.04), k * (0.95 - far * 0.05), Math.min(1, k * (0.9 + far * 0.42))];
   return `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
 }
 

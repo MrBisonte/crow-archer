@@ -16,20 +16,20 @@ import type { PixelGrid } from './pixel-grid';
 import { spriteCanvas } from './pixel-sprite';
 import { NO_ATTACK, UNHURT } from './pose';
 import { artOf, block, drawnForm, footOf, frontOf, itemCanvas, placed, rimOf, ITEM_SIDE } from './shop-items';
-import { keeperPose, paintKeeper } from './shop-keeper';
+import { keeperPose, paintFlame, paintKeeper } from './shop-keeper';
 import {
   BACK_SIGN, BANNER, BUBBLE, CARD, CELL, CHEST, FEET, KEEPER, MAT, NEXT_HERO, PREV_HERO, SIGN, SLOT_BOARD, STALL_H, STALL_W, TALENTS_SIGN,
   middle, slotRect, tagRect, targetAt, type Rect,
 } from './shop-layout';
-import { fill, flickerAt, lightCanvas, paintCoins, roomCanvas } from './shop-room';
+import { CANDLE, disc, fill, flickerAt, lightCanvas, paintCoins, paintSkull, roomCanvas } from './shop-room';
 import { LINE_LETTERS, speech, wrapWords, type StallView } from './shop-words';
 
 export type { ShopMoment, StallView } from './shop-words';
 
 type Ctx = CanvasRenderingContext2D;
 
-const PAPER = '#E2D4AE', PAPER_LIT = '#F6EED2', PAPER_DARK = '#B8A47C', PALE = '#CDBB90';
-const EDGE = '#2C170C', PLANK = '#7A4A20', PLANK_LIT = '#A87034';
+const PAPER = '#D8CAA8', PAPER_LIT = '#EFE6CC', PAPER_DARK = '#A8967A', PALE = '#BEAE8C';
+const EDGE = '#1C1016', PLANK = '#4E3230', PLANK_LIT = '#7E5A4C';
 const INK = '#3A1410', SOFT_INK = '#5A3A20', GREEN_INK = '#1E5A24', PRICE_INK = '#7A3E08', RED_INK = '#A01828';
 const GOLD_WORD = '#FFE27A';
 
@@ -92,7 +92,7 @@ function keyAndWords(ctx: Ctx, key: string, words: string, x: number, y: number,
 
 /** What a panel is made of: its edge, its face, its lit top and its shaded foot. */
 interface Board { readonly face: string; readonly lit: string; readonly dark: string }
-const WOODEN: Board = { face: PLANK, lit: PLANK_LIT, dark: '#5A3418' };
+const WOODEN: Board = { face: PLANK, lit: PLANK_LIT, dark: '#36211F' };
 const PARCHMENT: Board = { face: PAPER, lit: PAPER_LIT, dark: PAPER_DARK };
 
 function panel(ctx: Ctx, r: Rect, { face, lit, dark }: Board): void {
@@ -262,13 +262,7 @@ function paintBanner(g: Ctx, hero: CharacterKind): void {
 const GLOW = [[22, 0.16], [17, 0.2], [11, 0.24]] as const;
 
 function paintGlow(g: Ctx, x: number, y: number): void {
-  for (const [r, alpha] of GLOW) {
-    g.fillStyle = `rgba(255,200,80,${alpha})`;
-    for (let dy = -r; dy <= r; dy += 2) {
-      const half = Math.floor(Math.sqrt(r * r - dy * dy) / 2) * 2;
-      g.fillRect(x - half, y + dy, half * 2, 2);
-    }
-  }
+  for (const [r, alpha] of GLOW) disc(g, x, y, r, `rgba(255,200,80,${alpha})`);
 }
 
 const TAG_FACE: Readonly<Record<ShopRow['state'], readonly [string, string]>> = {
@@ -281,7 +275,7 @@ const LIFT = 4;
 /** One thing on the shelf: its picture, lifted when picked, and its tag with a stud for each level. */
 function paintItem(g: Ctx, row: ShopRow, index: number, view: StallView): void {
   const slot = slotRect(index), tag = tagRect(index), x = slot.x + slot.w / 2, picked = index === view.cursor;
-  if (picked) paintGlow(g, x, slot.y + 22);
+  if (picked) paintGlow(g, x, slot.y + 25);
   const art = artOf(row.id, view.hero), stands = slot.y + SLOT_BOARD - footOf(art);
   g.drawImage(itemCanvas(art, rimOf(row.level, row.max)), x - ITEM_SIDE / 2, stands - (picked ? LIFT : 0));
   const [face, lit] = TAG_FACE[row.state];
@@ -330,12 +324,22 @@ function sceneCanvas(): HTMLCanvasElement {
   return scene;
 }
 
+/** What burns by itself, over the dark: the flame in her hand and the candle on the skull. */
+function paintFires(g: Ctx, loopT: number): void {
+  paintFlame(g, KEEPER.x, KEEPER.y, loopT);
+  const tall = 5 + flickerAt(loopT + 3);
+  disc(g, CANDLE.x, CANDLE.y, 10, 'rgba(76,230,149,0.12)');
+  fill(g, CANDLE.x - 2, CANDLE.y - tall + 4, 4, tall, '#1FA86C');
+  fill(g, CANDLE.x - 1, CANDLE.y - tall + 5, 2, tall - 1, '#A8FFC8');
+}
+
 /** Everything the lamp shines on. */
 function paintScene(g: Ctx, view: StallView, loopT: number): void {
   g.drawImage(roomCanvas(), 0, 0);
   view.rows.forEach((row, index) => paintItem(g, row, index, view));
   paintKeeper(g, KEEPER.x, KEEPER.y, keeperPose(view, loopT));
   paintCoins(g);
+  paintSkull(g);
   paintBanner(g, view.hero);
   paintHero(g, view.hero, loopT);
   paintChest(g, view.reset);
@@ -343,6 +347,7 @@ function paintScene(g: Ctx, view: StallView, loopT: number): void {
   g.globalCompositeOperation = 'multiply';
   g.drawImage(lightCanvas(flickerAt(loopT)), 0, 0);
   g.restore();
+  paintFires(g, loopT);
 }
 
 /**

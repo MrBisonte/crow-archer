@@ -29,18 +29,18 @@ export const LINE_LETTERS = 17;
 export const MOST_LINES = 4;
 
 const GREETING: Readonly<Record<CharacterKind, string>> = {
-  archer: 'Archer! Mind the arrows on the shelf.',
-  ranger: 'Ranger. You move quietly. Good.',
-  wizard: 'Wizard! Touch nothing that hums.',
-  knight: 'Steel for you, knight?',
-  sapper: 'Sapper! No sparks near the shelf.',
+  archer: 'Archer. My crows know your arrows.',
+  ranger: 'Ranger. I did not hear you. Good.',
+  wizard: 'Wizard. Touch nothing that hums.',
+  knight: 'Come closer, knight. It only bites once.',
+  sapper: 'Sapper. No sparks near my feathers.',
 };
 
 const ITEM: Readonly<Record<ShopRowId, string>> = {
-  hp: 'Drink. Live a little longer.',
-  speed: 'Worn once, by a very fast man.',
+  hp: 'Drink. Do not ask what it was.',
+  speed: 'The last owner is still running.',
   plume: 'It calls other feathers to it.',
-  ward: 'One free hit. Every single run.',
+  ward: 'It takes one blow meant for you.',
   arrows: 'More room, fewer long walks.',
   restore: 'Tied by hand. Mostly straight.',
   tools: 'Keep it dry. Keep it far from me.',
@@ -49,8 +49,8 @@ const ITEM: Readonly<Record<ShopRowId, string>> = {
   whirlRest: 'Spin, breathe, spin again.',
   chargeRest: 'Blow it, then run at them.',
   javelins: 'Throw one. Keep the others.',
-  focusRest: 'Look into it. Think of nothing.',
-  stormRest: 'Shake well. Stand well back.',
+  focusRest: 'Look into it. It looks back.',
+  stormRest: 'It has been angry since autumn.',
   blinkRest: 'A little time, slightly used.',
   pouch: 'Deep pockets for a loud trade.',
   crate: 'Do not ask who packed it.',
@@ -83,8 +83,8 @@ function momentLine(view: StallView, now: number): string | null {
   switch (moment.kind) {
     // The greeting stays until the player picks something.
     case 'arrived': return GREETING[view.hero];
-    case 'bought': return fresh(moment, now) ? 'A fine choice. It is yours.' : null;
-    case 'reset': return fresh(moment, now) ? 'All back on the shelf. As new.' : null;
+    case 'bought': return fresh(moment, now) ? 'It is yours now. It knows.' : null;
+    case 'reset': return fresh(moment, now) ? 'All mine again. Choose better.' : null;
     // The reason the row gives is the answer to a refusal.
     case 'refused': return null;
   }

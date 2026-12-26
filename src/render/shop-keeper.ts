@@ -1,31 +1,25 @@
 /**
- * The merchant: a crow in a violet hood, who breathes, blinks, watches the
- * picked item, nods at a buy and shakes the head at an empty purse.
+ * The merchant, a crow lady, and what she does: she breathes, blinks, watches
+ * the picked item, nods at a buy and shakes her head at an empty purse.
  *
- * The body is one drawing. The head is one drawing for each way the eyes can
- * be, moved over the body in whole cells.
+ * Her body is one drawing. Her head is one drawing for each way the eyes can
+ * be, moved over the body in whole cells. The drawings are in
+ * `shop-keeper-art.ts`.
  */
 
-import { GOLD, bar, tonesOf, type Form, type Tones } from './lit-form';
-import { memoBy } from './paint-kit';
-import type { PixelGrid } from './pixel-grid';
 import { spriteCanvas } from './pixel-sprite';
-import { ball, drawnForm, frontOf, placed } from './shop-items';
+import {
+  BODY_SIDE, FLAME_AT, FLAME_H, FLAME_W, HEAD_SIDE, bodyGrid, flameCanvas, headGrid, headKey, type Lids, type Look,
+} from './shop-keeper-art';
 import { PER_BOARD } from './shop-layout';
+import { disc } from './shop-room';
 import type { ShopMoment, StallView } from './shop-words';
-
-/** The cloth of the cloak. Its light tones stay violet, so the lit side is cloth and not a pale patch. */
-const CLOAK: Tones = ['#150E28', '#22163E', '#36225A', '#4E3178', '#6C4A9A', '#9A7CC4'];
-const LINING = tonesOf('#2C1A48'), FACE = tonesOf('#2A2438'), BEAK = tonesOf('#D8A640');
 
 // ── What the merchant does ───────────────────────────────────────────────────
 
-/** Where the eyes look, a step each way: left and up are negative. */
-export interface Look { readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 }
-
 /** The merchant in one frame. */
 export interface KeeperPose {
-  readonly lids: 'open' | 'shut';
+  readonly lids: Lids;
   readonly look: Look;
   /** How far the head is from its place, in cells. */
   readonly dx: number;
@@ -64,78 +58,24 @@ export function keeperPose(view: StallView, now: number): KeeperPose {
   };
 }
 
-// ── The drawing ──────────────────────────────────────────────────────────────
+// ── Painting ─────────────────────────────────────────────────────────────────
 
-const HEAD_SIDE = 64, BODY_SIDE = 96;
+/** How far the head's middle and the body's middle are over the counter, in cells. */
+const HEAD_UP = 61, BODY_UP = 24;
 
-/** Half the width of the hood at `v`, from its point to where it meets the shoulders. */
-const hoodHalf = (v: number): number => (v < -22 || v > 21 ? 0 : v < 0 ? 19.5 * Math.sqrt(1 - (v / 22) ** 2) : 19.5 - v * 0.2);
-
-const hood: Form = (u, v) => {
-  const half = hoodHalf(v);
-  if (half === 0 || Math.abs(u) >= half) return null;
-  const round = Math.sqrt(1 - (u / half) ** 2);
-  // The hem round the face stands proud of the cloth behind it.
-  const hem = Math.hypot(u / 15.5, (v - 2) / 16) < 1 ? 1.8 : 0;
-  return { height: round * 8 + hem + Math.sin(v * 0.42 + Math.abs(u) * 0.2) * 0.35, tones: CLOAK };
-};
-
-const shade: Form = (u, v) => {
-  const d = Math.hypot(u / 13, (v - 2) / 13.5);
-  return d < 1 ? { height: 6 - d * 1.6, tones: d > 0.86 ? LINING : FACE } : null;
-};
-
-/** The beak, bent down to its point, a line where it opens. */
-const beak: Form = (u, v) => {
-  const y = v - 3, mid = -y * 0.16, half = (15 - y) * 0.34;
-  if (y < -3 || y > 15 || Math.abs(u - mid) >= half) return null;
-  const mouth = Math.abs(y - 5 + Math.abs(u - mid) * 0.5) < 1;
-  return { height: 13 - Math.abs(u - mid) * 1.2 - y * 0.2, tones: BEAK, ...(mouth ? { fixed: 1 } : { polish: 'gloss' as const }) };
-};
-
-/** One eye at `x`: a gold disc and a dark pupil that looks somewhere, or a shut lid. */
-const eye = (x: number, { lids, look }: Pick<KeeperPose, 'lids' | 'look'>): Form => (u, v) => {
-  const du = u - x, dv = v + 1.5;
-  if (lids === 'shut') return Math.abs(du) < 3.4 && Math.abs(dv - 1) < 1.1 ? { height: 16, tones: GOLD, fixed: 1 } : null;
-  if (Math.hypot(du, dv) >= 3.7) return null;
-  const pupil = Math.abs(du - look.x * 1.5) < 1.3 && Math.abs(dv - look.y * 1.2) < 1.3;
-  return { height: 16, tones: pupil ? FACE : GOLD, fixed: pupil ? 0 : 4 };
-};
-
-const headKey = (lids: KeeperPose['lids'], look: Look): string => `keeper|${lids}|${lids === 'shut' ? '' : `${look.x},${look.y}`}`;
-
-/** The hooded head with its eyes one way. */
-export const headGrid = memoBy(headKey, (lids: KeeperPose['lids'], look: Look): PixelGrid =>
-  drawnForm(frontOf(eye(-7, { lids, look }), eye(6.5, { lids, look }), beak, shade, hood), HEAD_SIDE));
-
-/** The shoulders, from under the hood to the counter. */
-const cloak: Form = (u, v) => {
-  if (v < -30 || v > 47) return null;
-  const half = 15 + 21 * Math.min(1, Math.max(0, (v + 30) / 34)) ** 0.7 + Math.max(0, v) * 0.06;
-  if (Math.abs(u) >= half) return null;
-  // Folds fall from the clasp and open toward the hem.
-  const fold = Math.sin((u / half) * 11 + 0.6) * Math.min(1.5, (v + 30) * 0.045);
-  const seam = Math.abs(u) < 1.4 ? -1.6 : 0;
-  return { height: Math.sqrt(1 - (u / half) ** 2) * 10 + fold + seam, tones: CLOAK };
-};
-
-/** A gold chain across the chest, and the clasp in the middle of it. */
-const clasp: Form = frontOf(
-  placed(ball(4, GOLD, { polish: 'gloss' }), 0, -14),
-  (u, v) => {
-    const sag = v + 20 - 5 * (1 - (u / 15) ** 2);
-    return Math.abs(u) < 15 && Math.abs(sag) < 1.5 ? { height: 13 + bar(sag, 1.5), tones: GOLD, polish: 'gloss' } : null;
-  },
-);
-
-/** The body under the head. */
-export const bodyGrid = memoBy(() => 'keeper|body', (): PixelGrid => drawnForm(frontOf(clasp, cloak), BODY_SIDE));
-
-/** Draws the merchant behind a counter whose top is at `y`, `x` the middle of them. */
+/** Draws the merchant behind a counter whose top is at `y`, `x` the middle of her. */
 export function paintKeeper(g: CanvasRenderingContext2D, x: number, y: number, pose: KeeperPose): void {
   const body = spriteCanvas('keeper|body', bodyGrid(), BODY_SIDE, BODY_SIDE);
   // Only what stands over the counter: the rest is behind it.
-  g.drawImage(body, 0, 0, BODY_SIDE, 76, x - BODY_SIDE / 2, y - 76, BODY_SIDE, 76);
+  const seen = BODY_SIDE / 2 + BODY_UP;
+  g.drawImage(body, 0, 0, BODY_SIDE, seen, x - BODY_SIDE / 2, y - seen, BODY_SIDE, seen);
   const head = spriteCanvas(headKey(pose.lids, pose.look), headGrid(pose.lids, pose.look), HEAD_SIDE, HEAD_SIDE);
-  g.drawImage(head, x - HEAD_SIDE / 2 + pose.dx, y - 71 - HEAD_SIDE / 2 + pose.dy);
+  g.drawImage(head, x - HEAD_SIDE / 2 + pose.dx, y - HEAD_UP - HEAD_SIDE / 2 + pose.dy);
+}
+
+/** Draws the cursed flame in her hand and the light it throws, over the dark of the room. */
+export function paintFlame(g: CanvasRenderingContext2D, x: number, y: number, now: number): void {
+  const fx = x + FLAME_AT.x, fy = y - BODY_UP + FLAME_AT.y;
+  for (const [r, alpha] of [[24, 0.07], [17, 0.09], [11, 0.12]] as const) disc(g, fx, fy - 10, r, `rgba(76,230,149,${alpha})`);
+  g.drawImage(flameCanvas(now), fx - FLAME_W / 2, fy - FLAME_H + 6);
 }
