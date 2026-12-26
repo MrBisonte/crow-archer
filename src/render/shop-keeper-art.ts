@@ -1,7 +1,7 @@
 /**
  * The merchant's drawing: a crow lady under a cursed crown.
  *
- * A pale face with a crow's beak and gold eyes, hair of black feathers, a
+ * A pale face with a crow's beak and gold eyes, a crown of ribs and a skull, hair of black feathers, a
  * collar of long ones, a gown, and hands that end in talons. One hand rests on
  * the counter and the other holds a cursed flame, which has its own frames.
  */
@@ -22,9 +22,10 @@ const GOWN: Tones = ['#12081E', '#260F38', '#3E1A56', '#5C2A78', '#7E44A0', '#B4
 const CROWN: Tones = ['#2A1808', '#5A3A10', '#947022', '#CDA23A', '#F2D878', '#FFFBE0'];
 const HORN: Tones = ['#0E0A16', '#1C1628', '#322A42', '#4E4460', '#7C7090', '#C8BCD8'];
 const BEAK: Tones = ['#1E0E10', '#4A2014', '#80381A', '#B45A20', '#DC8434', '#FFC880'];
+const BONE: Tones = ['#2E2430', '#665868', '#A0927E', '#CFC2A4', '#EDE4CC', '#FFFCF0'];
 const LIPS: Tones = ['#3A0E2C', '#641A48', '#8E2A60', '#B0407A', '#D8709C', '#F4B0CC'];
 const EYE = tonesOf('#FFC62E');
-/** The cursed green: the gem of the crown, the brooch, the flame. */
+/** The cursed green: the eyes in the crown, the stones, the flame. */
 export const CURSED: Tones = ['#0C3A2C', '#12684A', '#1FA86C', '#4CE695', '#A8FFC8', '#F2FFF6'];
 
 const GLOSS = { polish: 'gloss' } as const;
@@ -59,15 +60,27 @@ const lips: Form = (u, v) => {
   return { height: 13, tones: LIPS, fixed: Math.abs(y) < 0.5 ? 0 : y < 0 ? 2 : Math.abs(u) < 1.5 ? 4 : 3 };
 };
 
-/** One eye, `side` -1 or 1: an almond that rises outward, a dark wing of paint, a slit that looks somewhere. */
+/** Half the width and half the height of an eye, and how far its middle is from the middle of the face. */
+const EYE_W = 4.2, EYE_H = 2.6, EYE_X = 6;
+
+/**
+ * One eye, `side` -1 or 1: white, a round gold iris that looks somewhere, a
+ * dark upper lid that covers the top of it, and a soft brow. Its middle is on
+ * a corner of four cells, so the pupil is a square of two by two.
+ */
 const eye = (side: -1 | 1, lids: Lids, look: Look): Form => (u, v) => {
-  const du = (u - side * 7.2) * side, dv = v + 2.5 + du * 0.28, almond = (du / 4.7) ** 2 + (dv / 3.1) ** 2;
+  const du = (u - side * EYE_X) * side, dv = v + 1, r = (du / EYE_W) ** 2 + (dv / EYE_H) ** 2;
   const dark: Skin = { height: 14, tones: GOWN, fixed: 0 };
-  // The paint runs out past the eye, up to the temple.
-  if (almond > 1) return almond < 1.62 && dv < 1.6 || du > 3 && du < 7.6 && Math.abs(dv + 0.6) < 1.2 ? dark : null;
-  if (lids === 'shut') return dv > 0.9 ? dark : { height: 14, tones: GOWN, fixed: 3 };
-  const pupil = Math.abs(u - side * 7.2 - look.x * 1.6) < 1.1 && Math.abs(dv - look.y * 0.9) < 2.1;
-  return { height: 14, tones: EYE, fixed: pupil ? 0 : dv < -1.2 ? 3 : 4 };
+  // Thick at the nose and thin at the temple, highest past its middle.
+  const arch = v + 7.8 - (du - 1.4) ** 2 * 0.11;
+  if (Math.abs(arch) < 0.95 - (du + 3) * 0.06 && du > -3.2 && du < 5.4) return { height: 13, tones: FEATHER, fixed: 1 };
+  if (r > 1) return dv < -0.4 && r < 1.6 ? dark : null;
+  if (lids === 'shut') return dv > 0 && dv < 1.2 ? dark : { height: 14, tones: ASH, fixed: 2 };
+  if (dv < -1) return dark;
+  const iu = u - side * EYE_X - look.x, iv = dv - look.y * 0.6;
+  if (Math.abs(iu) < 1 && Math.abs(iv) < 1.1) return dark;
+  if (Math.hypot(iu, iv) < 2.4) return { height: 14, tones: EYE, fixed: iv < 0 ? 2 : 4 };
+  return { height: 14, tones: ASH, fixed: dv < 0 ? 4 : 5 };
 };
 
 /** Where the hair ends on the brow: a peak in the middle, and away to the temples. */
@@ -90,26 +103,43 @@ const fringe: Form = (u, v) => {
 /** The hair behind the neck, darker than the locks in front. */
 const backHair: Form = (u, v) => (v > 2 && v < 22 && Math.abs(u) < 14 ? { height: 1 + strands(u, v) * 0.6, tones: FEATHER, fixed: Math.sin(u * 1.05) > 0.4 ? 1 : 0 } : null);
 
-/** One thorn of the crown, its foot at `x`, `tall` cells high, bent outward. */
-const thorn = (x: number, tall: number): Form => (u, v) => {
-  const up = -(v + 14.5) - Math.abs(x) * -0.12;
+/** One bone of the crown, its foot at `x`, `tall` cells high: a knuckle at the band, bent outward to a point like a rib. */
+const rib = (x: number, tall: number): Form => (u, v) => {
+  const up = -(v + 14.5) + Math.abs(x) * 0.12;
   if (up < 0 || up > tall) return null;
-  const done = up / tall, mid = x * (1 + done * 0.42), half = 3 * (1 - done) ** 0.8 + 0.7;
-  return Math.abs(u - mid) < half ? { height: 18 - Math.abs(u - mid) * 1.3, tones: CROWN, ...GLOSS } : null;
+  const done = up / tall, mid = x * (1 + done ** 1.6 * 0.5);
+  const knuckle = Math.max(0, 1.5 - Math.abs(up - tall * 0.42) * 0.8);
+  const half = 1.3 + 1.3 * (1 - done) ** 0.8 + knuckle * 0.7;
+  return Math.abs(u - mid) < half ? { height: 17 + knuckle - Math.abs(u - mid) * 1.3, tones: BONE } : null;
 };
 
 const gem = (x: number, y: number, r: number): Form => placed((u, v) =>
   (Math.abs(u) * 1.25 + Math.abs(v) < r ? { height: 22, tones: CURSED, fixed: Math.abs(u) + Math.abs(v) < r * 0.45 ? 5 : u + v < 0 ? 4 : 2 } : null), x, y);
 
-/** The crown: a bent band, five thorns, and a stone that is not quite dead. */
-const crown: Form = frontOf(
-  gem(0, -17, 5),
-  gem(-9, -15.4, 2.8), gem(9, -15.4, 2.8),
+/** The small skull on the front of the crown, a cursed light in its eyes. */
+const crownSkull: Form = placed(frontOf(
   (u, v) => {
-    const off = v + 16 - (u / 14) ** 2 * 2.4;
-    return Math.abs(u) < 14.5 && Math.abs(off) < 2.8 ? { height: 17 + bar(off, 2.8) * 0.8, tones: CROWN, ...GLOSS } : null;
+    const d = Math.hypot(Math.abs(u) - 2.9, v - 0.6);
+    return d < 1.9 ? { height: 24, tones: CURSED, fixed: d < 1 ? 4 : 0 } : null;
   },
-  thorn(0, 16), thorn(-6.4, 13), thorn(6.4, 13), thorn(-12.4, 15), thorn(12.4, 15),
+  (u, v) => (Math.abs(u) < 0.9 && v > 2.4 && v < 4.4 ? { height: 24, tones: HORN, fixed: 0 } : null),
+  (u, v) => (v > 5.6 && v < 8.4 && Math.abs(u) < 3.6 ? { height: 21, tones: BONE, fixed: Math.floor(u + 20) % 3 === 0 ? 1 : 4 } : null),
+  (u, v) => {
+    const d = Math.hypot(u / 6.6, v / 6.2);
+    return d < 1 ? { height: 20 + Math.sqrt(1 - d * d) * 4, tones: BONE } : null;
+  },
+), 0, -20);
+
+/** The crown: a ring of small bones bound together, ribs that stand up from it, and a skull in front. */
+const crown: Form = frontOf(
+  crownSkull,
+  (u, v) => {
+    const off = v + 16 - (u / 14) ** 2 * 2.4, along = ((u % 5) + 5) % 5;
+    if (Math.abs(u) >= 15 || Math.abs(off) >= 2.6) return null;
+    // Each bone of the ring is thick at its ends and bound to the next with dark cord.
+    return along < 1.1 ? { height: 16, tones: HORN, fixed: 1 } : { height: 16 + bar(off, 2.6) * 0.9 + Math.abs(along - 3) * 0.3, tones: BONE };
+  },
+  rib(-7.4, 15), rib(7.4, 15), rib(-12.6, 17), rib(12.6, 17), rib(-3, 17), rib(3, 17),
 );
 
 /** The throat with a black choker round its foot, so the head can move on the shoulders and show no gap. */
