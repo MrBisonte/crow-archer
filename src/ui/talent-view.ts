@@ -83,7 +83,7 @@ export function talentView(input: TalentInput): TalentView {
     purse: masteryAvailable(state),
     rankLine: rank === CAPSTONE_RANK
       ? `RANK ${rankName(rank)}, the highest`
-      : `RANK ${rankName(rank + 1)} at ${RANK_THRESHOLDS[rank]!} earned, you have ${state.mastery}`,
+      : `RANK ${rankName(rank + 1)}: earn ${RANK_THRESHOLDS[rank]!} in all, ${state.mastery} so far`,
     nodes: talentsOf(tree).map((spec) => nodeOf(tree, state, spec)),
     cursor: input.cursor,
     rites: tree.capstones.map((c) => c.label),

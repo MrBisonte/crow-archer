@@ -31,8 +31,8 @@ describe('the talents as a hero sees them', () => {
   });
 
   it('counts toward the next rank, and says when there is none', () => {
-    expect(view({ mastery: 1 }).rankLine).toBe('RANK I at 2 earned, you have 1');
-    expect(view({ mastery: 5 }).rankLine).toBe('RANK III at 8 earned, you have 5');
+    expect(view({ mastery: 1 }).rankLine).toBe('RANK I: earn 2 in all, 1 so far');
+    expect(view({ mastery: 5 }).rankLine).toBe('RANK III: earn 8 in all, 5 so far');
     expect(view({ mastery: 8 })).toMatchObject({ rankLine: 'RANK III, the highest', rite: 'earned' });
     expect(view({ mastery: 7 }).rite).toBe('closed');
   });

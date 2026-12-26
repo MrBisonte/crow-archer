@@ -16107,22 +16107,25 @@ function talentShopView() {
   });
 }
 
+/** Dark enough for the paper card the note is written on. */
+const NOTE_INK = { done: '#1E5A24', nothing: '#7A4E00', refused: '#9A2A10' };
+
 /** What the shop should say about the last thing the player tried to buy. */
 function _talentBuyNote(result) {
   if (result === null) return null;
   switch (result.kind) {
-    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: '#39FF14' };
-    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: '#FFB400' };
+    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: NOTE_INK.done };
+    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: NOTE_INK.nothing };
     case 'tooPoor':    return {
-      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: '#C86A2A',
+      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: NOTE_INK.refused,
     };
-    case 'pathLocked': return { text: `FINISH ${result.needs} FIRST`, color: '#C86A2A' };
-    case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: '#39FF14' };
-    case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: '#FFB400' };
+    case 'pathLocked': return { text: `FINISH ${result.needs} FIRST`, color: NOTE_INK.refused };
+    case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: NOTE_INK.done };
+    case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: NOTE_INK.nothing };
     case 'tierLocked': return {
       text: `TIER LOCKED · MASTERY RANK ${TIER_ROMAN[result.rankNeeded] || result.rankNeeded}`
           + ` NEEDED, RANK ${TIER_ROMAN[result.rankHeld] || result.rankHeld || '—'} HELD`,
-      color: '#C86A2A',
+      color: NOTE_INK.refused,
     };
   }
   // Every kind the model returns is named above. A new one arriving silently

@@ -613,7 +613,7 @@ a run stays with the game.
 | Drawing one onto a canvas | `src/render/talent-sigil-paint.ts` |
 | Save file, mastery awards, the rite's seal, effective figures | `TALENTS` in `src/legacy/game.js` |
 | The rite and ultimate screens | `drawChooser()` and `TALENT_LOOK` in `src/legacy/game.js` |
-| The buy screen | `drawTalentTree()` and `talentTreeLayout()` in `src/legacy/game.js` |
+| The buy screen, filled and painted | `drawTalentTree()` in `src/legacy/game.js` |
 | What the screen shows, and what a click on it means | `src/ui/talent-view.ts`, `src/render/talent-screen.ts` |
 | Which upgrades a hero is sold | `KIT_ROWS` in `src/sim/upgrades.ts`, checked by `src/legacy/upgrades-reach.test.ts` |
 | Purchases, spending mastery | `TALENTS.buy()`; feathers are never touched |
