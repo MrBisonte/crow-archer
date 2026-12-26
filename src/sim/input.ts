@@ -79,6 +79,14 @@ export class AIController implements Controller {
   }
 }
 
+/** What a keydown says about its key: a `KeyboardEvent`, as far as it matters here. */
+export interface KeyPress {
+  readonly code: string;
+  readonly key: string;
+  /** Whether the keyboard sent it by itself, for a key that is held. */
+  readonly repeat: boolean;
+}
+
 /**
  * Live-keyboard bookkeeping for the two DOM listeners in game.js, pure so
  * the awkward name cases are testable without a document.
@@ -93,13 +101,16 @@ export class AIController implements Controller {
  * stays true forever: held against its own opposite it cancels that whole
  * axis, and the character stops answering up and down while left and right
  * still work.
+ *
+ * A held R is one press, however often it repeats: the shops ask for it twice
+ * before they take everything back, and a repeat is not a second answer.
  */
 export function noteKeyDown(
   keys: Record<string, boolean>,
   downAs: Record<string, string>,
-  code: string,
-  key: string,
+  { code, key, repeat }: KeyPress,
 ): void {
+  if (repeat && key.toLowerCase() === 'r') return;
   // A held key that repeats under a new name (shift came down mid-hold,
   // CapsLock toggled) is still one physical key: release the name it went
   // down under before remembering the new one, or that first entry is

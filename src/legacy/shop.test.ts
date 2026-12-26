@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
 import { BACK_SIGN, CELL, CHEST, NEXT_HERO, PREV_HERO, TALENTS_SIGN, middle, slotRect, type Rect } from '../render/shop-layout';
+import { noteKeyDown, noteKeyUp } from '../sim/input';
 import { NO_UPGRADES, rowsFor } from '../sim/upgrades';
 import type { ShopView } from '../ui/shop-view';
 import { press } from './arena-testkit';
@@ -140,6 +141,52 @@ describe('what the merchant reacts to', () => {
     expect(moment(), 'he asks first').toBeUndefined();
     press('r');
     expect(moment()).toBe('reset');
+  });
+});
+
+describe('a reset asks twice', () => {
+  const talents = () => g.talents() as unknown as { grant: (id: string, level: number) => void; grantMastery: (n: number) => void };
+  const stand = (): number => g.talentView().nodes.find((n) => n.id === 'lastStand')!.level;
+  const keys = (): Record<string, boolean> => g.keys() as unknown as Record<string, boolean>;
+
+  /** R held down for a second, the way a browser reports it, and then let go. */
+  function holdR(): void {
+    const downAs = {};
+    for (let i = 0; i < 30; i++) {
+      noteKeyDown(keys(), downAs, { code: 'KeyR', key: 'r', repeat: i > 0 });
+      g.stepSim(1);
+    }
+    noteKeyUp(keys(), downAs, 'KeyR', 'r');
+  }
+
+  beforeEach(() => { talents().grantMastery(9); talents().grant('lastStand', 1); });
+  afterEach(() => { talents().grant('lastStand', 0); talents().grantMastery(0); });
+
+  it('however long R is held, in both shops', () => {
+    shop().grant(100);
+    press('Enter');
+    holdR();
+    expect(shop().view().reset).toBe('armed');
+    expect(shop().levels().hp).toBe(1);
+    holdR();
+    expect(shop().levels().hp).toBe(0);
+    press('Tab');
+    holdR();
+    expect(g.talentView().reset).toBe('armed');
+    expect(stand()).toBe(1);
+    holdR();
+    expect(stand()).toBe(0);
+  });
+
+  it('and starts over when the talents are opened again', () => {
+    press('Tab');
+    press('r');
+    expect(g.talentView().reset).toBe('armed');
+    press('b');
+    press('t');
+    expect(g.talentView().reset).toBe('open');
+    press('r');
+    expect(stand()).toBe(1);
   });
 });
 

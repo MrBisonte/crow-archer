@@ -2110,7 +2110,6 @@ let bossCheckpoint = null;
 const takeCheckpoint = () => ({
   inv: { ...inv }, shield: playerShield, crows: crows.length, score,
   ultimateCD, ultimateSlot, ultimatePicked: ultimatePicked === true,
-  standSpent: heroStand.spent,
 });
 
 /** Did this run end in the crow king's fight? His is the only one offered: the
@@ -2122,10 +2121,12 @@ const bossRetryReady = () =>
  *  The score and the ten kills that called him still stand. */
 function retryBoss() {
   const kept = bossCheckpoint;
+  // From the fight that was lost, not from its entrance: once per stage.
+  const { spent } = heroStand;
   initGame();
   Object.assign(inv, kept.inv);
   playerShield = kept.shield;
-  heroStand.spent = kept.standSpent;
+  heroStand.spent = spent;
   // Every crow alive turns white in the entrance, so a full opening flock would
   // make the second attempt harder than the first.
   crows.length = Math.min(crows.length, kept.crows);
@@ -2445,6 +2446,7 @@ function resetInv() {
 function transitionTo(next) {
   if (next !== 'inventory' && next !== 'talents') shopHero = null;
   if (next === 'inventory') FEATHERS.arrive();
+  if (next === 'talents') TALENTS.disarm();
   if (next === 'controls') controlsFrom = appState;
   const prev = appState;
   appState = next;
@@ -4557,7 +4559,7 @@ function installInput() {
     // under a new name once shift comes down mid-hold — lives in
     // src/sim/input.ts, where its awkward cases are unit-tested without a
     // document.
-    noteKeyDown(keys, keyDownAs, e.code, e.key);
+    noteKeyDown(keys, keyDownAs, e);
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     // Tab crosses between the shops there, instead of moving the browser's focus.
     if (e.key === 'Tab' && (appState === 'inventory' || appState === 'talents')) e.preventDefault();
@@ -9185,6 +9187,8 @@ function fallOrStand() {
 
 function startStand() {
   playerHP = 1;
+  // Venom sets no hit flash of its own, so without this the next touch kills.
+  playerHitFlash = CONFIG.playerHitFlashSecs;
   // The venom goes too: its next tick would take the health this just saved.
   playerPoison.timer = 0;
   const surge = TALENTS.level('standSurge');

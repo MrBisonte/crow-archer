@@ -68,14 +68,14 @@ describe('key name bookkeeping', () => {
   it('clears a key whose release reports a different name', () => {
     // Pressed plain, released with shift already down: the keyup says 'W'.
     const { keys, downAs } = maps();
-    noteKeyDown(keys, downAs, 'KeyW', 'w');
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'w', repeat: false });
     noteKeyUp(keys, downAs, 'KeyW', 'W');
     expect(held(keys)).toEqual([]);
   });
 
   it('reports the name the key went down under', () => {
     const { keys, downAs } = maps();
-    noteKeyDown(keys, downAs, 'KeyW', 'w');
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'w', repeat: false });
     expect(noteKeyUp(keys, downAs, 'KeyW', 'W')).toBe('w');
   });
 
@@ -85,17 +85,29 @@ describe('key name bookkeeping', () => {
   // stayed held for the rest of the run. Up jammed on, down cancelled out.
   it('releases the old name when a held key repeats under a new one', () => {
     const { keys, downAs } = maps();
-    noteKeyDown(keys, downAs, 'KeyW', 'w');
-    noteKeyDown(keys, downAs, 'KeyW', 'W');   // auto-repeat, shift now down
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'w', repeat: false });
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'W', repeat: true });   // auto-repeat, shift now down
     noteKeyUp(keys, downAs, 'KeyW', 'W');
     expect(held(keys)).toEqual([]);
   });
 
   it('keeps a key held across same-name repeats', () => {
     const { keys, downAs } = maps();
-    noteKeyDown(keys, downAs, 'KeyW', 'w');
-    noteKeyDown(keys, downAs, 'KeyW', 'w');
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'w', repeat: false });
+    noteKeyDown(keys, downAs, { code: 'KeyW', key: 'w', repeat: true });
     expect(held(keys)).toEqual(['w']);
+  });
+
+  it('takes a held R as one press, under either name, until it is let go', () => {
+    const { keys, downAs } = maps();
+    noteKeyDown(keys, downAs, { code: 'KeyR', key: 'r', repeat: false });
+    keys.r = false;   // the screen used the press up
+    noteKeyDown(keys, downAs, { code: 'KeyR', key: 'r', repeat: true });
+    noteKeyDown(keys, downAs, { code: 'KeyR', key: 'R', repeat: true });
+    expect(held(keys)).toEqual([]);
+    noteKeyUp(keys, downAs, 'KeyR', 'R');
+    noteKeyDown(keys, downAs, { code: 'KeyR', key: 'r', repeat: false });
+    expect(held(keys)).toEqual(['r']);
   });
 
   it('shrugs at a keyup whose keydown it never saw', () => {

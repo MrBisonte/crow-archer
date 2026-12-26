@@ -83,17 +83,44 @@ describe('the first layer', () => {
     expect(g.poison().timer).toBe(0);
   });
 
-  it('does not come back for a second try at the crow king', () => {
+  it('gives the same short pause after venom as after a hit', () => {
     runWith('archer', 1);
+    g.hurt(g.hp() - 1);
+    g.envenom();
+    for (let i = 0; i < 4 * ONE_SECOND && !stand().spent; i++) stepPast(1);
+    expect(stand().spent, 'the venom never killed').toBe(true);
     kill();
+    expect(g.state(), 'a touch in the same moment ended the run').toBe('playing');
+    stepPast(ONE_SECOND);
+    kill();
+    expect(g.state(), 'the pause never ended').toBe('gameover');
+  });
+
+  it('does not come back for a second try at the crow king', () => {
+    for (const spentIn of ['the forest', 'the fight'] as const) {
+      runWith('archer', 1);
+      if (spentIn === 'the forest') kill();
+      g.spawnBossNow(1);
+      g.go('boss_entrance');
+      stepPast(3 * ONE_SECOND);
+      if (spentIn === 'the fight') { kill(); stepPast(ONE_SECOND); }
+      kill();
+      expect(g.state(), spentIn).toBe('gameover');
+      expect(g.bossRetryReady()).toBe(true);
+      g.retryBoss();
+      expect(stand().spent, `spent in ${spentIn}`).toBe(true);
+    }
+  });
+
+  it('is still there for a second try when it was never used', () => {
+    runWith('archer', 0);
     g.spawnBossNow(1);
     g.go('boss_entrance');
     stepPast(3 * ONE_SECOND);
     kill();
-    expect(g.state()).toBe('gameover');
     expect(g.bossRetryReady()).toBe(true);
     g.retryBoss();
-    expect(stand().spent).toBe(true);
+    expect(stand().spent).toBe(false);
   });
 });
 
