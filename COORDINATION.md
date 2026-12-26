@@ -4,9 +4,8 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-27`, cut from `master` at `a00c5a0`.**
-Round 26 merged as PR #66: the match sounds round. Round 27 is open. It starts
-with a chime for a player who comes into the room. The
+**Current round: `integration/round-28`, cut from `master` at `57aff04`.**
+Round 27 merged as PR #72: the page repair round. Round 28 is open. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -58,14 +57,12 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `a00c5a0`, `STALE` otherwise. `In r27` is whether Merger has merged
+`master` at `57aff04`, `STALE` otherwise. `In r28` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r27 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r28 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 picked the storm size cut e6d378b picked the lobby chime 424701f merged master 644c707 fixed the built page with vite-plugin-singlefile 2.3.4 |
-| `Player experience` | `refactor/storm-by-size` | Tell a storm from other blasts by its size | `finished` | `e6d378b` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. |
-| `Player experience` | `feat/lobby-join-sound` | A chime when a player comes into the room | `finished` | `424701f` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. Alex heard the chime. |
+| `Merger` | `integration/round-28` | Open the round; its first item waits on Alex | `started` | `see tip` | current | n/a | 2026-12-26 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `57aff04` (PR #72). Feature branches merge here, never to `origin`. opened round 28 |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -147,6 +144,10 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #72** (`57aff04`): round 27, the page repair round. The published page was
+  a black screen from PR #67 until this merge. It also has a chime for a player who
+  comes into the room, and storms told apart by size. Protocol version 10. Fly
+  runs it since 2026-12-26.
 - **PR #67, #68 and #69** (`711481d`, `e127dd1`, `644c707`): the repo watch's
   updates. Lockfile security bumps, workflow actions on their current majors, and
   vitest 5.1.2. Merged into round 27 on 2026-12-26.
