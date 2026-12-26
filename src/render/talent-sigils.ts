@@ -66,12 +66,6 @@ export const SIGILS: Record<string, readonly SigilPart[]> = {
     { d: 'M22.4 6.4 A4.2 4.2 0 1 0 19.4 10.4', dash: true },
     { d: 'M19.4 3.2 L23.2 6 L19.2 8' },
   ],
-  deepRoots: [
-    { d: 'M6 3 H18 L12 12 L18 21 H6 L12 12z' },
-    { d: 'M7.8 4.8 H16.2 L12.6 10.2 h-1.2z', fill: true },
-    { d: 'M9.4 19.4 H14.6 L12 15.6z', fill: true },
-    { d: 'M12 12.4 L12 14.4', dash: true },
-  ],
   deeperCut: [
     { d: 'M12 2.6 L16.4 10.6 a4.9 4.9 0 1 1 -8.8 0z', fill: true },
     { d: 'M3.5 20.6 L7 20.6' },
@@ -192,15 +186,6 @@ export const SIGILS: Record<string, readonly SigilPart[]> = {
     { d: 'M15.6 18.2 A2.2 2.2 0 1 0 20 18.2 A2.2 2.2 0 1 0 15.6 18.2', fill: true },
     { d: 'M12 16 V13 M10.4 11.4 L13.6 11.4 M12 9.8 V12.8 M9.8 10 L14.2 12.8 M14.2 10 L9.8 12.8' },
   ],
-  moreLinks: [
-    { d: 'M2 19.6 L22 19.6', alpha: 0.45 },
-    { d: 'M2.8 14.6 A2.2 2.2 0 1 0 7.2 14.6 A2.2 2.2 0 1 0 2.8 14.6', fill: true },
-    { d: 'M5 9.4 V11.4 M1.6 10.6 L3.2 12.2 M8.4 10.6 L6.8 12.2' },
-    { d: 'M9.8 14.6 A2.2 2.2 0 1 0 14.2 14.6 A2.2 2.2 0 1 0 9.8 14.6', fill: true },
-    { d: 'M12 9.4 V11.4 M8.6 10.6 L10.2 12.2 M15.4 10.6 L13.8 12.2' },
-    { d: 'M16.8 14.6 A2.2 2.2 0 1 0 21.2 14.6 A2.2 2.2 0 1 0 16.8 14.6', fill: true },
-    { d: 'M19 9.4 V11.4 M15.6 10.6 L17.2 12.2 M22.4 10.6 L20.8 12.2' },
-  ],
   overchannel: [
     { d: 'M20.6 8.4 A9 9 0 1 0 21.2 13.6', dash: true },
     { d: 'M17.6 5 L21.8 8.6 L17.4 10.6' },
@@ -289,12 +274,6 @@ export const SIGILS: Record<string, readonly SigilPart[]> = {
     { d: 'M15 8.6 q0 -3.2 2.8 -3.8', dash: true },
     { d: 'M11 8.6 L9 7.2 M10.6 12 H8.4 M11 15.4 L9 16.8' },
   ],
-  stormWidth: [
-    { d: 'M1 12 A11 11 0 1 0 23 12 A11 11 0 1 0 1 12', dash: true, alpha: 0.35 },
-    { d: 'M4 12 A8 8 0 1 0 20 12 A8 8 0 1 0 4 12', dash: true, alpha: 0.6 },
-    { d: 'M7 12 A5 5 0 1 0 17 12 A5 5 0 1 0 7 12', dash: true },
-    { d: 'M13.2 6 L9.6 12.4 h2.6 l-1.1 5.8 4.3-7.6h-2.6z', fill: true },
-  ],
   thirdStep: [
     { d: 'M1.6 20.4 L22.4 20.4' },
     { d: 'M3 20.4 Q5.5 14.6 8 20.4', alpha: 0.45 },
@@ -332,5 +311,48 @@ export const SIGILS: Record<string, readonly SigilPart[]> = {
     { d: 'M13.1 7.9 A1.7 1.7 0 1 0 16.5 7.9 A1.7 1.7 0 1 0 13.1 7.9', fill: true, alpha: 0.8 },
     { d: 'M16.8 12.4 A2.3 2.3 0 1 0 21.4 12.4 A2.3 2.3 0 1 0 16.8 12.4', fill: true },
     { d: 'M21.4 9.4 V7.2 M20.2 7.6 L22.6 6.4', alpha: 0.9 },
+  ],
+  // A full bow over a planted boot line: the shot a full brace lands.
+  plantedShot: [
+    { d: 'M8 2.8 A9.4 9.4 0 0 1 8 17.2' },
+    { d: 'M8 2.8 L12.4 10 L8 17.2', alpha: 0.6 },
+    { d: 'M2.6 10 L15.4 10' },
+    { d: 'M14.6 6.6 L21.8 10 L14.6 13.4z', fill: true },
+    { d: 'M2.6 21 H21.4' },
+    { d: 'M6 21 V18.6 M12 21 V18.6 M18 21 V18.6' },
+  ],
+  heavySky: [
+    { d: 'M6.4 9.6 A4 4 0 0 1 7.6 2.8 A5.4 5.4 0 0 1 17.4 3.6 A3.6 3.6 0 0 1 17.8 9.6z' },
+    { d: 'M13.6 9.8 L8.4 16 H11.8 L9.4 22.4 L16.8 14 H13 L15.6 9.8z', fill: true },
+    { d: 'M4.6 13 L3 17 M20.6 13 L19 17', alpha: 0.6 },
+  ],
+  // Two links of a chain, and the flame that runs through them.
+  hotLinks: [
+    { d: 'M9.4 14.8 L6.8 17.4 A3.4 3.4 0 0 1 2 12.6 L5.8 8.8 A3.4 3.4 0 0 1 10.6 8.8' },
+    { d: 'M9 9.8 L6.6 12.2 A3.4 3.4 0 0 0 11.4 17 L15.2 13.2', alpha: 0.6 },
+    { d: 'M18 2.4 Q22.6 7 21.6 10.6 A3.9 3.9 0 0 1 13.8 10.4 Q13.8 8 15.6 6.6 Q16.4 8.2 17.4 7.8 Q18.4 6 18 2.4z', fill: true },
+    { d: 'M14.6 20.6 H21.4 M18 17.2 V24' },
+  ],
+  // A heart with one crack, still whole.
+  lastStand: [
+    { d: 'M12 21 L3.6 12.2 A5 5 0 0 1 12 6.4 A5 5 0 0 1 20.4 12.2z' },
+    { d: 'M12 6.6 L9.8 10.4 L13.6 13 L11.4 17.2' },
+    { d: 'M12 0.8 V3.4 M5 2 L6.4 4.2 M19 2 L17.6 4.2' },
+  ],
+  standGuard: [
+    { d: 'M2.6 12 A9.4 9.4 0 1 0 21.4 12 A9.4 9.4 0 1 0 2.6 12', dash: true },
+    { d: 'M12 17.8 L7 12.4 A3 3 0 0 1 12 8.8 A3 3 0 0 1 17 12.4z', fill: true },
+  ],
+  standSurge: [
+    { d: 'M13.6 2 L6.4 13 H11.2 L9.4 22 L18.4 9.8 H13 L15.8 2z', fill: true },
+    { d: 'M1.6 7.4 H6.2 M1.6 12 H4.2 M1.6 16.6 H6' },
+  ],
+  // Two arrows chasing round a star: everything is ready again.
+  standReady: [
+    { d: 'M20.8 10.4 A9 9 0 0 0 4.4 7.2' },
+    { d: 'M3.2 13.6 A9 9 0 0 0 19.6 16.8' },
+    { d: 'M3.4 3 L4 8 L8.8 6.6z', fill: true },
+    { d: 'M20.6 21 L20 16 L15.2 17.4z', fill: true },
+    { d: 'M12 7.6 L13.3 10.7 L16.6 11 L14.1 13.2 L14.9 16.4 L12 14.7 L9.1 16.4 L9.9 13.2 L7.4 11 L10.7 10.7z', fill: true },
   ],
 };

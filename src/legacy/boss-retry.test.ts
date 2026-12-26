@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { press } from './arena-testkit';
-import { CHAR_TREES } from '../sim/talents';
+import { CHAR_TREES, LAST_STAND, talentsOf } from '../sim/talents';
 import { devHooks as g } from './game.js';
 
 /** Steps until `done`, and fails by name when it never happens. */
@@ -57,7 +57,12 @@ function die(): void {
   expect(g.state()).toBe('gameover');
 }
 
-beforeEach(() => { g.selectChar('archer'); g.setPace('fast'); });
+beforeEach(() => {
+  g.selectChar('archer');
+  g.setPace('fast');
+  // Left over from a test that filled the ladders, it would catch these deaths.
+  for (const layer of LAST_STAND) g.talents().grant(layer.id, 0);
+});
 afterEach(() => { g.setPace('fast'); g.setMode('brawl'); g.go('menu'); });
 
 describe('retrying the crow king', () => {
@@ -143,7 +148,7 @@ describe('retrying the crow king', () => {
   it('leads on into the castle when the ultimate was never chosen', () => {
     // Every ladder at its top, so no talent screen follows the pick and the
     // pick itself is what hands the run back.
-    for (const t of CHAR_TREES.archer.talents) g.talents().grant(t.id, t.costs.length);
+    for (const t of talentsOf(CHAR_TREES.archer)) g.talents().grant(t.id, t.costs.length);
     g.setMode('brawl');
     g.go('menu');
     g.go('playing');

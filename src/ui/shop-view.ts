@@ -7,27 +7,13 @@
  */
 
 import type { CharacterKind } from '../net/protocol';
+import {
+  RESET_COST, UPGRADES, resetHero, levelOf, maxLevel, nextCost, rowsFor, statValue,
+  type Progress, type StatId, type UpgradeId as ShopRowId, type UpgradeLevels,
+} from '../sim/upgrades';
 
-/** The rows every hero has. */
-export type SharedRowId = 'hp' | 'speed' | 'plume' | 'ward';
-
-/** The rows of one hero's own kit. Two heroes with the same weapon share an id. */
-export type KitRowId =
-  | 'arrows' | 'restore' | 'tools' | 'pfRange'
-  | 'spearRest' | 'whirlRest' | 'chargeRest' | 'javelins'
-  | 'focusRest' | 'stormRest' | 'blinkRest'
-  | 'pouch' | 'crate' | 'barrageRest';
-
-export type ShopRowId = SharedRowId | KitRowId;
-
-/** The kit rows of each hero, in the order the shop shows them. */
-export const KIT_ROWS: Readonly<Record<CharacterKind, readonly KitRowId[]>> = {
-  archer: ['arrows', 'restore', 'tools', 'pfRange'],
-  ranger: ['arrows', 'restore', 'tools', 'pfRange'],
-  wizard: ['focusRest', 'stormRest', 'blinkRest', 'pfRange'],
-  knight: ['spearRest', 'whirlRest', 'chargeRest', 'javelins'],
-  sapper: ['pouch', 'crate', 'barrageRest', 'pfRange'],
-};
+export { KIT_ROWS } from '../sim/upgrades';
+export type { KitRowId, SharedRowId, UpgradeId as ShopRowId } from '../sim/upgrades';
 
 /** Whether the next level can be bought: yes, not with these feathers, or there is none. */
 export type RowState = 'open' | 'tooPoor' | 'maxed';
@@ -55,7 +41,8 @@ export interface ShopView {
   /** The index in `rows` of the picked one. */
   readonly cursor: number;
   readonly resetCost: number;
-  readonly reset: 'open' | 'tooPoor' | 'nothingToReset';
+  /** `armed` is after a first press: the next one resets. */
+  readonly reset: 'open' | 'armed' | 'tooPoor' | 'nothingToReset';
 }
 
 /** What is under the pointer. */
@@ -65,3 +52,59 @@ export type ShopTarget =
   | { readonly kind: 'reset' }
   | { readonly kind: 'talents' }
   | { readonly kind: 'back' };
+
+/** Everything {@link shopView} reads. */
+export interface ShopInput {
+  readonly hero: CharacterKind;
+  readonly progress: Progress;
+  readonly cursor: number;
+  /** Whether the reset was pressed once already. */
+  readonly pressed: 'once' | 'no';
+  /** The figure a row starts from, before any level. */
+  readonly baseOf: (id: StatId) => number;
+}
+
+/** The shop as `hero` sees it, ready to draw. */
+export function shopView(input: ShopInput): ShopView {
+  const { hero, progress } = input;
+  const reset = resetHero(progress).kind;
+  return {
+    hero,
+    feathers: progress.feathers,
+    rows: rowsFor(hero).map((id) => shopRow(id, progress, input.baseOf)),
+    cursor: input.cursor,
+    resetCost: RESET_COST,
+    reset: reset !== 'reset' ? reset : input.pressed === 'once' ? 'armed' : 'open',
+  };
+}
+
+function shopRow(id: ShopRowId, { feathers, levels }: Progress, baseOf: ShopInput['baseOf']): ShopRow {
+  const { label, desc } = UPGRADES[id];
+  const level = levelOf(levels, id), cost = nextCost(levels, id);
+  const figureAt = (n: number): string => figure(id, { ...levels, [id]: n }, baseOf);
+  return {
+    id, label, desc, level, cost,
+    max: maxLevel(id),
+    now: figureAt(level),
+    next: cost === null ? null : figureAt(level + 1),
+    state: cost === null ? 'maxed' : feathers < cost ? 'tooPoor' : 'open',
+  };
+}
+
+/** How a figure is written. A row that is not here is a plain count. */
+const UNITS: Partial<Record<StatId, (value: number) => string>> = {
+  plume: (v) => `+${Math.round((v - 1) * 100)}%`,
+  pfRange: (v) => `${v} px`,
+  spearRest: seconds, whirlRest: seconds, chargeRest: seconds,
+  focusRest: seconds, stormRest: seconds, blinkRest: seconds, barrageRest: seconds,
+};
+
+function seconds(value: number): string {
+  return `${value.toFixed(1)} s`;
+}
+
+function figure(id: ShopRowId, levels: UpgradeLevels, baseOf: ShopInput['baseOf']): string {
+  if (id === 'ward') return levelOf(levels, id) > 0 ? 'shield' : 'no shield';
+  const value = statValue(levels, id, baseOf(id));
+  return UNITS[id]?.(value) ?? String(value);
+}

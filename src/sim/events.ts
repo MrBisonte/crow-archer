@@ -191,6 +191,8 @@ export type GameEvent =
   // Player state
   | { type: 'PLAYER_HIT' }
   | { type: 'SHIELD_BLOCKED'; x: number; y: number }
+  /** LAST STAND caught a killing hit: the hero is at 1 health. */
+  | { type: 'LAST_STAND'; x: number; y: number }
   | { type: 'PICKUP_TAKEN'; x: number; y: number; kind: PickupKind }
   | { type: 'GAME_OVER' }
   // Crows and boss

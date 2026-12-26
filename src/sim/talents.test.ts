@@ -22,14 +22,17 @@ import {
   type TalentSpec,
   masteryAvailable,  clampCursor,  CAPSTONE_RANK,
   CHAR_TREES,
+  LAST_STAND,
   MASTERY_AWARDS,
   RANK_THRESHOLDS,
   bossMastery,
   masteryAfter,
   purchaseTalent,
   rankOf,
+  resetTalents,
   riteEligible,
   talentBankFrom,
+  talentHeld,
   talentLevel,
   talentStateFrom,
   talentValue,
@@ -39,11 +42,11 @@ import {
 } from './talents';
 
 /** A fresh character: no mastery, nothing bought. */
-const fresh = (): CharTalentState => ({ mastery: 0, spent: 0, levels: {} });
+const fresh = (): CharTalentState => ({ mastery: 0, spent: 0, levels: {}, resets: 0 });
 
 /** A character who has earned `points` and spent none of them. */
 const withPurse = (points: number): CharTalentState =>
-  ({ mastery: points, spent: 0, levels: {} });
+  ({ mastery: points, spent: 0, levels: {}, resets: 0 });
 
 /** Mastery points that put a character at exactly `rank`. */
 const pointsForRank = (rank: number): number =>
@@ -84,7 +87,7 @@ describe('the tree table', () => {
     expect(depth).toBeDefined();
     expect(depth?.tier).toBe(1);
     expect(depth?.effect).toEqual({ kind: 'linear', per: 1 });
-    expect(talentValue(CHAR_TREES.wizard, { mastery: 0, spent: 0, levels: { focusDepth: 1 } }, 'focusDepth', 3)).toBe(4);
+    expect(talentValue(CHAR_TREES.wizard, { mastery: 0, spent: 0, levels: { focusDepth: 1 }, resets: 0 }, 'focusDepth', 3)).toBe(4);
   });
 
   it('gives the wizard a rite worth holding', () => {
@@ -177,7 +180,7 @@ describe('buying a talent', () => {
   it('never lets a purchase close a tier the player already opened', () => {
     // The whole reason `mastery` and `spent` are two figures. Spend a rank-III
     // character down to nothing and every tier they reached stays reachable.
-    const rich = { mastery: pointsForRank(CAPSTONE_RANK), spent: 0, levels: {} };
+    const rich = { mastery: pointsForRank(CAPSTONE_RANK), spent: 0, levels: {}, resets: 0 };
     const t1 = tree.talents.find((t) => t.tier === 1)!;
     const r = purchaseTalent(tree, rich, t1.id);
     expect(r.kind).toBe('bought');
@@ -216,14 +219,14 @@ describe('reading the save file', () => {
   it('drops unknown ids and clamps levels into the ladder', () => {
     const state = talentStateFrom(tree, {
       mastery: 3.9,
-      levels: { blinkReach: 99, focusDepth: -2, notATalent: 5, stormWidth: 'two' },
+      levels: { blinkReach: 99, focusDepth: -2, notATalent: 5, heavySky: 'two' },
     });
     // blinkReach's ladder is its costs array; 99 is clamped to its top.
     const blink = tree.talents.find((t) => t.id === 'blinkReach')!;
     expect(talentLevel(state, 'blinkReach')).toBe(blink.costs.length);
     expect(talentLevel(state, 'focusDepth')).toBe(0);
     expect(state.levels).not.toHaveProperty('notATalent');
-    expect(state.levels).not.toHaveProperty('stormWidth');
+    expect(state.levels).not.toHaveProperty('heavySky');
     expect(state.mastery).toBe(3);
   });
 
@@ -456,4 +459,93 @@ describe('every talent id, across the whole roster', () => {
   });
 });
 
+/** Buys these ids in order and hands back the state, or throws at a refusal. */
+const buying = (start: CharTalentState, ...ids: string[]): CharTalentState =>
+  ids.reduce((state, id) => {
+    const r = purchaseTalent(CHAR_TREES.knight, state, id);
+    if (r.kind !== 'bought') throw new Error(`${id}: ${r.kind}`);
+    return r.state;
+  }, start);
 
+const SEVEN = ['lastStand', 'standGuard', 'standGuard', 'standGuard',
+  'standSurge', 'standSurge', 'standSurge'];
+
+describe('LAST STAND', () => {
+  const tree = CHAR_TREES.knight;
+
+  it('is sold to every hero, in four layers for 16 mastery', () => {
+    expect(LAST_STAND.map((l) => l.id)).toEqual(['lastStand', 'standGuard', 'standSurge', 'standReady']);
+    expect(LAST_STAND.map((l) => l.costs)).toEqual([[1], [1, 1, 2], [2, 2, 3], [4]]);
+    for (const char of CHARACTERS) {
+      expect(purchaseTalent(CHAR_TREES[char], withPurse(1), 'lastStand').kind, char).toBe('bought');
+    }
+  });
+
+  it('opens one layer after the other', () => {
+    const rich = withPurse(50);
+    expect(purchaseTalent(tree, rich, 'standGuard')).toEqual({ kind: 'pathLocked', needs: 'LAST STAND' });
+    expect(purchaseTalent(tree, rich, 'standSurge')).toEqual({ kind: 'pathLocked', needs: 'UNTOUCHED' });
+    expect(purchaseTalent(tree, buying(rich, 'lastStand', 'standGuard'), 'standSurge').kind).toBe('bought');
+  });
+
+  it('sells the last layer only after the seven levels before it', () => {
+    const six = buying(withPurse(50), ...SEVEN.slice(0, -1));
+    expect(purchaseTalent(tree, six, 'standReady')).toEqual({ kind: 'pathLocked', needs: 'SURGE' });
+    const all = buying(six, 'standSurge', 'standReady');
+    expect(all.spent).toBe(16);
+    expect(talentHeld(tree, all, 'standReady')).toBe(true);
+  });
+
+  it('keeps the last layer for the rank that opens the rite', () => {
+    const seven = { ...buying(withPurse(50), ...SEVEN), mastery: pointsForRank(CAPSTONE_RANK) - 1 };
+    expect(purchaseTalent(tree, seven, 'standReady').kind).toBe('tierLocked');
+  });
+
+  it('is safe for up to 2.4 s and up to 30% faster', () => {
+    const all = buying(withPurse(50), ...SEVEN);
+    expect(talentValue(tree, all, 'standGuard', 0)).toBeCloseTo(2.4, 6);
+    expect(talentValue(tree, all, 'standSurge', 0)).toBeCloseTo(0.3, 6);
+  });
+});
+
+describe('a talent reset', () => {
+  const tree = CHAR_TREES.knight;
+
+  it('gives everything back but its price, and keeps the rank', () => {
+    const before = buying(withPurse(15), ...SEVEN);
+    const r = resetTalents(tree, before);
+    expect(r).toEqual({ kind: 'reset', cost: 1, state: { mastery: 15, spent: 1, levels: {}, resets: 1 } });
+  });
+
+  it('costs 1, then 2, then 3, and stays at 3', () => {
+    let state = withPurse(40);
+    const costs = [1, 2, 3, 4, 5].map(() => {
+      const r = resetTalents(tree, buying(state, 'lastStand'));
+      if (r.kind !== 'reset') throw new Error(r.kind);
+      state = r.state;
+      return r.cost;
+    });
+    expect(costs).toEqual([1, 2, 3, 3, 3]);
+    expect(masteryAvailable(state)).toBe(40 - 12);
+  });
+
+  it('refuses a character with nothing bought, or too little earned', () => {
+    expect(resetTalents(tree, withPurse(9))).toEqual({ kind: 'nothingToReset' });
+    const poor = { mastery: 2, spent: 2, levels: { lastStand: 1 }, resets: 1 };
+    expect(resetTalents(tree, poor)).toEqual({ kind: 'tooPoor', cost: 2, short: 1 });
+  });
+
+  it('survives the save file', () => {
+    const saved = { mastery: 9, spent: 4, levels: { lastStand: 1 }, resets: 2 };
+    expect(talentStateFrom(tree, JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  });
+});
+
+describe('a talent that left the tree', () => {
+  it('gives its mastery back', () => {
+    const save = { mastery: 9, spent: 5, levels: { deepRoots: 2, setFeet: 1 } };
+    const state = talentStateFrom(CHAR_TREES.archer, save);
+    expect(state.levels).toEqual({ setFeet: 1 });
+    expect(masteryAvailable(state)).toBe(8);
+  });
+});
