@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { press } from './arena-testkit';
-import { CHAR_TREES } from '../sim/talents';
+import { CHAR_TREES, LAST_STAND, talentsOf } from '../sim/talents';
 import { devHooks as g } from './game.js';
 
 /** Steps until `done`, and fails by name when it never happens. */
@@ -57,7 +57,12 @@ function die(): void {
   expect(g.state()).toBe('gameover');
 }
 
-beforeEach(() => { g.selectChar('archer'); g.setPace('fast'); });
+beforeEach(() => {
+  g.selectChar('archer');
+  g.setPace('fast');
+  // Left over from a test that filled the ladders, it would catch these deaths.
+  for (const layer of LAST_STAND) g.talents().grant(layer.id, 0);
+});
 afterEach(() => { g.setPace('fast'); g.setMode('brawl'); g.go('menu'); });
 
 describe('retrying the crow king', () => {
@@ -113,6 +118,24 @@ describe('retrying the crow king', () => {
     expect(g.ultimatePicked()).toBe(true);
   });
 
+  it('gives back no more than he can hold after a reset in the lost fight', () => {
+    const { resources } = g.config() as unknown as { resources: Record<string, { max: number }> };
+    const shop = g.feathers() as unknown as { levels: () => Record<string, number> };
+    Object.assign(shop.levels(), { arrows: 3, tools: 3 });
+    toTheFight();
+    expect(pouch().arrows).toBe(resources.arrows!.max);
+    const [arrows, dynamites] = [pouch().arrows!, pouch().dynamites!];
+    for (const key of ['Escape', 'i', 'r', 'r', 'b', 'Escape']) press(key);
+    expect(g.state()).toBe('boss_fight');
+    expect(resources.arrows!.max, 'the reset took nothing').toBeLessThan(arrows);
+    die();
+    press('b');
+    expect(g.state()).toBe('boss_entrance');
+    expect(pouch().arrows).toBe(resources.arrows!.max);
+    expect(pouch().dynamites).toBe(resources.dynamites!.max);
+    expect(pouch().dynamites).toBeLessThan(dynamites);
+  });
+
   it('never fields more crows than the first attempt met', () => {
     g.setMode('brawl');
     g.go('menu');
@@ -143,7 +166,7 @@ describe('retrying the crow king', () => {
   it('leads on into the castle when the ultimate was never chosen', () => {
     // Every ladder at its top, so no talent screen follows the pick and the
     // pick itself is what hands the run back.
-    for (const t of CHAR_TREES.archer.talents) g.talents().grant(t.id, t.costs.length);
+    for (const t of talentsOf(CHAR_TREES.archer)) g.talents().grant(t.id, t.costs.length);
     g.setMode('brawl');
     g.go('menu');
     g.go('playing');

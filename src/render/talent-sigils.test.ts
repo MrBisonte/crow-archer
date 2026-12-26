@@ -9,13 +9,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { CHAR_TREES } from '../sim/talents';
+import { CHAR_TREES, LAST_STAND } from '../sim/talents';
 import { SIGILS } from './talent-sigils';
 
 describe('the sigil table', () => {
   /** Every id a chooser can offer, from the trees themselves. */
-  const drawnIds = Object.values(CHAR_TREES)
-    .flatMap((tree) => [...tree.talents, ...tree.capstones])
+  const drawnIds = [...LAST_STAND, ...Object.values(CHAR_TREES)
+    .flatMap((tree) => [...tree.talents, ...tree.capstones])]
     .map((entry) => entry.id)
     .sort();
 

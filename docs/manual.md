@@ -215,7 +215,7 @@ kind so every new threat starts light and ends heavy:
 |---|---|---|
 | 1-3 | Normal | Walks straight at you, one contact hit |
 | 4-6 | Fire | Same approach, explodes for 1 damage in a 50px radius on death |
-| 7-9 | Ice | Same approach, plus one ice bolt every 3 s aimed at you: 1 damage and a 3-second freeze that locks out all movement, aiming and attacks on a hit |
+| 7-9 | Ice | Same approach, plus one ice bolt every 3 s aimed at you: 1 damage, then 1.5 s frozen with no movement, aiming or attacks, then 1.5 s at half speed |
 
 There is no kill target. Clearing a wave's last skeleton starts the next
 one; clearing wave 9 starts the Dark Archer's entrance. Both dark bosses
@@ -300,8 +300,8 @@ flowchart LR
 |--------|-------------|
 | **FORESHADOW** | Sky tint darkens and banners appear at kill milestones leading up to the boss |
 | **STREAK** | Announcer chain: Double Kill, Multi Kill, Mega Kill, Ultra Kill, Monster Kill |
-| **FEATHERS** | Meta-currency earned from kills, persisted in `localStorage`. Spend on the upgrade tree (`src/sim/upgrades.ts`) in the inventory screen: arrow capacity, HP, pitchfork range, move speed, tool capacity, arrows per pickup, a feather bounty, and a shield on every run |
-| **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. See [Talents](talents.md) |
+| **FEATHERS** | Meta-currency earned from kills, persisted in `localStorage`. One purse for all heroes, spent on levels that belong to one hero (`src/sim/upgrades.ts`). [Which rows each hero is sold](talents.md#the-upgrades-beside-them) |
+| **TALENTS** | Per-character trees bought with mastery, which bosses pay and kills never do. What you own is live; a capstone rite at the top rank is sealed once a run, at the start of a level. LAST STAND, a path beside every tree, survives one killing hit per stage. See [Talents](talents.md) |
 | **BESTS** | The best score on each mode, persisted in `localStorage` (`src/sim/best-scores.ts`) and shown on both end screens. The game-over screen also shows the feathers the run earned and how much health the boss had left |
 | **HANDICAP** | Rubber-bands crow speed and drop rate against the player's health. `CONFIG.handicap` (0 to 100) is set by the difficulty rung, and is 0 -- inert -- on NIGHTMARE |
 | **BOUNTIES** | Two goals on offer at a time, in a new order each run (`src/sim/bounties.ts`): kill streaks for every hero, and for the archer and the ranger a kill from 15 tiles away or with a ricochet. Each pays a shield or ammunition the hero can use |
@@ -314,7 +314,8 @@ flowchart LR
 - Trees burn to ash on boss arrival, opening the arena
 - Dynamite, Lightning Storm and Whirlwind destroy ROCK, TREE and HUT tiles.
   On maps that allow it, ash grows back through SAPLING into TREE; the maze
-  allows none of it, and nothing there can be broken at all
+  allows none of it, and nothing there can be broken at all. A tree waits with
+  growing while it would shut the hero in
 - An oak burns or breaks whole, all four tiles. Meadow, flowers and tall
   grass are walked over; a blast or a burning patch chars them, and they grow
   back as what burned. A dirt path does not burn
@@ -538,6 +539,9 @@ is used. A step goes when all its keys are used, or 5 s after the last new one.
 | Light a torch | `use` | e |
 | Get unstuck | `unstick` | u |
 | Pause | `pause` | Escape |
+
+Walking straight at a wall leads the hero into any opening he stands partly in
+front of. A walking key held through a pause or a pick walks him on afterwards.
 
 The special and the ultimate share **F** and a right click, and that pair is
 hardcoded rather than remappable.

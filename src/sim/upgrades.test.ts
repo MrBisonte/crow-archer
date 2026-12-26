@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { CHARACTERS } from '../net/protocol';
 import {
+  KIT_ROWS,
   NEW_PROGRESS,
   NO_UPGRADES,
+  RESET_COST,
+  SHARED_ROWS,
   UPGRADES,
   UPGRADE_ORDER,
   featherYield,
+  feathersSpent,
   countFrom,
   isMaxed,
   levelOf,
@@ -14,6 +19,9 @@ import {
   nextCost,
   perkHeld,
   purchase,
+  resetHero,
+  rowsFor,
+  shopSaveFrom,
   statValue,
   type Progress,
   type UpgradeId,
@@ -216,13 +224,13 @@ describe('buying', () => {
 describe('reading a save file', () => {
   it('starts everything at zero when there is nothing to read', () => {
     for (const raw of [null, undefined, 42, 'nonsense', []]) {
-      expect(levelsFrom(raw)).toEqual(NO_UPGRADES);
+      expect(levelsFrom(raw, 'archer')).toEqual(NO_UPGRADES);
     }
   });
 
   it('keeps the levels an older save did have, and zeroes the axes it never knew', () => {
     // A save written before POWDER KEG, FLETCHER CACHE, PLUME BOUNTY or WARD.
-    const levels = levelsFrom({ arrows: 2, hp: 1, pfRange: 0, speed: 3 });
+    const levels = levelsFrom({ arrows: 2, hp: 1, pfRange: 0, speed: 3 }, 'archer');
     expect(levels.arrows).toBe(2);
     expect(levels.hp).toBe(1);
     expect(levels.speed).toBe(3);
@@ -232,18 +240,18 @@ describe('reading a save file', () => {
   });
 
   it('drops an id the table has never heard of', () => {
-    expect(Object.keys(levelsFrom({ arrows: 1, wingspan: 9 })).sort())
+    expect(Object.keys(levelsFrom({ arrows: 1, wingspan: 9 }, 'archer')).sort())
       .toEqual([...UPGRADE_ORDER].sort());
   });
 
   it('clamps a level the table cannot price', () => {
-    expect(levelsFrom({ arrows: 99 }).arrows).toBe(3);
-    expect(levelsFrom({ arrows: -4 }).arrows).toBe(0);
-    expect(levelsFrom({ arrows: 1.9 }).arrows).toBe(1);
+    expect(levelsFrom({ arrows: 99 }, 'archer').arrows).toBe(3);
+    expect(levelsFrom({ arrows: -4 }, 'archer').arrows).toBe(0);
+    expect(levelsFrom({ arrows: 1.9 }, 'archer').arrows).toBe(1);
   });
 
   it('ignores a level that is not a number at all', () => {
-    expect(levelsFrom({ arrows: '3', hp: NaN, speed: Infinity })).toEqual(NO_UPGRADES);
+    expect(levelsFrom({ arrows: '3', hp: NaN, speed: Infinity }, 'archer')).toEqual(NO_UPGRADES);
   });
 
   it('reads the wallet the same way', () => {
@@ -253,5 +261,71 @@ describe('reading a save file', () => {
     expect(countFrom(undefined)).toBe(0);
     expect(countFrom('12')).toBe(0);
     expect(countFrom(NaN)).toBe(0);
+  });
+});
+
+describe('what the shop sells to each hero', () => {
+  it('sells the four shared rows and four of the kit, none of them twice', () => {
+    for (const char of CHARACTERS) {
+      expect(rowsFor(char)).toEqual([...SHARED_ROWS, ...KIT_ROWS[char]]);
+      expect(new Set(rowsFor(char)).size, char).toBe(8);
+    }
+  });
+
+  it('sells every row in the table to somebody', () => {
+    expect(new Set(CHARACTERS.flatMap(rowsFor))).toEqual(new Set(UPGRADE_ORDER));
+  });
+
+  it('asks the same 434 feathers of every hero for everything', () => {
+    for (const char of CHARACTERS) {
+      const all = Object.fromEntries(rowsFor(char).map((id) => [id, maxLevel(id)]));
+      expect(feathersSpent(levelsFrom(all, char)), char).toBe(434);
+    }
+  });
+});
+
+describe('a reset', () => {
+  it('gives back everything the hero spent, less its own cost', () => {
+    const owned = { ...NO_UPGRADES, hp: 2, spearRest: 1 }; // 8 + 20 + 5
+    expect(resetHero(withFeathers(20, owned)))
+      .toEqual({ kind: 'reset', progress: { feathers: 20 + 33 - RESET_COST, levels: NO_UPGRADES } });
+  });
+
+  it('takes its cost out of what comes back when the wallet is empty', () => {
+    const result = resetHero(withFeathers(0, at('hp', 2)));
+    expect(result.kind === 'reset' && result.progress.feathers).toBe(18);
+  });
+
+  it('refuses when wallet and refund together do not cover it', () => {
+    expect(resetHero(withFeathers(2, at('arrows', 1)))).toEqual({ kind: 'tooPoor', short: 3 });
+  });
+
+  it('charges nothing to a hero with nothing to give back', () => {
+    expect(resetHero(withFeathers(100))).toEqual({ kind: 'nothingToReset' });
+  });
+});
+
+describe('the shop on disk', () => {
+  it('reads back what it wrote, hero by hero', () => {
+    const save = shopSaveFrom({ feathers: 7, heroes: { knight: { hp: 1, spearRest: 2 } } });
+    expect(save.feathers).toBe(7);
+    expect(save.heroes.knight).toEqual({ ...NO_UPGRADES, hp: 1, spearRest: 2 });
+    expect(save.heroes.archer).toEqual(NO_UPGRADES);
+    expect(shopSaveFrom(JSON.parse(JSON.stringify(save)))).toEqual(save);
+  });
+
+  it('returns the feathers of the levels all heroes used to share, once', () => {
+    const save = shopSaveFrom({ feathers: 3, levels: { hp: 2, arrows: 3 } });
+    expect(save.feathers).toBe(3 + 28 + 42);
+    for (const char of CHARACTERS) expect(save.heroes[char]).toEqual(NO_UPGRADES);
+    expect(shopSaveFrom(JSON.parse(JSON.stringify(save))).feathers).toBe(73);
+  });
+
+  it('drops a row the hero is not sold', () => {
+    expect(shopSaveFrom({ heroes: { knight: { arrows: 3 } } }).heroes.knight).toEqual(NO_UPGRADES);
+  });
+
+  it('starts fresh from junk', () => {
+    for (const raw of [null, 4, 'x', { heroes: 9 }]) expect(shopSaveFrom(raw).feathers).toBe(0);
   });
 });

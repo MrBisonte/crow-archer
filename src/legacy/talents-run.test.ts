@@ -18,11 +18,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
-import { CHAR_TREES, RANK_THRESHOLDS } from '../sim/talents';
-import { rowAt } from '../render/list-rows';
+import { CHAR_TREES, LAST_STAND, RANK_THRESHOLDS, talentsOf } from '../sim/talents';
+import { talentLayout } from '../render/talent-screen';
+import type { TalentView } from '../ui/talent-view';
 import { ONE_SECOND, aimAt, clearArena, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 
@@ -49,7 +50,6 @@ interface Talents {
   stat: (id: string) => number;
   held: (id: string) => boolean;
   grantMastery: (points: number) => void;
-  purse: () => number;
   cursor: () => number;
   moveCursor: (dir: number) => void;
   setCursor: (i: number) => void;
@@ -58,6 +58,10 @@ interface Talents {
 }
 
 const talents = (): Talents => g.talents() as unknown as Talents;
+
+// A hero who still holds LAST STAND survives the hit a later test means to
+// kill with, so nobody keeps it past the test that granted it.
+afterEach(() => { for (const layer of LAST_STAND) talents().grant(layer.id, 0); });
 
 interface Focus { points: number; spendable: number; max: number; melee: string }
 const focus = (): Focus => g.focus() as unknown as Focus;
@@ -709,26 +713,30 @@ describe('FOCUS DEPTH raises the ceiling the regen clamps to', () => {
   });
 });
 
-describe('WIDER SKY reaches the storm', () => {
-  // The crow is parked between the base radius (450) and the one-level
-  // radius (500): the same cast either reaches it or does not, and nothing
-  // moves before the cast resolves — the storm damages synchronously.
-  const EDGE = 480;
+/** What `act` takes off the boss in the arena, parked `px` ahead of the hero. */
+function bossLoss(px: number, act: () => void): number {
+  g.spawnBossNow(2);
+  g.go('boss_fight');
+  const p = g.player() as { x: number; y: number };
+  const boss = g.boss() as { hp: number; x: number; y: number };
+  Object.assign(boss, { x: p.x + px, y: p.y, hp: 1000 });
+  const before = boss.hp;
+  act();
+  return before - boss.hp;
+}
 
-  it('leaves the edge crow alive at the base radius', () => {
-    talents().grant('stormWidth', 0);
-    parkCrowAt(EDGE);
-    g.secondary();
-    g.stepSim(1);
-    expect((g.crows() as unknown[]).length).toBe(1);
-  });
-
-  it('kills the edge crow once the level is owned', () => {
-    talents().grant('stormWidth', 1);
-    parkCrowAt(EDGE);
-    g.secondary();
-    g.stepSim(1);
-    expect((g.crows() as unknown[]).length).toBe(0);
+describe('HEAVY SKY reaches the storm', () => {
+  it('takes a third more off a boss for each level', () => {
+    const cast = (level: number): number => {
+      talents().grant('heavySky', level);
+      g.setWaits(0);
+      return bossLoss(80, () => g.secondary());
+    };
+    const [none, one, two] = [cast(0), cast(1), cast(2)];
+    talents().grant('heavySky', 0);
+    expect(none).toBeGreaterThan(0);
+    expect(one / none).toBeCloseTo(4 / 3, 5);
+    expect(two / none).toBeCloseTo(5 / 3, 5);
   });
 });
 
@@ -869,7 +877,7 @@ describe('the choosers', () => {
 
     expect(g.state(), 'the boss paid mastery and offered nothing').toBe('talents');
     expect((g.chooser() as unknown as Chooser).kind).toBe('tree');
-    expect(talents().purse(), 'the boss paid nothing to spend').toBeGreaterThan(0);
+    expect(g.talentView().purse, 'the boss paid nothing to spend').toBeGreaterThan(0);
   });
 
   it('hands the run back when the tree is done with', () => {
@@ -896,7 +904,7 @@ describe('the choosers', () => {
     // Every ladder at its top, so there is nothing to spend on. The tree is
     // the only thing a boss death offers now, and a screen listing only prices
     // the purse cannot meet is a stop with no decision in it.
-    for (const t of CHAR_TREES.wizard.talents) talents().grant(t.id, t.costs.length);
+    for (const t of talentsOf(CHAR_TREES.wizard)) talents().grant(t.id, t.costs.length);
     g.go('menu');
     g.go('playing');
     killABoss();
@@ -912,7 +920,7 @@ describe('the choosers', () => {
     // level that death opened is where the rank gets spent. What this pins is
     // the ORDER -- that nothing about the rite fires on the death itself.
     for (let i = 0; i < 6; i++) talents().award('siege_cleared');   // rank 3
-    for (const t of CHAR_TREES.wizard.talents) talents().grant(t.id, t.costs.length);
+    for (const t of talentsOf(CHAR_TREES.wizard)) talents().grant(t.id, t.costs.length);
     g.go('menu');
     g.go('playing');
     killABoss();
@@ -1209,12 +1217,6 @@ describe('the sapper tree reaches the chain', () => {
     const base = g.config().sapperChainRadius;
     talents().grant('longFuse', 2);
     expect(talents().stat('longFuse')).toBe(base + 36);
-  });
-
-  it('runs through more bombs with MORE LINKS', () => {
-    const base = g.config().sapperChainMaxLinks;
-    talents().grant('moreLinks', 2);
-    expect(talents().stat('moreLinks')).toBe(base + 4);
   });
 });
 
@@ -1823,9 +1825,6 @@ describe('the rite: the capstones that change the field', () => {
   });
 });
 
-interface ShopRow { x: number; y: number; w: number; h: number; midY: number }
-interface ShopLayout { rows: ShopRow[]; cursor: number; hintY: number; riteY: number }
-
 /**
  * The talent shop.
  *
@@ -1833,16 +1832,16 @@ interface ShopLayout { rows: ShopRow[]; cursor: number; hintY: number; riteY: nu
  * model landed, and until this screen the only way to reach it was the
  * console. What is pinned here is the screen's own seams: that the cursor
  * spends the row it is on, that a refusal is worded rather than swallowed,
- * and that the rects the click handler tests are the rects the draw used.
+ * and that a click reaches every part of it.
  *
  * The painting itself is not driven here. The stub canvas knows `fillRect`
  * and nothing else, and a screen asserted through a fake `fillText` tests the
  * fake. It was looked at instead.
  */
 describe('the talent shop', () => {
-  const layout = (): ShopLayout => g.talentTreeLayout() as unknown as ShopLayout;
+  const view = (): TalentView => g.talentView();
   /** What the shop can spend: mastery earned and not yet spent. */
-  const purse = (): number => talents().purse();
+  const purse = (): number => g.talentView().purse;
   /** Earns exactly `n` mastery and clears any debt, so the purse is `n`. */
   const setPurse = (n: number): void => talents().grantMastery(n);
   /** The feather wallet, which a talent must never touch. */
@@ -1893,7 +1892,7 @@ describe('the talent shop', () => {
   });
 
   it('wraps the cursor at both ends and never leaves the tree', () => {
-    const n = CHAR_TREES.archer.talents.length;
+    const n = talentsOf(CHAR_TREES.archer).length;
     talents().setCursor(0);
     talents().moveCursor(-1);
     expect(talents().cursor()).toBe(n - 1);
@@ -1909,7 +1908,7 @@ describe('the talent shop', () => {
     for (const char of CHARACTERS) {
       g.pick(char);
       const tree = CHAR_TREES[char];
-      expect(tree.talents[talents().cursor()], `${char}'s cursor is off its tree`)
+      expect(talentsOf(tree)[talents().cursor()], `${char}'s cursor is off its tree`)
         .toBeDefined();
     }
     g.pick('archer');
@@ -1978,52 +1977,37 @@ describe('the talent shop', () => {
     expect(talents().lastBuy()).toBeNull();
   });
 
-  it('lays its rows out from the canvas, not from a pixel count', () => {
-    // The screens playbook's own rule. Widen the canvas and the row must
-    // widen with it; a literal width would report the same number twice.
-    const cfg = g.config() as { canvasW: number; canvasH: number };
-    const w0 = cfg.canvasW;
-    const narrow = layout().rows[0]!.w;
-    cfg.canvasW = w0 * 2;
-    const wide = layout().rows[0]!.w;
-    cfg.canvasW = w0;
-    expect(wide / narrow).toBeCloseTo(2, 5);
+  it('buys on the second click on a talent, and not on the first', () => {
+    for (const t of talentsOf(CHAR_TREES.archer)) talents().grant(t.id, 0);
+    setPurse(4);
+    const at = talentLayout(view().nodes).nodes[1]!;
+    const click = (): void => g.clickTalents((at.x + 2) * 4, (at.y + 2) * 4);
+    const id = view().nodes[1]!.id;
+    click();
+    expect(talents().cursor()).toBe(1);
+    expect(talents().state().levels[id] ?? 0).toBe(0);
+    click();
+    expect(talents().state().levels[id]).toBe(1);
   });
 
-  it('keeps every row inside the canvas and clear of the rite', () => {
-    const cfg = g.config() as { canvasW: number; canvasH: number };
-    for (const char of CHARACTERS) {
-      g.pick(char);
-      const { rows, riteY } = layout();
-      expect(rows.length, `${char} has no rows`).toBe(CHAR_TREES[char].talents.length);
-      for (const r of rows) {
-        expect(r.x, `${char} row starts off canvas`).toBeGreaterThanOrEqual(0);
-        expect(r.x + r.w, `${char} row runs off canvas`).toBeLessThanOrEqual(cfg.canvasW);
-        expect(r.y + r.h, `${char} row overlaps the rite`).toBeLessThanOrEqual(riteY);
-      }
-    }
-    g.pick('archer');
-  });
-
-  it('moves nothing when the cursor moves', () => {
-    // Char select's lesson, applied here: a row that shifts under the pointer
-    // is a row you cannot click.
-    const before = JSON.stringify(layout().rows);
-    talents().moveCursor(1);
-    talents().moveCursor(1);
-    expect(JSON.stringify(layout().rows)).toBe(before);
-  });
-
-  it('is clickable exactly where it is drawn', () => {
-    // The hit test and the draw read one layout; this is the round trip that
-    // proves it, and the guard against a recomputed approximation creeping
-    // back in.
-    const { rows } = layout();
-    rows.forEach((r, i) => {
-      expect(rowAt(rows, r.x + r.w / 2, r.midY), `row ${i} is not clickable`).toBe(i);
-    });
-    const gap = rows[0]!.y + rows[0]!.h + 1;
-    expect(rowAt(rows, rows[0]!.x + 4, gap), 'the gap between rows buys something').toBeNull();
+  it('answers a click on every button', () => {
+    g.go('paused');
+    g.go('talents');
+    const at = talentLayout(view().nodes);
+    const click = (b: { x: number; y: number }): void => g.clickTalents((b.x + 2) * 4, (b.y + 2) * 4);
+    click(at.heroNext);
+    expect(view().hero).not.toBe('archer');
+    click(at.heroBack);
+    expect(view().hero).toBe('archer');
+    talents().grant('setFeet', 1);
+    setPurse(6);
+    click(at.reset);
+    expect(view().reset).toBe('armed');
+    click(at.upgrades);
+    expect(g.state()).toBe('inventory');
+    press('Tab');
+    click(at.back);
+    expect(g.state()).toBe('paused');
   });
 });
 
@@ -2140,7 +2124,7 @@ describe('talents are bought with mastery, never with feathers', () => {
         if (talents().buy(t.id).kind === 'bought') spent += t.costs[lvl]!;
       }
     }
-    expect(talents().purse(), 'the purse should be spent out').toBe(0);
+    expect(g.talentView().purse, 'the purse should be spent out').toBe(0);
 
     expect(talents().buy(tier2.id).kind, 'an empty purse shut a tier the rank opened')
       .toBe('tooPoor');
@@ -2194,7 +2178,7 @@ describe('every rite-earning death reaches a screen that shows the rite', () => 
       // nothing to sell and cannot be mistaken for the rite by the assertion
       // below -- the two ceremonies travel through the same queue.
       for (let n = 0; n < 6; n++) talents().award('siege_cleared');
-      for (const t of CHAR_TREES.wizard.talents) talents().grant(t.id, t.costs.length);
+      for (const t of talentsOf(CHAR_TREES.wizard)) talents().grant(t.id, t.costs.length);
 
       g.generateMap(MAP_OF_STAGE[kind]);
       expect(g.spawnBossNow(i + 1), `stage ${i + 1} is not ${kind}`).toBe(kind);
@@ -2222,7 +2206,7 @@ describe('a new stage', () => {
   it('opens with the blink ready, even when the boss fight left it cooling', () => {
     // Every ladder at its top, so the boss death has nothing to sell and hands
     // straight to the next stage's title.
-    for (const t of CHAR_TREES.wizard.talents) talents().grant(t.id, t.costs.length);
+    for (const t of talentsOf(CHAR_TREES.wizard)) talents().grant(t.id, t.costs.length);
     g.spawnBossNow(2);
     g.go('boss_fight');
     const ts = g.config().tileSize;

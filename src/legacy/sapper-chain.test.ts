@@ -197,6 +197,19 @@ function bossDamageFromPack(n: number, gapFraction = 0): number {
 }
 
 describe('what a link is worth', () => {
+  it('is worth 10% more a level with HOT LINKS', () => {
+    const talents = g.talents() as unknown as { grant: (id: string, level: number) => void };
+    const at = (level: number): number => {
+      talents.grant('hotLinks', level);
+      const loss = bossDamageFromPack(3);
+      talents.grant('hotLinks', 0);
+      return loss;
+    };
+    // The first bomb lights the other two at once: 1 + 1.5 + 1.5 bare, and
+    // 1 + 1.7 + 1.7 at the second level.
+    expect(at(2) / at(0)).toBeCloseTo(4.4 / 4, 5);
+  });
+
   it('hits a boss harder as the chain runs than a single bomb does', () => {
     // The reason it exists. Against a crowd a chain is worth its coverage and
     // nothing else, because everything out there dies to one hit of anything.

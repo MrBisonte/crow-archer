@@ -7,9 +7,8 @@
  *
  * ## The three structures, as the owner decided them
  *
- * **The baseline** is the existing FEATHERS tree (`upgrades.ts`), which keeps
- * the generic axes — health, speed, plume, ward. It is not modelled here; the
- * kit-specific axes migrate out of it into the trees below in a later pass.
+ * **The baseline** is the FEATHERS shop (`upgrades.ts`), which sells health,
+ * speed and the size and waits of a hero's kit. It is not modelled here.
  *
  * **A character's tree** is tiers bought with mastery and gated by it too: a
  * purchase spends that character's own purse, and a tier only opens once the
@@ -37,10 +36,13 @@
 
 import { CHARACTERS, type CharacterKind } from '../net/protocol';
 import type { Rng } from './rng';
-import type { UpgradeEffect } from './upgrades';
+import { countFrom, paidFor, type UpgradeEffect } from './upgrades';
 
-/** The climbable tiers. The rite (capstones) sits above them, rank-earned. */
-export type TalentTier = 1 | 2 | 3;
+/**
+ * The climbable tiers. A tree uses the first three; the fourth opens with the
+ * rite and holds only the last layer of LAST STAND.
+ */
+export type TalentTier = 1 | 2 | 3 | 4;
 
 /** One purchasable talent in a character's tree. */
 export interface TalentSpec {
@@ -111,9 +113,9 @@ export const CHAR_TREES: Record<CharacterKind, CharTree> = {
         tier: 1, costs: [1, 2], effect: { kind: 'linear', per: -0.25 },
       },
       {
-        id: 'deepRoots', label: 'DEEP ROOTS',
-        desc: 'Brace bleeds away slower once he moves',
-        tier: 1, costs: [1, 2], effect: { kind: 'linear', per: -1 },
+        id: 'plantedShot', label: 'PLANTED SHOT',
+        desc: '+0.1x boss damage from a full brace / level',
+        tier: 1, costs: [1, 2], effect: { kind: 'linear', per: 0.1 },
       },
       {
         id: 'splitShaft', label: 'SPLIT SHAFT',
@@ -159,9 +161,9 @@ export const CHAR_TREES: Record<CharacterKind, CharTree> = {
         tier: 1, costs: [1, 2], effect: { kind: 'linear', per: 20 },
       },
       {
-        id: 'stormWidth', label: 'WIDER SKY',
-        desc: '+50 px storm radius / level',
-        tier: 2, costs: [2, 3], effect: { kind: 'linear', per: 50 },
+        id: 'heavySky', label: 'HEAVY SKY',
+        desc: '+1 storm damage to a boss / level',
+        tier: 2, costs: [2, 3], effect: { kind: 'linear', per: 1 },
       },
       // The blink line, tier by tier. LONG STEP above buys reach, and these
       // two buy the chain itself: the window to take the next hop in, and
@@ -296,9 +298,9 @@ export const CHAR_TREES: Record<CharacterKind, CharTree> = {
         tier: 1, costs: [1, 2], effect: { kind: 'linear', per: 18 },
       },
       {
-        id: 'moreLinks', label: 'MORE LINKS',
-        desc: '+2 bombs one chain may run through / level',
-        tier: 1, costs: [1, 2], effect: { kind: 'linear', per: 2 },
+        id: 'hotLinks', label: 'HOT LINKS',
+        desc: '+10% boss damage per link of a chain / level',
+        tier: 1, costs: [1, 2], effect: { kind: 'linear', per: 0.1 },
       },
       {
         id: 'stickyFan', label: 'STICKY FAN',
@@ -333,6 +335,64 @@ export const CHAR_TREES: Record<CharacterKind, CharTree> = {
   },
 };
 
+/**
+ * LAST STAND: one path of four layers beside the tiers, the same for every
+ * hero. Once per stage a killing hit leaves the hero at 1 health, and each
+ * layer adds to what happens next.
+ *
+ * Each layer opens once the one before it has a level, except the last: it is
+ * bought when the seven levels before it are, at the rank that opens the rite.
+ */
+export const LAST_STAND: readonly TalentSpec[] = [
+  {
+    id: 'lastStand', label: 'LAST STAND',
+    desc: 'Once per stage, a killing hit leaves 1 health',
+    tier: 1, costs: [1], effect: { kind: 'unlock' },
+  },
+  {
+    id: 'standGuard', label: 'UNTOUCHED',
+    desc: 'Then nothing hurts for 0.8 s / level',
+    tier: 1, costs: [1, 1, 2], effect: { kind: 'linear', per: 0.8 },
+  },
+  {
+    id: 'standSurge', label: 'SURGE',
+    desc: 'Then 6 s of +10% speed and a hero bonus / level',
+    tier: 1, costs: [2, 2, 3], effect: { kind: 'linear', per: 0.1 },
+  },
+  {
+    id: 'standReady', label: 'EVERYTHING BACK',
+    desc: 'And the special and the ultimate are ready at once',
+    tier: 4, costs: [4], effect: { kind: 'unlock' },
+  },
+];
+
+/** Everything a character can buy with mastery: its tree, then LAST STAND. */
+export function talentsOf(tree: CharTree): readonly TalentSpec[] {
+  return [...tree.talents, ...LAST_STAND];
+}
+
+/** One talent of this character. Throws on an id from another tree. */
+function talentSpec(tree: CharTree, id: string): TalentSpec {
+  const spec = talentsOf(tree).find((t) => t.id === id);
+  if (!spec) throw new Error(`no talent '${id}' in this tree`);
+  return spec;
+}
+
+/**
+ * The layer that keeps this one shut, or null when the path has reached it.
+ * A talent outside the path is never shut by it.
+ */
+function pathLock(state: CharTalentState, id: string): TalentSpec | null {
+  const at = LAST_STAND.findIndex((layer) => layer.id === id);
+  if (at < 1) return null;
+  if (at < LAST_STAND.length - 1) {
+    const before = LAST_STAND[at - 1]!;
+    return talentLevel(state, before.id) > 0 ? null : before;
+  }
+  return LAST_STAND.slice(0, at)
+    .find((layer) => talentLevel(state, layer.id) < layer.costs.length) ?? null;
+}
+
 /** What one character has: mastery points banked and talent levels bought. */
 export interface CharTalentState {
   /**
@@ -347,6 +407,27 @@ export interface CharTalentState {
   /** Mastery already spent on talents. `mastery - spent` is what is buyable. */
   readonly spent: number;
   readonly levels: Readonly<Record<string, number>>;
+  /** Times this character's talents were reset. It sets the price of the next. */
+  readonly resets: number;
+}
+
+/** What each reset costs in mastery. Past the end, the last figure repeats. */
+export const TALENT_RESET_COSTS: readonly number[] = [1, 2, 3];
+
+/** The price of the reset after `resets` of them. */
+export function talentResetCost(resets: number): number {
+  return TALENT_RESET_COSTS[Math.min(resets, TALENT_RESET_COSTS.length - 1)]!;
+}
+
+/** Mastery that went into resets and never comes back. */
+function resetsPaid(resets: number): number {
+  return paidFor(TALENT_RESET_COSTS, resets)
+    + Math.max(0, resets - TALENT_RESET_COSTS.length) * talentResetCost(resets);
+}
+
+/** Mastery that went into the levels held. */
+function levelsPaid(tree: CharTree, levels: Readonly<Record<string, number>>): number {
+  return talentsOf(tree).reduce((sum, spec) => sum + paidFor(spec.costs, levels[spec.id] ?? 0), 0);
 }
 
 /** What this character can still spend. Never negative, whatever a save holds. */
@@ -465,15 +546,17 @@ export function riteEligible(points: number): boolean {
 
 /**
  * What came of trying to buy a talent. The same three outcomes the FEATHERS
- * tree reports, plus the one this system adds: a tier the character's mastery
+ * tree reports, plus the two this system adds: a tier the character's mastery
  * has not opened, carrying both ranks so the screen can say which milestone
- * is missing rather than only "no".
+ * is missing rather than only "no", and a layer of LAST STAND whose turn has
+ * not come, carrying the label of the layer to finish first.
  */
 export type TalentPurchase =
   | { readonly kind: 'bought'; readonly state: CharTalentState; readonly spent: number }
   | { readonly kind: 'maxed' }
   | { readonly kind: 'tooPoor'; readonly cost: number; readonly short: number }
-  | { readonly kind: 'tierLocked'; readonly rankNeeded: number; readonly rankHeld: number };
+  | { readonly kind: 'tierLocked'; readonly rankNeeded: number; readonly rankHeld: number }
+  | { readonly kind: 'pathLocked'; readonly needs: string };
 
 /** Levels held in a talent, clamped into the range its ladder allows. */
 export function talentLevel(state: CharTalentState, id: string): number {
@@ -487,8 +570,7 @@ export function talentLevel(state: CharTalentState, id: string): number {
  * `perkHeld` reads the FEATHERS tree's perks.
  */
 export function talentHeld(tree: CharTree, state: CharTalentState, id: string): boolean {
-  const spec = tree.talents.find((t) => t.id === id);
-  if (!spec) throw new Error(`no talent '${id}' in this tree`);
+  const spec = talentSpec(tree, id);
   if (spec.effect.kind !== 'unlock') throw new Error(`talent '${id}' is not an unlock`);
   return talentLevel(state, id) > 0;
 }
@@ -513,8 +595,7 @@ export function clampCursor(count: number, index: number): number {
  * split `statValue` uses: bases belong to the game, arithmetic lives here.
  */
 export function talentValue(tree: CharTree, state: CharTalentState, id: string, base: number): number {
-  const spec = tree.talents.find((t) => t.id === id);
-  if (!spec) throw new Error(`no talent '${id}' in this tree`);
+  const spec = talentSpec(tree, id);
   if (spec.effect.kind !== 'linear') throw new Error(`talent '${id}' is not a stat`);
   const level = Math.min(talentLevel(state, id), spec.costs.length);
   return base + spec.effect.per * level;
@@ -529,7 +610,7 @@ export function talentValue(tree: CharTree, state: CharTalentState, id: string, 
  * and the run carries on.
  */
 export function anyAffordable(tree: CharTree, state: CharTalentState): boolean {
-  return tree.talents.some((spec) => purchaseTalent(tree, state, spec.id).kind === 'bought');
+  return talentsOf(tree).some((spec) => purchaseTalent(tree, state, spec.id).kind === 'bought');
 }
 
 /**
@@ -545,14 +626,15 @@ export function anyAffordable(tree: CharTree, state: CharTalentState): boolean {
 export function purchaseTalent(
   tree: CharTree, state: CharTalentState, id: string,
 ): TalentPurchase {
-  const spec = tree.talents.find((t) => t.id === id);
-  if (!spec) throw new Error(`no talent '${id}' in this tree`);
+  const spec = talentSpec(tree, id);
 
   // Tiers read mastery EARNED, never what is left. A player who spent down to
   // nothing keeps every tier their kills opened.
   if (!tierOpenAt(state.mastery, spec.tier)) {
     return { kind: 'tierLocked', rankNeeded: spec.tier - 1, rankHeld: rankOf(state.mastery) };
   }
+  const shutBy = pathLock(state, id);
+  if (shutBy !== null) return { kind: 'pathLocked', needs: shutBy.label };
   const level = talentLevel(state, id);
   if (level >= spec.costs.length) return { kind: 'maxed' };
   const cost = spec.costs[level]!;
@@ -563,10 +645,31 @@ export function purchaseTalent(
     kind: 'bought',
     spent: cost,
     state: {
-      mastery: state.mastery,
+      ...state,
       spent: state.spent + cost,
       levels: { ...state.levels, [id]: level + 1 },
     },
+  };
+}
+
+/** What came of asking for one character's talents back. */
+export type TalentReset =
+  | { readonly kind: 'reset'; readonly state: CharTalentState; readonly cost: number }
+  | { readonly kind: 'nothingToReset' }
+  | { readonly kind: 'tooPoor'; readonly cost: number; readonly short: number };
+
+/**
+ * Hands back the mastery in every level this character holds, less the price
+ * of the reset. `mastery` is untouched, so the rank never drops.
+ */
+export function resetTalents(tree: CharTree, state: CharTalentState): TalentReset {
+  if (levelsPaid(tree, state.levels) === 0) return { kind: 'nothingToReset' };
+  const cost = talentResetCost(state.resets);
+  const spent = resetsPaid(state.resets + 1);
+  if (spent > state.mastery) return { kind: 'tooPoor', cost, short: spent - state.mastery };
+  return {
+    kind: 'reset', cost,
+    state: { mastery: state.mastery, spent, levels: {}, resets: state.resets + 1 },
   };
 }
 
@@ -585,19 +688,17 @@ export function talentStateFrom(tree: CharTree, raw: unknown): CharTalentState {
   const rawLevels = (typeof source.levels === 'object' && source.levels !== null
     ? source.levels : {}) as Record<string, unknown>;
   const levels: Record<string, number> = {};
-  for (const spec of tree.talents) {
-    const value = rawLevels[spec.id];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    const level = Math.min(Math.max(Math.trunc(value), 0), spec.costs.length);
+  for (const spec of talentsOf(tree)) {
+    const level = Math.min(countFrom(rawLevels[spec.id]), spec.costs.length);
     if (level > 0) levels[spec.id] = level;
   }
-  const mastery = typeof source.mastery === 'number' && Number.isFinite(source.mastery)
-    ? Math.max(Math.trunc(source.mastery), 0) : 0;
-  // Never more than was earned. A save claiming otherwise would report a
-  // negative purse, and every price would read as affordable.
-  const rawSpent = typeof source.spent === 'number' && Number.isFinite(source.spent)
-    ? Math.max(Math.trunc(source.spent), 0) : 0;
-  return { mastery, spent: Math.min(rawSpent, mastery), levels };
+  const mastery = countFrom(source.mastery);
+  const resets = countFrom(source.resets);
+  // Never more than was earned: a negative purse would make every price read
+  // as affordable. And never more than the levels held and the resets cost, so
+  // the mastery in a talent that left the tree comes back.
+  const owed = levelsPaid(tree, levels) + resetsPaid(resets);
+  return { mastery, spent: Math.min(countFrom(source.spent), mastery, owed), levels, resets };
 }
 
 /**

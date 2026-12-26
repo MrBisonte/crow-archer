@@ -1,42 +1,28 @@
 /**
- * Holds `AXIS_HEROES` against what the game actually does.
+ * Holds what the shop sells to each hero against what the game does.
  *
- * The map claims that thirteen of the shop's forty cells are dead — that
- * QUIVER DEPTH does nothing for a knight, that POWDER KEG does nothing for the
- * sapper, that TINE REACH does nothing for the knight either. A claim like
- * that is worth precisely as much as the thing that checks it: written by hand
- * from a reading of `game.js`, it is right until somebody gives the knight a
- * crossbow, and then it is a screen confidently telling players the wrong
- * thing.
+ * `rowsFor` says which eight rows a hero is offered. Each of them has to move
+ * something that hero uses, or the shop takes feathers for nothing. Before
+ * round 29 one list served all five heroes and ten of its forty cells were
+ * dead: the knight could buy arrows.
  *
- * ## What a dead cell is, and what it is not
- *
- * The first version of this file compared the CONFIG figure before and after
- * buying, and reported nine false failures. `applyToGame` sets
- * `arrows.max` for whoever is playing — the pool grows for the knight too. It
- * is just that he never draws from it. So the number always moves and the
- * number is not the question.
- *
- * The question is whether the hero ever touches what the axis raises. The
- * generic axes are asked as numbers, because `maxHP` and `speed` really are
- * per-hero functions. The kit axes are asked by playing: fire the hero's own
- * buttons and see which pool goes down, empty every pool and see whether a
- * melee swing comes out.
+ * The question is never "does a CONFIG figure move". It is asked by playing:
+ * use the ability and read the wait it leaves, fire the hero's own buttons and
+ * see which pool goes down, take a pickup and count what it gave.
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CHARACTERS, type CharacterKind } from '../net/protocol';
-import { AXIS_HEROES, UPGRADE_ORDER, type UpgradeId, axisReaches, maxLevel } from '../sim/upgrades';
+import { NO_UPGRADES, type UpgradeId, maxLevel, rowsFor, statValue, type StatId } from '../sim/upgrades';
 import { devHooks as g } from './game.js';
 
 interface Feathers {
   wallet: () => number;
   grant: (n: number) => void;
-  spend: (n: number) => void;
   maxHP: () => number;
   speed: () => number;
-  pfRange: () => number;
+  stat: (id: string) => number;
   wardStart: () => boolean;
   onCrowKill: (white: boolean) => number;
   applyToGame: () => void;
@@ -47,10 +33,9 @@ const feathers = (): Feathers => g.feathers() as unknown as Feathers;
 type Pool = 'arrows' | 'dynamites' | 'satchels' | 'bombs' | 'focus';
 const inv = (): Record<string, number> => g.inv() as unknown as Record<string, number>;
 
+/** Sets one row of the hero being played to its top level, and clears the rest. */
 function setLevels(id: UpgradeId | null): void {
-  const levels = feathers().levels();
-  for (const key of UPGRADE_ORDER) levels[key] = 0;
-  if (id !== null) levels[id] = maxLevel(id);
+  Object.assign(feathers().levels(), NO_UPGRADES, id === null ? {} : { [id]: maxLevel(id) });
   feathers().applyToGame();
 }
 
@@ -122,7 +107,38 @@ function movesAFigure(char: CharacterKind, read: () => number, id: UpgradeId): b
   return after !== before;
 }
 
-/** Whether an axis does anything at all for a hero, measured. */
+/** The wait an ability leaves behind it, read right after it is used. */
+const WAITS: Partial<Record<UpgradeId, () => number>> = {
+  spearRest: () => { g.shoot(); g.stepSim(1); return g.waits().spear; },
+  whirlRest: () => { g.secondary(); return g.waits().whirlwind; },
+  chargeRest: () => { g.shift(); g.stepSim(4); g.shiftUp(); return g.waits().charge; },
+  stormRest: () => { g.secondary(); return g.waits().storm; },
+  blinkRest: () => { g.shift(); return g.waits().blink; },
+  barrageRest: () => { g.secondary(); return g.waits().barrage; },
+};
+
+/** The hero's wait with this row at its top level, or at none. */
+function waitAt(char: CharacterKind, id: UpgradeId, row: UpgradeId | null): number {
+  enterRun(char);
+  setLevels(row);
+  const wait = WAITS[id]!();
+  setLevels(null);
+  return wait;
+}
+
+/** What one ricochet pickup adds to a pool that was empty. */
+function pickupGives(char: CharacterKind, pool: string, row: UpgradeId | null): number {
+  enterRun(char);
+  setLevels(row);
+  inv()[pool] = 0;
+  const at = g.player() as { x: number; y: number };
+  g.pickups().push({ x: at.x, y: at.y, type: 'ricochet', life: 9 });
+  g.stepSim(1);
+  setLevels(null);
+  return inv()[pool]!;
+}
+
+/** Whether a row does anything at all for a hero, measured. */
 function measureReach(id: UpgradeId, char: CharacterKind): boolean {
   switch (id) {
     case 'hp': return movesAFigure(char, () => feathers().maxHP(), id);
@@ -130,7 +146,7 @@ function measureReach(id: UpgradeId, char: CharacterKind): boolean {
     case 'plume': return movesAFigure(char, () => {
       // The bounty is a multiplier on a roll, so the floor of many white kills
       // is what stays deterministic.
-      feathers().spend(feathers().wallet());
+      feathers().grant(0);
       let least = Infinity;
       for (let i = 0; i < 40; i++) {
         const before = feathers().wallet();
@@ -140,62 +156,47 @@ function measureReach(id: UpgradeId, char: CharacterKind): boolean {
       return least;
     }, id);
     case 'ward': return movesAFigure(char, () => (feathers().wardStart() ? 1 : 0), id);
-    // The quiver: capacity is worth nothing to a hero who never draws from it,
-    // and neither is what a pickup puts back.
-    case 'arrows':
-    case 'restore': return spendsFrom(char, 'arrows');
-    // What the hero throws. The sapper's pouch is the pool this axis does not
-    // set, so his cell is dead even though he throws more than anyone.
+    case 'arrows': return spendsFrom(char, 'arrows');
     case 'tools': return spendsFrom(char, 'dynamites') || spendsFrom(char, 'satchels');
+    case 'pouch': return spendsFrom(char, 'bombs');
+    case 'restore': return pickupGives(char, 'arrows', id) > pickupGives(char, 'arrows', null);
+    case 'crate': return pickupGives(char, 'bombs', id) > pickupGives(char, 'bombs', null);
+    case 'javelins':
+      return pickupGives(char, 'knightJavelins', id) > pickupGives(char, 'knightJavelins', null);
     case 'pfRange': return swingsFallbackMelee(char);
+    case 'focusRest': return focusAfterASecond(char, id) > focusAfterASecond(char, null);
+    default: return waitAt(char, id, id) < waitAt(char, id, null);
   }
-  throw new Error(`no reach probe for '${id}'`);
 }
 
-describe('AXIS_HEROES says which upgrades reach which hero', () => {
+function focusAfterASecond(char: CharacterKind, row: UpgradeId | null): number {
+  enterRun(char);
+  setLevels(row);
+  inv().focus = 0;
+  g.stepSim(60);
+  setLevels(null);
+  return inv().focus!;
+}
+
+describe('every row of the shop does something for the hero it is sold to', () => {
   beforeEach(() => { setLevels(null); });
-
-  it('names every axis the shop sells, and no stranger', () => {
-    // A missing row would read as "reaches nobody" and grey the axis out on
-    // every screen; a stray one would describe an axis that is not for sale.
-    expect(new Set(Object.keys(AXIS_HEROES))).toEqual(new Set(UPGRADE_ORDER));
-  });
-
-  it('names only real characters, once each', () => {
-    for (const [id, heroes] of Object.entries(AXIS_HEROES)) {
-      for (const char of heroes) {
-        expect(CHARACTERS, `${id} names '${char}'`).toContain(char);
-      }
-      expect(new Set(heroes).size, `${id} repeats a hero`).toBe(heroes.length);
-    }
-  });
-
-  it('leaves no axis reaching nobody', () => {
-    // An axis nobody can use is not a dead cell, it is a dead row, and it
-    // should be deleted rather than greyed out on all five screens.
-    for (const id of UPGRADE_ORDER) {
-      expect(AXIS_HEROES[id].length, `${id} reaches nobody`).toBeGreaterThan(0);
-    }
-  });
-
-  it('still has dead cells to be worth having', () => {
-    // The guard against the lazy fix: marking every cell live would satisfy
-    // every check below and make the map a decoration.
-    const dead = CHARACTERS.flatMap(
-      (c) => UPGRADE_ORDER.filter((id) => !axisReaches(id, c)));
-    expect(dead.length, 'the map claims nothing is dead').toBeGreaterThan(0);
-  });
 
   for (const char of CHARACTERS) {
     describe(char, () => {
-      for (const id of UPGRADE_ORDER) {
-        const claimed = axisReaches(id, char);
-        it(`${claimed ? 'reaches' : 'does not reach'} ${id}`, () => {
-          expect(measureReach(id, char),
-            `${id} is claimed ${claimed ? 'live' : 'dead'} for the ${char} and plays otherwise`)
-            .toBe(claimed);
+      for (const id of rowsFor(char)) {
+        it(`uses ${id}`, () => {
+          expect(measureReach(id, char), `${id} does nothing for the ${char}`).toBe(true);
         });
       }
     });
   }
+
+  it('gives a wait exactly what the row promises', () => {
+    for (const [char, id] of [['knight', 'whirlRest'], ['wizard', 'stormRest'],
+      ['wizard', 'blinkRest'], ['sapper', 'barrageRest'], ['knight', 'chargeRest']] as const) {
+      const base = waitAt(char, id, null);
+      const top = { ...NO_UPGRADES, [id]: maxLevel(id) };
+      expect(waitAt(char, id, id), id).toBeCloseTo(statValue(top, id as StatId, base), 1);
+    }
+  });
 });

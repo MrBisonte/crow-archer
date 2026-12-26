@@ -21,7 +21,9 @@ import { TEAM_COLOURS } from './palette';
 import { mixHex } from './pixel-grid';
 import type { CharacterKind } from '../net/protocol';
 import { paintArcherBow } from './archer-bow';
-import { selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, type Attack, type Hurt, type Motion, type Pose as BodyPose } from './pose';
+import {
+  selectPose, DEATH_FRAMES, DEATH_FRAME_SECS, Motion, NO_ATTACK, UNHURT, type Attack, type Hurt, type Pose as BodyPose,
+} from './pose';
 import { ARCHER_ART } from './heroes/archer';
 import { RANGER_ART } from './heroes/ranger';
 import { paintRangerCrossbow } from './ranger-crossbow';
@@ -70,6 +72,12 @@ export interface CharacterVisual {
   /** Seconds since the body went down; `Infinity` when it was already down when first seen. */
   downSecs: number;
 }
+
+/** A hero who stands still and looks right, aiming at `aimAngle`, as the shops show one. */
+export const idleHero = (character: CharacterKind, aimAngle: number, x: number, y: number): CharacterVisual => ({
+  x, y, character, aimAngle, facing: 1, walkPhase: 0, team: 0, shielded: false, dead: false,
+  swingProgress: 0, hitFlash: 0, motion: Motion.STILL, hurt: UNHURT, attack: NO_ATTACK, downSecs: 0,
+});
 
 /**
  * Draws one character. `loopT` is the wall clock in seconds, used for idle

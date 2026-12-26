@@ -30,6 +30,7 @@ import { nearestHostile, nearestHostileAmong, nearestHostileWithin } from '../si
 import { meetingPoint } from '../sim/lead-shot';
 import { clearerTurn, dodgeTurn } from '../sim/orbit-turns';
 import { NO_LANDING, escalatedPulse, hopOrdinal } from '../sim/blink';
+import { cornerSlip, stepUpTo } from '../sim/collide';
 import {
   GUARD_RHYTHM, GUARD_SPRITES, QUIET, guardAttack, guardCanvas,
   struckBeat, struckSecs, telegraphBeat,
@@ -44,7 +45,7 @@ import {
   Engagement, REIN_SECS, commanderPose, fallenPose, soldierPose,
 } from '../render/garrison-pose';
 import { PathScheduler, FovMap } from '../sim/pathfinding';
-import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas } from '../sim/input';
+import { LocalInput, Button, hasButton, noteKeyDown, noteKeyUp, pointerToCanvas, recallHeld } from '../sim/input';
 import { CHARACTER_STATS } from '../sim/arena';
 import * as FIGURES from '../sim/weapon-figures';
 import { Team, canDamage } from '../sim/team';
@@ -53,22 +54,24 @@ import { Hitstop } from '../sim/hitstop';
 import { log, attachToEvents } from '../sim/log';
 import { SPANS, countingContext, trace } from '../render/trace';
 import { DEFAULT_POP, panelAt, panelSlots } from '../render/panel-row';
-import { listRows, rowAt } from '../render/list-rows';
 import {
-  UPGRADES, UPGRADE_ORDER, NO_UPGRADES,
-  axisReaches, countFrom, featherYield, isMaxed, levelOf, levelsFrom, maxLevel,
-  nextCost, perkHeld, purchase, statValue,
+  featherYield, perkHeld, purchase, resetHero, rowsFor, shopSaveFrom, statValue,
 } from '../sim/upgrades';
+import { shopView } from '../ui/shop-view';
+import { CHARACTERS } from '../net/protocol';
 import {
   CAPSTONE_RANK, CHAR_TREES, RANK_THRESHOLDS,
-  masteryAfter, purchaseTalent, rankOf, riteEligible, talentHeld, talentValue,
-  anyAffordable, bossMastery, clampCursor, masteryAvailable,
-  talentBankFrom, talentLevel, tierOpenAt,
+  masteryAfter, purchaseTalent, rankOf, resetTalents, riteEligible, talentHeld, talentValue,
+  anyAffordable, bossMastery, clampCursor,
+  talentBankFrom, talentLevel, talentsOf,
 } from '../sim/talents';
 import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
 import { StaticTileLayer, AnimatedTileOverlay, TILE_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
+import { paintStall, stallTargetAt } from '../render/shop-stall';
+import { paintTalentScreen, talentTargetAt } from '../render/talent-screen';
+import { rankName, talentView } from '../ui/talent-view';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
 import { SIGILS } from '../render/talent-sigils';
 import { paintUltimateIcon } from '../render/ultimate-icon-paint';
@@ -138,7 +141,7 @@ import { paintPatch } from '../render/ground-fire';
 import { arcPoints, blocks, square } from '../render/cell-plot';
 import { paintWeather } from '../render/weather';
 import { crossPoints, paintAimLine, paintReach, paintRefusal, paintReticle } from '../render/aim-marks';
-import { paintHalo, paintIce, paintShockRing, paintVenom } from '../render/status-fx';
+import { paintHalo, paintIce, paintShockRing, paintStand, paintVenom } from '../render/status-fx';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
@@ -271,6 +274,12 @@ const CONFIG = {
   // playerHitFlashSecs is the i-frame window after a hit and the flash drawn
   // during it, and the pace preset owns it now - edit PACE_PRESETS, not this.
   playerRadius: 8, playerHitFlashSecs: 0.3,
+  // LAST STAND: the seconds a hero is safe and the share of speed and bonus he
+  // gets, before any level of UNTOUCHED or SURGE. The surge itself lasts 6 s.
+  lastStandSafeSecs: 0, lastStandSurge: 0, lastStandSecs: 6,
+  // The sapper's pouch before DEEP POUCH and BOMB CRATE, the way baseArrows is
+  // the quiver before QUIVER DEPTH.
+  baseBombs: 10, baseBombRestore: 1,
   // Enemy hit feedback. The sprite goes flat white for hitFlashWhiteSecs and
   // the knock offset decays across the whole hitFlashSecs, so the recoil
   // outlasts the flash instead of ending with it.
@@ -409,10 +418,12 @@ const CONFIG = {
   fireSkeletonBlastRadius: 50, fireSkeletonBlastDamage: 1,
 
   // Ice skeleton: same movement, plus a shot on a timer aimed at wherever
-  // the player is right now. A hit chips 1 HP and locks out all input for
-  // the freeze duration, so a wave of them punishes standing still.
+  // the player is right now. A hit chips 1 HP, locks out all input for the
+  // freeze and leaves the hero slow after it, so a wave of them punishes
+  // standing still.
   iceSkeletonShotInterval: 3, iceSkeletonBoltSpeed: 300,
-  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 3,
+  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 1.5,
+  iceSkeletonSlowSecs: 1.5, iceSkeletonSlowMult: 0.5,
 
   // The cavern's garrison. Health, speed and reach are per kind and live in
   // sim/soldiers.ts with the wave table; what is here is the timing the three
@@ -1467,6 +1478,7 @@ function beginNewLevel() {
   // blink spent late in a boss fight would still be cooling here, frozen
   // through the death and this title.
   wizBlinkCD = 0;
+  heroStand = freshStand();
   // 'playing' is assigned directly for the reason showStageIntro gives above --
   // transitionTo would call initGame() and wipe the run that just cleared the
   // stage. An entrance is the opposite case: it has a banner to stage, and
@@ -2063,8 +2075,12 @@ let killCount = 0, dropStreak = 0, playerShield = false;
 // returns before reading input while it is positive, so movement, aiming
 // and every weapon lock out together for the duration.
 let playerFrozenTimer = 0;
+// The slow after that freeze. It waits for the freeze to end, then counts down.
+let playerIceSlowTimer = 0;
 // Counts down to the next escape-hatch probe — see unstickPlayer().
 let unstickCheck = 0;
+// Whether the last step was spent on the field, to notice the step he comes back.
+let wasInGame = false;
 // How long the player has been asking to move without moving, and how far
 // they were when it started — see the refusal report in updatePlayer().
 let refusedFor = 0, refusedAt = null, refusedReported = false;
@@ -2112,9 +2128,14 @@ const bossRetryReady = () =>
  *  The score and the ten kills that called him still stand. */
 function retryBoss() {
   const kept = bossCheckpoint;
+  // From the fight that was lost, not from its entrance: once per stage.
+  const { spent } = heroStand;
   initGame();
   Object.assign(inv, kept.inv);
+  // A reset during the lost fight made the pools smaller than they were then.
+  capPools();
   playerShield = kept.shield;
+  heroStand.spent = spent;
   // Every crow alive turns white in the entrance, so a full opening flock would
   // make the second attempt harder than the first.
   crows.length = Math.min(crows.length, kept.crows);
@@ -2142,13 +2163,12 @@ let sapperChargeCD = 0;  // the sapper's whole ammo economy, see CONFIG.sapperCh
  *  inside out and the final blast is not the deepest one. */
 let sapperChainPeak = 0, sapperChainRead = 0;
 /**
- * How deep the last cascade ran, against the ceiling MORE LINKS sets rather
- * than the base one. The HUD chip and the ultimate's charge rate both read
- * it, and a talent read away in one of the two would be a silent disagreement.
+ * How deep the last cascade ran, against the deepest a chain can run. The HUD
+ * chip and the ultimate's charge rate both read it.
  */
 function sapperChainFrac() {
   if (sapperChainPeak <= 1) return 0;
-  return Math.min(1, sapperChainPeak / (TALENTS.stat('moreLinks') + 1));
+  return Math.min(1, sapperChainPeak / (CONFIG.sapperChainMaxLinks + 1));
 }
 /** Charges still owed to the burst in progress, and the timer to the next. */
 let sapperBurstLeft = 0, sapperBurstTimer = 0, sapperBurstThrown = 0;
@@ -2433,6 +2453,9 @@ function resetInv() {
 }
 
 function transitionTo(next) {
+  if (next !== 'inventory' && next !== 'talents') shopHero = null;
+  if (next === 'inventory') FEATHERS.arrive();
+  if (next === 'talents') TALENTS.disarm();
   if (next === 'controls') controlsFrom = appState;
   const prev = appState;
   appState = next;
@@ -2524,10 +2547,40 @@ const regrowth = new Regrowth(tileMap, mapKind, undefined, (row, col) => {
         && Math.floor((b.y - radius) / ts) <= row && row <= Math.floor((b.y + radius) / ts);
   };
   return overlaps(player, CONFIG.playerRadius)
+    || wouldShutHeroIn(row, col)
     || overlaps(boss, 0)
     || skeletons.some((s) => overlaps(s, 0))
     || pickups.some((p) => overlaps(p, 0));
 });
+
+/** The least ground, in tiles, a hero must be able to walk to when a tree grows. */
+const OPEN_GROUND_TILES = 100;
+
+/**
+ * Would something solid on this tile leave the hero in a small closed space?
+ *
+ * He burns his way through trees, and the way he came grows back behind him.
+ * Counts the tiles he can still walk to and stops at {@link OPEN_GROUND_TILES},
+ * so on an open field it costs a hundred tiles and nothing more. The tree is not
+ * refused, only late: regrowth asks again until he has moved on.
+ */
+function wouldShutHeroIn(row, col) {
+  if (!Number.isFinite(player.x) || !Number.isFinite(player.y)) return false;
+  const at = (r, c) => r * CONFIG.cols + c;
+  const start = [Math.floor(player.y / CONFIG.tileSize), Math.floor(player.x / CONFIG.tileSize)];
+  const seen = new Set([at(row, col), at(start[0], start[1])]);
+  const open = [start];
+  for (let i = 0; i < open.length; i++) {
+    if (open.length >= OPEN_GROUND_TILES) return false;
+    const [r, c] = open[i];
+    for (const [nr, nc] of [[r + 1, c], [r - 1, c], [r, c + 1], [r, c - 1]]) {
+      if (seen.has(at(nr, nc)) || nr < 0 || nc < 0 || nr >= CONFIG.rows || nc >= CONFIG.cols) continue;
+      seen.add(at(nr, nc));
+      if (tilePassable(tileMap.get(nr, nc))) open.push([nr, nc]);
+    }
+  }
+  return true;
+}
 
 /**
  * Generates the map, defaulting to 'forest' so a bare call is still a valid
@@ -2950,10 +3003,11 @@ let cursorStyle = 'crosshair';
 /** Whether the pointer is over something a click would act on. */
 function _overClickable() {
   if (appState === 'multiplayer') return multiplayerSession?.clickable(mouse.x, mouse.y) ?? false;
-  // The talent tree is a list rather than a panel row, so it answers through
-  // its own hit test. Same rule either way: the rects the draw used.
+  // The two shops answer through their own hit tests. Same rule either way: the
+  // boxes the draw used.
+  if (appState === 'inventory') return stallTargetAt(mouse.x, mouse.y, FEATHERS.view()) !== null;
   if (appState === 'talents') {
-    return rowAt(talentTreeLayout().rows, mouse.x, mouse.y) !== null;
+    return talentTargetAt(mouse.x, mouse.y, CONFIG.canvasW, talentShopView()) !== null;
   }
   const layout = appState === 'charselect' ? charSelectLayout()
     : appState === 'chooser' && chooser !== null ? chooserLayout()
@@ -3126,7 +3180,7 @@ function forceUnstick() {
   player.x = spot.x; player.y = spot.y;
   knightDash.timer = 0; knightCharge.on = false;
   archerDraw.on = false; rangerNet.on = false;
-  playerFrozenTimer = 0;
+  playerFrozenTimer = 0; playerIceSlowTimer = 0;
   events.emit({ type: 'PLAYER_UNSTUCK', x: fromX, y: fromY, toX: spot.x, toY: spot.y });
 }
 
@@ -3394,7 +3448,7 @@ function tryWizardBlink() {
   // HELD STEP buys window. See the STATS row: the base is the one the knight
   // shares, and only the wizard's reading of it is talent-aware.
   wizBlinkChainTimer = TALENTS.stat('heldStep');
-  wizBlinkCD         = CONFIG.wizBlinkCooldown;
+  wizBlinkCD         = FEATHERS.stat('blinkRest');
   wizBlinkIFrame     = CONFIG.wizBlinkIFrames;
   // The rite's Overchannel: a landed blink opens the free-bolt window.
   if (TALENTS.capstoneActive('overchannel')) wizOverchannel = CONFIG.wizOverchannelSecs;
@@ -3746,7 +3800,7 @@ const HERO_UPKEEP = {
     // raises resources.focus.max through TALENTS.applyToRun, and reading the
     // base here would regenerate a talent away.
     if (inv.focus >= CONFIG.resources.focus.max) return;
-    inv.focus = Math.min(CONFIG.resources.focus.max, inv.focus + dt / CONFIG.wizFocusRegenSecs);
+    inv.focus = Math.min(CONFIG.resources.focus.max, inv.focus + dt / FEATHERS.stat('focusRest'));
   },
   sapper: (dt) => {
     sapperThrowAgo += dt;
@@ -3770,7 +3824,7 @@ const MOVEMENT_METERS = {
     const rooted = braceLevel >= 1 && TALENTS.capstoneActive('rooted');
     braceLevel = tickMeter(braceLevel, rooted || movedPx <= MOVED_EPSILON,
       dt / fillSecs,
-      (dt / fillSecs) * TALENTS.stat('deepRoots'));
+      (dt / fillSecs) * CONFIG.braceDrainMult);
     if (was < 1 && braceLevel >= 1) events.emit({ type: 'ARCHER_BRACED', x: player.x, y: player.y });
   },
   ranger: (dt, movedPx) => {
@@ -3859,7 +3913,8 @@ function rangerMomentumMult() {
  * halves of the character pull the same way instead of trading off.
  */
 function crossbowReloadMult() {
-  return 1 - rangerMomentum * (1 - CONFIG.crossbowReloadFullMult);
+  return (1 - rangerMomentum * (1 - CONFIG.crossbowReloadFullMult))
+    / (1 + surgeBonus(SURGE_BONUS.RELOAD));
 }
 
 function knightSpearDamage(fireSword) {
@@ -3884,7 +3939,7 @@ function braceVolleyCount() {
 }
 
 function braceBossMult() {
-  return 1 + braceLevel * (CONFIG.braceBossMult - 1);
+  return 1 + braceLevel * (TALENTS.stat('plantedShot') - 1);
 }
 
 /**
@@ -4095,7 +4150,7 @@ function drawAbilityFx() {
   if (stormFx > 0) {
     paintLightningStorm(ctx, {
       x: player.x, y: player.y + CONFIG.hudHeight,
-      radius: TALENTS.stat('stormWidth'), age: 1 - stormFx / STORM_FX_SECS,
+      radius: CONFIG.stormBlastRadius, age: 1 - stormFx / STORM_FX_SECS,
     });
   }
   if (blinkFx > 0) {
@@ -4332,7 +4387,7 @@ function releaseKnightCharge() {
   knightDash.frac    = held;
   knightDash.angle   = player.aimAngle;   // committed here, not re-read per frame
   knightChargeTick = 0;   // first arc sweep lands immediately, as whirlwind's does
-  knightChargeCD   = CONFIG.knightChargeCooldown;
+  knightChargeCD   = FEATHERS.stat('chargeRest');
   events.emit({ type: 'KNIGHT_CHARGE', x: player.x, y: player.y, power: held });
 }
 
@@ -4388,7 +4443,7 @@ function inKnightArc(x, y) {
  * is deliberately not in it — chaining is a decision taken during the dash,
  * and this is what letting go of the key commits to. */
 function knightDashTravel() {
-  return FEATHERS.speed() * CONFIG.knightChargeDashSpeedMult * CONFIG.knightChargeDashDuration;
+  return heroSpeed() * CONFIG.knightChargeDashSpeedMult * CONFIG.knightChargeDashDuration;
 }
 
 /**
@@ -4464,21 +4519,36 @@ function releaseCharge() {
 }
 
 /**
- * Drops every held key and cancels knightCharge/charge with no side effect —
- * no dash, no throw. A keyup is the only other thing that clears those, and
+ * Drops every held key and cancels every hold (the knight's charge, the
+ * archer's draw, the ranger's net, a thrown special) with no side effect — no
+ * dash, no shot, no throw. A keyup is the only other thing that clears those, and
  * a keyup can be lost outright: a mid-charge Controls remap changes which
  * physical key the eventual keyup has to match, and an OS focus change
  * (alt-tab, a notification) swallows it with nothing here listening for
  * blur. Either way the flag stays stuck true — rooting the character — until
  * some later, unrelated keypress both releases it and fires an unintended
- * dash. Called on pause and on window blur so neither path can reach that
- * state.
+ * dash. Called on pause and, by {@link forgetTheKeyboard}, on window blur so
+ * neither path can reach that state. Which keys are down is kept: a pause still
+ * hears them come up.
  */
 function cancelHeldActions() {
   knightCharge.on = false;
+  archerDraw.on = false;
+  rangerNet.on = false;
   charge.on = false;
   for (const k in keys) delete keys[k];
+}
+
+/** The window lost the player's attention: every key counts as let go. */
+function forgetTheKeyboard() {
+  cancelHeldActions();
   for (const c in keyDownAs) delete keyDownAs[c];
+}
+
+/** The keys a hero walks with, under every name the keyboard gives them. */
+function walkingKeys() {
+  const { up, down, left, right } = CONFIG.keys;
+  return [up, down, left, right, ...'wasdWASD'];
 }
 
 let mouseRightHeld = false;
@@ -4543,8 +4613,10 @@ function installInput() {
     // under a new name once shift comes down mid-hold — lives in
     // src/sim/input.ts, where its awkward cases are unit-tested without a
     // document.
-    noteKeyDown(keys, keyDownAs, e.code, e.key);
+    noteKeyDown(keys, keyDownAs, e);
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+    // Tab crosses between the shops there, instead of moving the browser's focus.
+    if (e.key === 'Tab' && (appState === 'inventory' || appState === 'talents')) e.preventDefault();
   });
   document.addEventListener('keyup', e => {
     const wentDownAs = noteKeyUp(keys, keyDownAs, e.code, e.key);
@@ -4554,15 +4626,16 @@ function installInput() {
   });
   // Focus can vanish without ever delivering the matching keyup (alt-tab, a
   // notification stealing the window) — see cancelHeldActions().
-  window.addEventListener('blur', cancelHeldActions);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelHeldActions(); });
+  window.addEventListener('blur', forgetTheKeyboard);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) forgetTheKeyboard(); });
 
   canvas.addEventListener('click', e => {
     initAudio();
     if (appState === 'charselect') { _clickCharSelect(e); return; }
     if (appState === 'multiplayer') { _clickMultiplayer(e); return; }
     if (appState === 'chooser') { _clickChooser(e); return; }
-    if (appState === 'talents') { _clickTalentTree(e); return; }
+    if (appState === 'inventory') { _clickShop(_canvasPoint(e)); return; }
+    if (appState === 'talents') { _clickTalentTree(_canvasPoint(e)); return; }
     if (appState !== 'controls') return;
     const r  = canvas.getBoundingClientRect();
     const cy = (e.clientY - r.top) * (CONFIG.canvasH / r.height);
@@ -5435,7 +5508,7 @@ events.on(e => {
         shadowBlur: 14, shadowColor: '#8888FF', gravity: -20 });
       for (let k = 0; k < 8; k++) {
         const ang = Math.random() * Math.PI * 2;
-        const dst = 60 + Math.random() * TALENTS.stat('stormWidth') * 0.85;
+        const dst = 60 + Math.random() * CONFIG.stormBlastRadius * 0.85;
         burst(e.x + Math.cos(ang)*dst, e.y + Math.sin(ang)*dst, {
           count: 5, colors: ['#FFFFFF','#8888FF'],
           speedMin: 20, speedMax: 60, decay: 4.0, shape: 'spark',
@@ -5447,6 +5520,14 @@ events.on(e => {
       impact('playerHit');
       break;
 
+    case 'LAST_STAND':
+      impact('playerHit');
+      playSound(sndGuardDown);
+      spawnShockRing(e.x, e.y, 90, '#FF5A4A');
+      burst(e.x, e.y, { count: 22, colors: ['#FF5A4A','#FFD9A0','#FFFFFF'],
+        speedMin: 60, speedMax: 220, decay: 1.8, shape: 'spark',
+        shadowBlur: 10, shadowColor: '#FF5A4A', pri: PRI.CRITICAL });
+      break;
     case 'SHIELD_BLOCKED':
       impact('shieldBlocked');
       addHitFx('block', e.x, e.y, 0);
@@ -5580,6 +5661,7 @@ function initGame() {
   wizBlinkCD = 0; wizBlinkIFrame = 0; wizBlinkHops = 0; wizBlinkChainTimer = 0; wizOverchannel = 0;
   vortex = null;
   rangerSlip = 0;
+  heroStand = freshStand();
   chooser = null; chooserQueue = []; riteOffered = false; ultimatePicked = false;
 
   knightChainTimer = 0;
@@ -5606,7 +5688,7 @@ function initGame() {
   rangerNet.on = false; rangerNetCD = 0; nets = []; netMats = [];
   boss = null; bossDeathSeq = null; entrance = null; bossStage = 1; hostileBolts = [];
   lastStand = null; bossCheckpoint = null;
-  castleWave = 0; playerFrozenTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
+  castleWave = 0; playerFrozenTimer = 0; playerIceSlowTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
   resetSight(); // force an FOV recompute, and forget the last run's map
   FEATHERS.applyToGame();
   FEATHERS.resetRun();
@@ -5773,6 +5855,7 @@ function updatePlayer(dt) {
   if (unstickCheck <= 0) { unstickCheck = 0.5; unstickPlayer(); }
 
   if (playerFrozenTimer > 0) { playerFrozenTimer = Math.max(0, playerFrozenTimer - dt); return; }
+  playerIceSlowTimer = Math.max(0, playerIceSlowTimer - dt);
 
   const cmd = playerInput.sample();
   // Sniper mode is gone, and this is where it used to be set. Every one of
@@ -5827,20 +5910,26 @@ function updatePlayer(dt) {
       // which is the whole of what the chain buys.
       const dashMult = knightDash.chained
         ? CONFIG.knightChargeChainSpeedMult : CONFIG.knightChargeDashSpeedMult;
-      const spd = FEATHERS.speed() * dashMult * dt;
+      const spd = heroSpeed() * dashMult * dt;
       vx = Math.cos(knightDash.angle) * spd;
       vy = Math.sin(knightDash.angle) * spd;
       player.walkPhase += walkPhaseFor(Math.hypot(vx, vy));
     } else {
       vx = wantX; vy = wantY;
       const len = Math.hypot(vx, vy);
-      if (len > 0) { const sp = FEATHERS.speed() * poisonSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
+      if (len > 0) { const sp = heroSpeed() * walkSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
     }
     const fromX = player.x, fromY = player.y;
-    const nx = player.x + vx;
-    if (playerFits(nx, player.y)) player.x = clampArenaX(nx);
-    const ny = player.y + vy;
-    if (playerFits(player.x, ny)) player.y = clampArenaY(ny);
+    const stepX = stepUpTo(vx, (d) => playerFits(player.x + d, player.y));
+    if (stepX !== 0) player.x = clampArenaX(player.x + stepX);
+    const stepY = stepUpTo(vy, (d) => playerFits(player.x, player.y + d));
+    if (stepY !== 0) player.y = clampArenaY(player.y + stepY);
+    // Stopped dead by a corner beside an opening: walk round it. Never for a
+    // dash, which ends at whatever it hits.
+    if (knightDash.timer <= 0 && player.x === fromX && player.y === fromY) {
+      const round = cornerSlip(playerFits, player.x, player.y, vx, vy);
+      player.x = clampArenaX(round.x); player.y = clampArenaY(round.y);
+    }
 
     // Two heroes carry a meter driven by movement, pointed opposite ways: the
     // archer's Brace fills while he is still, the ranger's Momentum fills while
@@ -5908,6 +5997,7 @@ function updatePlayer(dt) {
 
   for (const k in iFlash) if (iFlash[k] > 0) iFlash[k] = Math.max(0, iFlash[k] - dt);
   if (playerHitFlash > 0) playerHitFlash = Math.max(0, playerHitFlash - dt);
+  tickStand(dt);
   if (blockedFlash > 0) blockedFlash = Math.max(0, blockedFlash - dt);
   updatePickupMarks(dt);
   if (pfCooldown          > 0) pfCooldown         = Math.max(0, pfCooldown         - dt);
@@ -5961,7 +6051,7 @@ function updatePlayer(dt) {
     const prog = pfSwing > 0 ? 1 - pfSwing / CONFIG.pitchforkSwingDuration : 1;
     // Strike phase: continuously hit every crow within range every frame (no angular check)
     if (prog >= 0.28 && prog < 0.62) {
-      const r2 = FEATHERS.pfRange() ** 2;
+      const r2 = FEATHERS.stat('pfRange') ** 2;
       // One spark at the tip per swing, whatever it lands on.
       const flashOnce = () => {
         if (pfHitFlash) return;
@@ -6327,7 +6417,7 @@ function tryKnightAttack() {
   if (knightSpearCD > 0) return;
   // Divided, not subtracted: "+10% attack speed" is a rate, so three stacks
   // is 1.0 / 1.3 = 0.77 s between swings rather than 0.70.
-  knightSpearCD       = CONFIG.knightSpearCooldown / knightBloodlustMult();
+  knightSpearCD       = FEATHERS.stat('spearRest') / knightBloodlustMult();
   knightSpearSwing    = CONFIG.knightSpearSwingDuration;
   knightSpearBossHit  = false;
   // Reset per swing, both of them. knightSpearPhase2Hit was reset only at the
@@ -6710,7 +6800,7 @@ function tickEarthshatter(dt) {
 }
 
 function startWhirlwind() {
-  knightWhirlwindCD    = CONFIG.knightWhirlwindCooldown;
+  knightWhirlwindCD    = FEATHERS.stat('whirlRest');
   knightWhirlwindTimer = CONFIG.knightWhirlwindDuration;
   knightWhirlwindTick  = 0;
   events.emit({ type: 'WHIRLWIND_START', x: player.x, y: player.y });
@@ -6764,8 +6854,8 @@ function throwDynamite(chargeFrac) {
  * the whole control -- a stick at his feet is a leap, a stick thrown long is
  * an attack he happens to be standing near.
  *
- * Walls are respected per axis, the way `pushBodiesFrom` does it, so a hop
- * into a rock slides along it rather than posting him inside it.
+ * Walls are respected per axis and with his whole body, so a hop into a rock
+ * slides along it rather than posting him partly inside it.
  */
 function hopFromBlast(cx, cy, radius) {
   const d = Math.hypot(player.x - cx, player.y - cy);
@@ -6781,8 +6871,8 @@ function hopFromBlast(cx, cy, radius) {
   // him up to the wall and stops there, which is what sliding means.
   const nx = clampArenaX(player.x + Math.cos(angle) * push);
   const ny = clampArenaY(player.y + Math.sin(angle) * push);
-  if (tilePassable(tileAt(nx, player.y))) player.x = nx;
-  if (tilePassable(tileAt(player.x, ny))) player.y = ny;
+  player.x += stepUpTo(nx - player.x, (d) => playerFits(player.x + d, player.y));
+  player.y += stepUpTo(ny - player.y, (d) => playerFits(player.x, player.y + d));
   return push;
 }
 
@@ -6900,7 +6990,7 @@ function fireCarpetBomb() {
       life, fuseTotal: life, kind: 'bomb', element: 'none', ult: 'carpetBomb',
       hop: false, shortFuse: false,
       angle: player.aimAngle, bobPhase: Math.random() * Math.PI * 2,
-      chainLit: true, chainLink: TALENTS.stat('moreLinks'),
+      chainLit: true, chainLink: CONFIG.sapperChainMaxLinks,
     });
     laid++;
   }
@@ -6921,7 +7011,7 @@ function fireCarpetBomb() {
 function trySapperBarrage() {
   if (selectedChar !== 'sapper' || !inGame()) return;
   if (sapperBarrageCD > 0) { events.emit({ type: 'ACTION_BLOCKED' }); return; }
-  sapperBarrageCD = CONFIG.sapperBarrageCooldown;
+  sapperBarrageCD = FEATHERS.stat('barrageRest');
   const n = TALENTS.stat('widerFan'), half = CONFIG.sapperBarrageArcRadians / 2;
   for (let i = 0; i < n; i++) {
     // n-1 equal steps across the arc, symmetric about aim angle, so an odd
@@ -6960,7 +7050,7 @@ function trySapperShot() {
 }
 
 function fireLightningStorm() {
-  const STORM_R = TALENTS.stat('stormWidth');
+  const STORM_R = CONFIG.stormBlastRadius;
   stormCD = TALENTS.stormCooldown();
   _stormFlash = CONFIG.stormFlashDuration;
   stormFx = STORM_FX_SECS;
@@ -6968,7 +7058,7 @@ function fireLightningStorm() {
   // Damage enemies
   const r2 = STORM_R ** 2;
   damageEnemiesInRadius(player.x, player.y, STORM_R,
-    { amount: CONFIG.stormBossDamage, source: 'storm', flash: CONFIG.stormFlashDuration });
+    { amount: TALENTS.stat('heavySky'), source: 'storm', flash: CONFIG.stormFlashDuration });
   // Destroy ROCK and TREE tiles within storm radius (protect border walls)
   const tileR = Math.ceil(STORM_R / CONFIG.tileSize);
   const tc = Math.floor(player.x / CONFIG.tileSize);
@@ -8035,7 +8125,7 @@ function updateDynamites(dt) {
  */
 function chainNearbyBombs(from, link) {
   if (!isSapperExplosive(from)) return;
-  if (link >= TALENTS.stat('moreLinks')) return;
+  if (link >= CONFIG.sapperChainMaxLinks) return;
   const r2 = TALENTS.stat('longFuse') ** 2;
   // Both arrays. His thrown charges live in `dynamites` alongside the archer's
   // sticks and the ranger's satchels; his barrage fan lives in `barrageBombs`
@@ -8108,7 +8198,7 @@ function clearTilesInBlast(x, y, radius) {
  */
 function blastReachPx(d) {
   const mult = d.chainMult ?? 1;
-  const link = Math.min(d.chainLink ?? 0, TALENTS.stat('moreLinks'));
+  const link = Math.min(d.chainLink ?? 0, CONFIG.sapperChainMaxLinks);
   const grow = TALENTS.capstoneActive('demolitionist')
     ? 1 + link * CONFIG.sapperDemolitionGrowth : 1;
   return CONFIG.dynamiteBlastRadius * mult * grow;
@@ -8122,7 +8212,7 @@ function explodeExplosive(d, source, opts = {}) {
   // How deep into a chain this bomb sits, needed before the radius because
   // DEMOLITIONIST grows the blast with it: each bomb a chain lights goes up
   // wider than the one that lit it.
-  const link = Math.min(d.chainLink ?? 0, TALENTS.stat('moreLinks'));
+  const link = Math.min(d.chainLink ?? 0, CONFIG.sapperChainMaxLinks);
   const grow = TALENTS.capstoneActive('demolitionist')
     ? 1 + link * CONFIG.sapperDemolitionGrowth : 1;
   // The chain is the sapper's ramp, and it was the only one on the roster
@@ -8149,7 +8239,7 @@ function explodeExplosive(d, source, opts = {}) {
   // multiplier reaches boss damage only, which is the point rather than a
   // limitation: everything else on the field dies to one hit of anything, so
   // against a crowd a chain is already worth exactly its coverage.
-  const bossDamage = baseBossDamage * (1 + link * CONFIG.sapperChainBossBonus);
+  const bossDamage = baseBossDamage * (1 + link * TALENTS.stat('hotLinks'));
   damageEnemiesInRadius(d.x, d.y, radius,
     { amount: bossDamage, source, flash: 0.25 },
     { falloff: opts.falloff, element: d.element });
@@ -8999,7 +9089,7 @@ function updateMazeObjective(dt) {
 function takeSpecial(kind, count = CONFIG.specialArrowPickupCount) {
   if (kind === 'ricochet') {
     if      (selectedChar === 'wizard') inv.laserStreams   += CONFIG.wizSpecialBoltCount;
-    else if (selectedChar === 'knight') inv.knightJavelins += CONFIG.knightJavelinsPerPickup;
+    else if (selectedChar === 'knight') inv.knightJavelins += FEATHERS.stat('javelins');
     // The sapper has nothing to bounce off a wall, so this slot buys the
     // other half of his elemental pair instead.
     else if (selectedChar === 'sapper') inv.iceBombs       += count;
@@ -9075,6 +9165,11 @@ function poisonSpeedMult() {
   return playerPoison.timer > 0 ? CONFIG.ratPoisonSlowMult : 1;
 }
 
+/** The share of his speed the hero walks at: the worst of what slows him, never both. */
+function walkSpeedMult() {
+  return Math.min(poisonSpeedMult(), playerIceSlowTimer > 0 ? CONFIG.iceSkeletonSlowMult : 1);
+}
+
 /**
  * Applies a fresh bite's venom. Refreshes to full rather than stacking, so a
  * swarm is dangerous through the slow it keeps renewing rather than through
@@ -9103,9 +9198,80 @@ function updatePlayerPoison(dt) {
   if (playerPoison.tickIn > 0) return;
   playerPoison.tickIn += CONFIG.ratPoisonTickSecs;
   if (godMode) return;   // cheat: venom can't kill a god either
+  if (heroStand.safe > 0) return;
   playerHP -= CONFIG.ratPoisonDamagePerTick;
   events.emit({ type: 'PLAYER_POISON_TICK', x: player.x, y: player.y });
-  if (playerHP <= 0) { playerHP = 0; transitionTo('gameover'); }
+  if (playerHP <= 0) fallOrStand();
+}
+
+// ── LAST STAND: once per stage, a killing hit leaves the hero at 1 health ────
+//
+// The layers and their prices are in ../sim/talents.ts. What stays here is the
+// moment itself: the two timers, and what each hero gets out of them.
+
+/** What the surge adds besides speed. Each hero has one of these. */
+const SURGE_BONUS = { BOSS_DAMAGE: 'bossDamage', RELOAD: 'reload', REFILL: 'refill' };
+
+/** The bonus of each hero, and the pool a refill goes into. */
+const SURGE_OF = {
+  archer: { bonus: SURGE_BONUS.BOSS_DAMAGE },
+  knight: { bonus: SURGE_BONUS.BOSS_DAMAGE },
+  ranger: { bonus: SURGE_BONUS.RELOAD },
+  wizard: { bonus: SURGE_BONUS.REFILL, pool: 'focus' },
+  sapper: { bonus: SURGE_BONUS.REFILL, pool: 'bombs' },
+};
+
+/** What EVERYTHING BACK makes ready, besides the ultimate. */
+const SPECIALS_BACK = {
+  archer: () => { archerPowerCD = 0; },
+  wizard: () => { stormCD = 0; wizBlinkCD = 0; },
+  knight: () => { knightWhirlwindCD = 0; knightChargeCD = 0; },
+  ranger: () => { rangerNetCD = 0; },
+  sapper: () => { sapperBarrageCD = 0; sapperShotCD = 0; },
+};
+
+const freshStand = () => ({ spent: false, safe: 0, surge: 0 });
+/** `spent` is per stage; `safe` and `surge` are the seconds left of each. */
+let heroStand = freshStand();
+
+/** The share the surge adds to `bonus` right now, 0 outside it or for a hero who gets another. */
+function surgeBonus(bonus) {
+  return heroStand.surge > 0 && SURGE_OF[selectedChar].bonus === bonus ? TALENTS.stat('standSurge') : 0;
+}
+
+/** How fast the hero walks: his own speed, and the surge on top of it. */
+function heroSpeed() {
+  return FEATHERS.speed() * (heroStand.surge > 0 ? 1 + TALENTS.stat('standSurge') : 1);
+}
+
+/** The hero is out of health: LAST STAND catches him, or the run ends. */
+function fallOrStand() {
+  if (!heroStand.spent && TALENTS.held('lastStand')) { startStand(); return; }
+  playerHP = 0;
+  transitionTo('gameover');
+}
+
+function startStand() {
+  playerHP = 1;
+  // Venom sets no hit flash of its own, so without this the next touch kills.
+  playerHitFlash = CONFIG.playerHitFlashSecs;
+  // The venom goes too: its next tick would take the health this just saved.
+  playerPoison.timer = 0;
+  const surge = TALENTS.level('standSurge');
+  heroStand = { spent: true, safe: TALENTS.stat('standGuard'), surge: surge > 0 ? CONFIG.lastStandSecs : 0 };
+  const { pool } = SURGE_OF[selectedChar];
+  if (pool) inv[pool] = Math.min(CONFIG.resources[pool].max, inv[pool] + surge);
+  if (TALENTS.held('standReady')) {
+    SPECIALS_BACK[selectedChar]();
+    // One step short of zero, so tickUltimate still sees the timer cross.
+    ultimateCD = Math.min(ultimateCD, FIXED_DT);
+  }
+  events.emit({ type: 'LAST_STAND', x: player.x, y: player.y });
+}
+
+function tickStand(dt) {
+  heroStand.safe  = Math.max(0, heroStand.safe - dt);
+  heroStand.surge = Math.max(0, heroStand.surge - dt);
 }
 
 function damagePlayer(amount, crowIndex = -1) {
@@ -9124,6 +9290,8 @@ function damagePlayer(amount, crowIndex = -1) {
   if (wizBlinkIFrame > 0) return;
   // Slipstream: at a full meter she is running through them, not into them.
   if (rangerSlip > 0) return;
+  // UNTOUCHED, the second layer of LAST STAND.
+  if (heroStand.safe > 0) return;
   if (playerShield) {
     playerShield = false;
     playerHitFlash = CONFIG.playerHitFlashSecs;
@@ -9145,7 +9313,7 @@ function damagePlayer(amount, crowIndex = -1) {
   playerHP -= amount; playerHitFlash = CONFIG.playerHitFlashSecs;
   events.emit({ type: 'PLAYER_HIT' });
   STREAK.onDamage();
-  if (playerHP <= 0) { playerHP = 0; transitionTo('gameover'); }
+  if (playerHP <= 0) fallOrStand();
 }
 
 function updateBossEntrance(dt) {
@@ -9444,7 +9612,8 @@ function spawnBoss() {
  * that raw figure passes through here once per tick like any other.
  */
 function applyBossDamage(amount) {
-  boss.hp -= amount * CHARACTER_STATS[selectedChar].bossDamageMult;
+  boss.hp -= amount * CHARACTER_STATS[selectedChar].bossDamageMult
+    * (1 + surgeBonus(SURGE_BONUS.BOSS_DAMAGE));
   if (boss.hp <= 0) startBossDeath();
 }
 
@@ -10112,6 +10281,7 @@ function updateHostileBolts(dt) {
       damagePlayer(b.damage);
       if (b.freezeSecs > 0) {
         playerFrozenTimer = Math.max(playerFrozenTimer, b.freezeSecs);
+        playerIceSlowTimer = CONFIG.iceSkeletonSlowSecs;
         events.emit({ type: 'PLAYER_FROZEN', x: player.x, y: player.y });
       }
       hostileBolts.splice(i, 1);
@@ -11556,53 +11726,80 @@ const STREAK = (() => {
 // canvas. What stays here is everything that needs a browser: the wallet, the
 // save file, the cursor and the screen.
 /**
- * Where a shop screen's rows sit: the upgrade list and the talent tree.
- *
- * Both are a stack of bands you point at and buy from, so they read the same
- * geometry rather than each carrying its own copy of the three figures. The
- * arithmetic is in `render/list-rows.ts`, testable without a canvas; what
- * lives here is only which figures this game hands it.
+ * The hero the two shop screens show, or null for the one being played. The
+ * arrows change it, and leaving the shops clears it.
  */
-function _shopRows(count, opts = {}) {
-  return listRows({
-    canvasW: CONFIG.canvasW, canvasH: CONFIG.canvasH,
-    count,
-    top: opts.top ?? 170,
-    // Clear of the key hint along the bottom.
-    bottom: opts.bottom ?? CONFIG.canvasH - 54,
-    maxPitch: opts.maxPitch ?? 96,
-    maxBandH: opts.maxBandH ?? 76,
-    // Wide enough for a label, a description and a price without running to
-    // the canvas edge on a wide screen.
-    widthFrac: 0.62,
-  });
+let shopHero = null;
+const shopChar = () => shopHero ?? selectedChar;
+
+/** Shows the next hero in the shops. A ceremony is one hero's, so it stays. */
+function stepShopHero(dir) {
+  if (inCeremony()) return;
+  const at = CHARACTERS.indexOf(shopChar());
+  shopHero = CHARACTERS[(at + dir + CHARACTERS.length) % CHARACTERS.length];
+  FEATHERS.arrive(); TALENTS.disarm();
+}
+
+/**
+ * Brings the run up to date with what was just bought or handed back: the
+ * pools take their new size, and nothing holds more than it can.
+ */
+function applyPurchases() {
+  FEATHERS.applyToGame();
+  TALENTS.applyToRun();
+  playerHP = Math.min(playerHP, FEATHERS.maxHP());
+  capPools();
+}
+
+/** Takes away whatever a pool holds past its size. */
+function capPools() {
+  for (const [key, pool] of Object.entries(CONFIG.resources)) inv[key] = Math.min(inv[key], pool.max);
+}
+
+/** The CONFIG figure each kit row of the shop starts from. */
+const SHOP_FIGURES = {
+  arrows: 'baseArrows', restore: 'baseArrowRestore', tools: 'baseDynamites', pfRange: 'pitchforkRange',
+  spearRest: 'knightSpearCooldown', whirlRest: 'knightWhirlwindCooldown',
+  chargeRest: 'knightChargeCooldown', javelins: 'knightJavelinsPerPickup',
+  focusRest: 'wizFocusRegenSecs', stormRest: 'stormCooldown', blinkRest: 'wizBlinkCooldown',
+  pouch: 'baseBombs', crate: 'baseBombRestore', barrageRest: 'sapperBarrageCooldown',
+};
+
+/** What a row is worth to this hero before any level of it. */
+function shopBase(id, char) {
+  if (id === 'hp') return CHARACTER_STATS[char].maxHp;
+  if (id === 'speed') return CHARACTER_STATS[char].speed;
+  if (id === 'plume') return 1;
+  return CONFIG[SHOP_FIGURES[id]];
 }
 
 const FEATHERS = (() => {
   let _feathers = 0;
   let _runEarned = 0;   // this run's share of the wallet, for the end screens
-  let _levels   = { ...NO_UPGRADES };
+  /** What each hero has bought. The wallet above is the same for all of them. */
+  let _heroes   = shopSaveFrom(null).heroes;
   let _cursor   = 0;
+  /** @type {'once' | 'no'} whether the reset was pressed once already */
+  let _pressed  = 'no';
+  /** @type {import('../ui/shop-view').ShopMoment | null} what the merchant reacts to */
+  let _moment   = null;
 
   function _save() {
-    try { localStorage.setItem(FEATHERS_LS_KEY, JSON.stringify({ feathers: _feathers, levels: _levels })); } catch (_) {}
+    try { localStorage.setItem(FEATHERS_LS_KEY, JSON.stringify({ feathers: _feathers, heroes: _heroes })); } catch (_) {}
   }
 
   function init() {
-    try {
-      const raw = localStorage.getItem(FEATHERS_LS_KEY);
-      const d   = raw ? JSON.parse(raw) : null;
-      if (d) {
-        _feathers = countFrom(d.feathers);
-        _levels   = levelsFrom(d.levels);
-      }
-    } catch (_) { /* ignore */ }
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(FEATHERS_LS_KEY)); } catch (_) { /* a hostile save reads as a fresh one */ }
+    const save = shopSaveFrom(raw);
+    _feathers = save.feathers;
+    _heroes   = save.heroes;
   }
 
   function onCrowKill(isWhite) {
     const base   = isWhite ? 2 : 1;
     const bonus  = Math.random() < 0.5 ? 1 : 0;
-    const earned = featherYield(_levels, base + bonus);
+    const earned = featherYield(levels(), base + bonus);
     _feathers += earned;
     _runEarned += earned;
     _save();
@@ -11612,154 +11809,103 @@ const FEATHERS = (() => {
   function runEarned() { return _runEarned; }
   function resetRun()  { _runEarned = 0; }
 
-  // Health and speed start from the selected character's row and take
-  // purchased levels on top, so a knight who has bought the health axis is
-  // still one point ahead of an archer who has bought the same levels.
-  function maxHP()   { return statValue(_levels, 'hp',      CHARACTER_STATS[selectedChar].maxHp); }
-  function pfRange() { return statValue(_levels, 'pfRange', CONFIG.pitchforkRange); }
-  function speed()   { return statValue(_levels, 'speed',   CHARACTER_STATS[selectedChar].speed); }
+  /** A figure of the hero being played, with the levels he bought. */
+  function stat(id) { return statValue(levels(), id, shopBase(id, selectedChar)); }
+  function maxHP() { return stat('hp'); }
+  function speed() { return stat('speed'); }
   function wallet()  { return _feathers; }
-  // TALENTS buys from this same wallet; the subtraction lives with the wallet
-  // so no other module ever writes _feathers.
-  function spend(n) { _feathers = Math.max(0, _feathers - n); _save(); }
   /** Test-only wallet bypass, the sibling of TALENTS.grant. A shop test needs
    *  an exact balance, and the only earning path rolls a random bonus per
-   *  kill; without this the alternative is spend(-n), which works by exploiting
-   *  a clamp and would break the moment spend grew a guard. */
+   *  kill. */
   function grant(n) { _feathers = Math.max(0, Math.trunc(n)); _save(); }
   // Whether a run opens with the shield already up, through the same
   // playerShield a pickup and the knight's block already raise.
-  function wardStart() { return perkHeld(_levels, 'ward'); }
+  function wardStart() { return perkHeld(levels(), 'ward'); }
 
   function applyToGame() {
     // Resource figures derived from upgrade levels must be refreshed at game
     // start. Every base comes from the pace preset, so upgrades stack on the
     // preset rather than on whatever the previous run left behind.
-    CONFIG.resources.arrows.max     = statValue(_levels, 'arrows',  CONFIG.baseArrows);
-    CONFIG.resources.arrows.restore = statValue(_levels, 'restore', CONFIG.baseArrowRestore);
-    // One axis for "the tool this hero throws": the archer's dynamite and the
-    // ranger's satchels are the same tier and already share a preset figure,
-    // so raising one without the other would make the axis a hero tax.
-    CONFIG.resources.dynamites.max  = statValue(_levels, 'tools', CONFIG.baseDynamites);
-    CONFIG.resources.satchels.max   = statValue(_levels, 'tools', CONFIG.baseDynamites);
+    CONFIG.resources.arrows.max     = stat('arrows');
+    CONFIG.resources.arrows.restore = stat('restore');
+    // One row for "the tool this hero throws": the archer's dynamite and the
+    // ranger's satchels share a preset figure.
+    CONFIG.resources.dynamites.max  = stat('tools');
+    CONFIG.resources.satchels.max   = stat('tools');
+    CONFIG.resources.bombs.max      = stat('pouch');
+    CONFIG.resources.bombs.restore  = stat('crate');
   }
 
-  /** The live level record. Handed out rather than copied so a test can set
-   *  an axis directly; nothing in the game writes it but `buyCurrent`. */
-  function levels() { return _levels; }
+  /** The levels of the hero being played. Handed out rather than copied so a
+   *  test can set a row directly; the game writes them only in `_take`. */
+  function levels() { return _heroes[selectedChar]; }
 
+  function _progress() { return { feathers: _feathers, levels: _heroes[shopChar()] }; }
+
+  /** The one place a purchase or a reset is written down. */
+  function _take(progress) {
+    _feathers = progress.feathers;
+    _heroes   = { ..._heroes, [shopChar()]: { ...progress.levels } };
+    _save();
+    applyPurchases();
+  }
+
+  /** Forgets a reset that was pressed only once, and what happened before it. */
+  function disarm() { _pressed = 'no'; _moment = null; }
+  /** @param {import('../ui/shop-view').ShopMoment['kind']} kind */
+  function _happened(kind) { disarm(); _moment = { kind, at: loopT }; }
+  /** A hero walked up: the screen opened, or shows another one. */
+  function arrive() { _happened('arrived'); }
+
+  function setCursor(i) { _cursor = i; disarm(); }
   function moveCursor(dir) {
-    _cursor = (_cursor + dir + UPGRADE_ORDER.length) % UPGRADE_ORDER.length;
+    const n = rowsFor(shopChar()).length;
+    setCursor((_cursor + dir + n) % n);
   }
 
   function buyCurrent() {
-    const id = UPGRADE_ORDER[_cursor];
-    // Half this tree is kit-specific wearing generic clothes, and three of the
-    // five heroes cannot use some of it at all -- see AXIS_HEROES. Refused
-    // rather than sold: the wallet is shared, so the same level bought while
-    // playing a hero it serves is worth exactly as much, and taking 45
-    // feathers for a POWDER KEG the sapper's bombs never read is the shop
-    // lying about what it sells.
-    if (!axisReaches(id, selectedChar)) return false;
-    const result = purchase({ feathers: _feathers, levels: _levels }, id);
-    if (result.kind !== 'bought') return false;
-    _feathers = result.progress.feathers;
-    _levels   = result.progress.levels;
-    _save();
-    return true;
+    const result = purchase(_progress(), rowsFor(shopChar())[_cursor]);
+    if (result.kind === 'bought') _take(result.progress);
+    _happened(result.kind === 'bought' ? 'bought' : 'refused');
+    return result.kind === 'bought';
   }
 
-  function draw() {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CONFIG.canvasW, CONFIG.canvasH);
-    _scanSweep('rgba(57,255,20,0.022)', 80);
-    _cornerFrame('#0d4d04');
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  /** The first press asks, the second hands the hero's feathers back. */
+  function pressReset() {
+    const result = resetHero(_progress());
+    if (result.kind !== 'reset') { _happened('refused'); return; }
+    if (_pressed === 'no') { disarm(); _pressed = 'once'; return; }
+    _take(result.progress);
+    _happened('reset');
+  }
 
-    // Title
-    ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 8;
-    ctx.fillStyle = '#39FF14'; ctx.font = '24px "Courier New", monospace';
-    ctx.fillText('── UPGRADES ──', CONFIG.canvasW / 2, 60);
-    ctx.shadowBlur = 0;
-
-    // Wallet
-    ctx.font = '14px "Courier New", monospace';
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 6;
-    ctx.fillStyle = '#FFB400';
-    ctx.fillText(`◆ ${_feathers}  FEATHERS  (persists across runs)`, CONFIG.canvasW / 2, 96);
-    ctx.shadowBlur = 0;
-
-    // The rows come off the shared list geometry, which is also what the
-    // talent shop reads. The pitch still shrinks to fit however many upgrades
-    // the table holds; what changed is the width, which was a literal 560 px
-    // whatever the canvas was — comfortable on the 1056 it was authored
-    // against, a third of a 1760 one with the rest of the screen empty.
-    const rows = _shopRows(UPGRADE_ORDER.length);
-
-    // Upgrade rows
-    UPGRADE_ORDER.forEach((id, i) => {
-      const u     = UPGRADES[id];
-      const lv    = levelOf(_levels, id);
-      const sel   = i === _cursor;
-      const maxed = isMaxed(_levels, id);
-      const cost  = nextCost(_levels, id);
-      // Whether this axis does anything for the hero being played. Said on the
-      // row rather than only on the refusal, so the player reads it before
-      // spending the keypress rather than after.
-      const live  = axisReaches(id, selectedChar);
-      const row   = rows[i];
-      const oy    = row.midY;
-      const barX  = row.x + 20;
-      const barR  = row.x + row.w - 20;
-
-      if (sel) {
-        ctx.fillStyle = 'rgba(57,255,20,0.08)';
-        ctx.fillRect(row.x, row.y, row.w, row.h);
-        ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 14;
-      }
-
-      // Label
-      ctx.textAlign = 'left';
-      ctx.fillStyle = !live ? '#7a8877' : sel ? '#39FF14' : '#1a7a08';
-      ctx.font = '19px "Courier New", monospace';
-      ctx.fillText(u.label, barX, oy - 12);
-
-      // Level pips (right-aligned)
-      ctx.textAlign = 'right';
-      ctx.fillStyle = !live ? '#5c6b59' : maxed ? '#FFB400' : (sel ? '#39FF14' : '#1a7a08');
-      ctx.fillText('■'.repeat(lv) + '□'.repeat(maxLevel(id) - lv), barR, oy - 12);
-
-      // Description
-      ctx.textAlign = 'left';
-      ctx.font = '12px "Courier New", monospace';
-      ctx.fillStyle = live ? '#0a5a08' : '#5c6b59';
-      ctx.fillText(u.desc, barX, oy + 12);
-
-      // Cost / MAXED / nothing for this hero
-      ctx.textAlign = 'right';
-      if (!live) {
-        // The levels still count for the heroes it does reach, so this says
-        // "not for you" and not "not worth buying".
-        ctx.fillStyle = '#7a8877';
-        ctx.fillText(`NOTHING FOR THE ${selectedChar.toUpperCase()}`, barR, oy + 12);
-      } else if (maxed) {
-        ctx.fillStyle = '#FFB400';
-        ctx.fillText('◆ MAXED', barR, oy + 12);
-      } else {
-        ctx.fillStyle = _feathers >= cost ? '#FFB400' : '#5a3a00';
-        ctx.fillText(`◆ ${cost}`, barR, oy + 12);
-      }
-      ctx.shadowBlur = 0;
+  /** What the shop screen shows. */
+  function view() {
+    const hero = shopChar();
+    return shopView({
+      hero, progress: _progress(), cursor: _cursor, pressed: _pressed, moment: _moment,
+      baseOf: (id) => shopBase(id, hero),
     });
-
-    // #0d4d04 is 2.1:1 against black; #6f8a6c is 5.5:1, and is what the
-    // selection screens settled on for the same line.
-    ctx.textAlign = 'center'; ctx.font = '13px "Courier New", monospace'; ctx.fillStyle = '#6f8a6c';
-    ctx.fillText('↑ ↓  NAVIGATE    ENTER  PURCHASE    [T]  TALENTS    [B]  BACK',
-      CONFIG.canvasW / 2, CONFIG.canvasH - 22);
   }
 
-  return { init, onCrowKill, runEarned, resetRun, maxHP, pfRange, speed, wallet, spend, grant, levels, wardStart, applyToGame, moveCursor, buyCurrent, draw };
+  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view };
 })();
+
+/** Click an item to pick it, and the picked one to buy it: the rule the talents
+ *  use. The rest of the stall answers at once. */
+function _clickShop(at) {
+  const target = at && stallTargetAt(at.x, at.y, FEATHERS.view());
+  if (!target) return;
+  switch (target.kind) {
+    case 'row':
+      if (target.index === FEATHERS.view().cursor) FEATHERS.buyCurrent(); else FEATHERS.setCursor(target.index);
+      return;
+    case 'hero': stepShopHero(target.step); return;
+    case 'reset': FEATHERS.pressReset(); return;
+    case 'talents': transitionTo('talents'); return;
+    case 'back': transitionTo('paused'); return;
+  }
+}
 
 // ── HANDICAP: configurable rubber-band difficulty (0 = off, 100 = full) ───────
 
@@ -11771,7 +11917,7 @@ const FEATHERS = (() => {
  */
 function assertTalentStatsWired(stats) {
   for (const [char, charTree] of Object.entries(CHAR_TREES)) {
-    for (const spec of charTree.talents) {
+    for (const spec of talentsOf(charTree)) {
       if (spec.effect.kind !== 'linear') continue;
       if (!stats[spec.id]) throw new Error(`TALENTS.STATS has no row for '${char}.${spec.id}'`);
     }
@@ -11826,6 +11972,8 @@ const TALENTS = (() => {
   // outlives the thing it is about is worse than none.
   let _cursor = 0;
   let _lastBuy = null;
+  /** @type {'once' | 'no'} whether the reset was pressed once already */
+  let _pressed = 'no';
 
   function _save() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(_bank)); } catch (_) {}
@@ -11838,8 +11986,12 @@ const TALENTS = (() => {
     } catch (_) { /* a hostile save reads as a fresh one */ }
   }
 
+  // Two heroes at once: the one being played, whose talents are live, and the
+  // one the shop shows, whose purse a purchase comes out of.
   function tree()  { return CHAR_TREES[selectedChar]; }
   function state() { return _bank[selectedChar]; }
+  function shown() { return _bank[shopChar()]; }
+  function list()  { return talentsOf(CHAR_TREES[shopChar()]); }
 
   /** Banks a run milestone for the character playing it. */
   function award(milestone) {
@@ -11855,42 +12007,51 @@ const TALENTS = (() => {
    *  off a debt, it just widens the gap the purse is measured across. */
   function _addMastery(points) {
     const s = state();
-    _bank[selectedChar] = { mastery: s.mastery + points, spent: s.spent, levels: s.levels };
+    _bank[selectedChar] = { ...s, mastery: s.mastery + points };
     _save();
   }
 
-  /** Mastery this character can still spend. */
-  function purse() { return masteryAvailable(state()); }
 
   /** Where the shop cursor sits, clamped to the tree actually on screen -
    *  characters can be switched between visits and the trees need not be the
    *  same length. */
-  function cursor() { return clampCursor(tree().talents.length, _cursor); }
+  function cursor() { return clampCursor(list().length, _cursor); }
 
   /** Moves the cursor and drops the note the last purchase left. */
   function moveCursor(dir) {
-    const n = tree().talents.length;
-    if (n === 0) return;
-    _cursor = (cursor() + dir + n) % n;
-    _lastBuy = null;
+    const n = list().length;
+    setCursor((cursor() + dir + n) % n);
   }
 
   /** Puts the cursor on a row outright, for a click. */
   function setCursor(i) {
-    const n = tree().talents.length;
-    if (n === 0 || i < 0 || i >= n) return;
+    if (i < 0 || i >= list().length) return;
     _cursor = i;
-    _lastBuy = null;
+    disarm();
   }
+
+  /** Forgets the last answer and a reset that was pressed only once. */
+  function disarm() { _lastBuy = null; _pressed = 'no'; }
+
+  /** The first press asks, the second hands the mastery back. */
+  function pressReset() {
+    const result = resetTalents(CHAR_TREES[shopChar()], shown());
+    if (result.kind === 'reset' && _pressed === 'no') { disarm(); _pressed = 'once'; return; }
+    disarm();
+    _lastBuy = result;
+    if (result.kind === 'reset') { _own(shopChar(), result.state); _save(); }
+  }
+
+  /** Whether the reset was pressed once already. */
+  function pressed() { return _pressed; }
 
   /** The last purchase attempt, or null. The screen reads its `kind`. */
   function lastBuy() { return _lastBuy; }
 
   /** Buys whatever the cursor is on, and keeps the answer for the screen. */
   function buyCurrent() {
-    const spec = tree().talents[cursor()];
-    if (!spec) return null;
-    _lastBuy = buy(spec.id);
+    disarm();
+    _lastBuy = buy(list()[cursor()].id);
     return _lastBuy;
   }
 
@@ -11901,9 +12062,9 @@ const TALENTS = (() => {
    * tree was built to ask.
    */
   function buy(id) {
-    const result = purchaseTalent(tree(), state(), id);
+    const result = purchaseTalent(CHAR_TREES[shopChar()], shown(), id);
     if (result.kind !== 'bought') return result;
-    _own(result.state);
+    _own(shopChar(), result.state);
     _save();
     return result;
   }
@@ -11920,15 +12081,15 @@ const TALENTS = (() => {
    * live now, so a wizard who buys FOCUS DEPTH mid-run and casts on the base
    * pool for the rest of it is what a lone assignment here would ship.
    */
-  function _own(next) {
-    _bank[selectedChar] = next;
-    applyToRun();
+  function _own(char, next) {
+    _bank[char] = next;
+    applyPurchases();
   }
 
   /** Test-only ladder bypass — this module's healHero. */
   function grant(id, level) {
     const s = state();
-    _own({ mastery: s.mastery, spent: s.spent, levels: { ...s.levels, [id]: level } });
+    _own(selectedChar, { ...s, levels: { ...s.levels, [id]: level } });
   }
 
   /** The same bypass for mastery, so a screen can be staged without playing
@@ -11940,7 +12101,7 @@ const TALENTS = (() => {
     // spend at it, and clamping `spent` to the new total is what the save
     // loader would do anyway.
     const mastery = Math.max(0, Math.trunc(points));
-    _own({ mastery, spent: Math.min(s.spent, mastery), levels: s.levels });
+    _own(selectedChar, { ...s, mastery, spent: Math.min(s.spent, mastery) });
   }
 
   function resetRun() { _capstone = null; applyToRun(); }
@@ -11959,7 +12120,7 @@ const TALENTS = (() => {
   const STATS = {
     focusDepth:  { key: 'wizFocusMax' },
     blinkReach:  { key: 'wizBlinkDistance' },
-    stormWidth:  { key: 'stormBlastRadius' },
+    heavySky:    { key: 'stormBossDamage' },
     // Keyed on the SHARED chain window on purpose: the wizard's window is the
     // common base plus what he bought, so the base keeps its one home. The
     // knight's charge reads CONFIG.shiftChainSecs straight and is untouched
@@ -11979,7 +12140,7 @@ const TALENTS = (() => {
     widerFan:    { key: 'sapperBarrageCount' },
     shortFuse:   { key: 'sapperChargeCooldown', min: 0.6 },
     setFeet:     { key: 'braceFillSecs', min: 0.35 },
-    deepRoots:   { key: 'braceDrainMult', min: 1 },
+    plantedShot: { key: 'braceBossMult' },
     splitShaft:  { key: 'archerPowerPierce' },
     deeperCut:   { key: 'knightBloodlustPer' },
     fourthBlood: { key: 'knightBloodlustMax' },
@@ -11987,7 +12148,9 @@ const TALENTS = (() => {
     longWind:    { key: 'rangerMomentumDecaySecs' },
     fullTilt:    { key: 'rangerMomentumMax' },
     longFuse:    { key: 'sapperChainRadius' },
-    moreLinks:   { key: 'sapperChainMaxLinks' },
+    hotLinks:    { key: 'sapperChainBossBonus' },
+    standGuard:  { key: 'lastStandSafeSecs' },
+    standSurge:  { key: 'lastStandSurge' },
   };
 
 /**
@@ -12001,7 +12164,7 @@ const TALENTS = (() => {
  * 'focusDepth' in this tree". The guard is explicit now rather than a
  * side-effect of a rule that no longer exists.
  */
-  function inThisTree(id) { return tree().talents.some((t) => t.id === id); }
+  function inThisTree(id) { return talentsOf(tree()).some((t) => t.id === id); }
 
   /** A talent's effective figure: its CONFIG base, plus the levels owned.
    *  Unowned, or another character's, comes back as the base. */
@@ -12017,7 +12180,10 @@ const TALENTS = (() => {
   /** An unlock talent, held as soon as it is owned. */
   function held(id) { return inThisTree(id) && talentHeld(tree(), state(), id); }
 
-  function stormCooldown() { return capstoneActive('stormcaller') ? CONFIG.stormCooldown / 2 : CONFIG.stormCooldown; }
+  /** Levels the hero being played holds. */
+  function level(id) { return talentLevel(state(), id); }
+
+  function stormCooldown() { return FEATHERS.stat('stormRest') / (capstoneActive('stormcaller') ? 2 : 1); }
 
   function applyToRun() {
     // The one CONFIG field talents move, moved the way FEATHERS.applyToGame
@@ -12027,10 +12193,10 @@ const TALENTS = (() => {
   }
 
   return {
-    init, state, award, awardBoss, purse, buy, grant, grantMastery,
+    init, state, award, awardBoss, buy, grant, grantMastery,
     resetRun, sealCapstone, capstoneActive,
-    stat, held, stormCooldown, applyToRun,
-    cursor, moveCursor, setCursor, buyCurrent, lastBuy,
+    stat, held, level, stormCooldown, applyToRun, shown,
+    cursor, moveCursor, setCursor, buyCurrent, lastBuy, pressReset, pressed, disarm,
   };
 })();
 
@@ -12277,7 +12443,7 @@ function wizardPose() {
 }
 
 /**
- * Drawn over whichever character is selected, while playerFrozenTimer is up.
+ * Drawn over whichever character is selected, while the ice holds or slows him.
  * A separate pass rather than a branch inside drawPlayer/drawWizard/
  * drawKnight/drawRanger, so the freeze reads the same on every character
  * without touching four separate draw functions for one shared status.
@@ -12298,10 +12464,14 @@ function drawPlayerPoisonOverlay() {
   ctx.fillStyle = '#6ABF2A'; ctx.fillRect(px - bw/2, py + 13, bw * frac, bh);
 }
 
-/** The ice on the hero, a little wider than he is so that his edge shows inside it. */
+/**
+ * The ice on the hero, a little wider than he is so that his edge shows inside
+ * it. Whole while it holds him, thin and melting away while it only slows him.
+ */
 function drawPlayerFrozenOverlay() {
   const box = heroBox(selectedChar);
-  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, 1);
+  const hold = playerFrozenTimer > 0 ? 1 : 0.6 * playerIceSlowTimer / CONFIG.iceSkeletonSlowSecs;
+  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, hold);
 }
 
 // ── PIXEL SPRITES ────────────────────────────────────────────────────────────
@@ -12585,7 +12755,7 @@ function drawPitchforkIndicators(px, py) {
   }
   // Ready ring: the whole reach; brightens when any crow is within it
   if (pfCooldown <= 0 && pfSwing <= 0) {
-    const pfR  = FEATHERS.pfRange();
+    const pfR  = FEATHERS.stat('pfRange');
     const r2pf = pfR ** 2;
     const targetInRange = crows.some(c => dist2(player.x, player.y, c.x, c.y) < r2pf);
     ctx.globalAlpha = targetInRange
@@ -12600,7 +12770,7 @@ function drawPitchforkIndicators(px, py) {
       const st = (prog - 0.28) / 0.47;
       const arcMid = player.aimAngle + (-0.9 + st * 1.5) * player.facing;
       ctx.globalAlpha = (1 - st) * 0.8;
-      blocks(ctx, arcPoints(px, py, FEATHERS.pfRange() * 0.82, arcMid - 0.32, arcMid + 0.32), 4, '#39FF14');
+      blocks(ctx, arcPoints(px, py, FEATHERS.stat('pfRange') * 0.82, arcMid - 0.32, arcMid + 0.32), 4, '#39FF14');
     }
   }
   ctx.restore();
@@ -12865,7 +13035,7 @@ function drawKnight() {
 
   // ── Cooldown/whirlwind ring ───────────────────────────────────────────────
   if (knightWhirlwindCD > 0 && knightWhirlwindTimer <= 0) {
-    const fill = 1 - knightWhirlwindCD / CONFIG.knightWhirlwindCooldown;
+    const fill = 1 - knightWhirlwindCD / FEATHERS.stat('whirlRest');
     ctx.globalAlpha = 0.5;
     blocks(ctx, arcPoints(0, chestY, KNIGHT_RING_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2), 2, '#6080A0');
     ctx.globalAlpha = 1;
@@ -14571,14 +14741,14 @@ const LANE_D = {
 /** Reads one chip's live state. A table rather than a switch, so a new
  *  ability is a new row instead of another arm on a growing chain. */
 const CHIP = {
-  whirlwind: () => cooldownChip('spin', knightWhirlwindCD, CONFIG.knightWhirlwindCooldown, knightWhirlwindTimer),
+  whirlwind: () => cooldownChip('spin', knightWhirlwindCD, FEATHERS.stat('whirlRest'), knightWhirlwindTimer),
   // Live while the dash runs: the cooldown only starts counting once it ends.
-  knightCharge: () => cooldownChip('dash', knightChargeCD, CONFIG.knightChargeCooldown, knightDash.timer),
+  knightCharge: () => cooldownChip('dash', knightChargeCD, FEATHERS.stat('chargeRest'), knightDash.timer),
   block:     () => cooldownChip('block', playerShield ? 0 : knightBlockCD, TALENTS.stat('towerGuard'), 0),
   bolt:      () => cooldownChip('bolt', wizBoltCD, CONFIG.wizBoltCooldown, 0),
   charge:    () => cooldownChip('dynamite', sapperChargeCD, TALENTS.stat('shortFuse'), 0),
   storm:     () => cooldownChip('storm', stormCD, TALENTS.stormCooldown(), 0),
-  blink:     () => cooldownChip('blink', wizBlinkCD, CONFIG.wizBlinkCooldown, 0),
+  blink:     () => cooldownChip('blink', wizBlinkCD, FEATHERS.stat('blinkRest'), 0),
   // Reads as live while the bow is bent, so the bar on the body and the chip
   // in the lane say the same thing.
   power:     () => cooldownChip('arrow', archerPowerCD, CONFIG.archerPowerCooldown,
@@ -14631,12 +14801,12 @@ const CHIP = {
                       frac: null }),
   shield:    () => ({ glyph: 'shield', color: '#FFB400', lit: playerShield,
                       label: playerShield ? 'ON' : '', frac: null }),
-  barrage:    () => cooldownChip('barrage', sapperBarrageCD, CONFIG.sapperBarrageCooldown, 0),
+  barrage:    () => cooldownChip('barrage', sapperBarrageCD, FEATHERS.stat('barrageRest'), 0),
   // Not a cooldownChip, for the reason Brace and Momentum are not: nothing
   // is gated and nothing is spent. It reports the depth the last cascade
   // reached, which is the figure a boss's damage was multiplied by --
-  // 1 + link x sapperChainBossBonus -- against the ceiling MORE LINKS
-  // sets rather than the base one, so a talent is not read away.
+  // 1 + link x sapperChainBossBonus -- against the deepest a chain can
+  // run.
   chain:      () => ({
     glyph: 'bomb', color: '#FF7A1A', lit: sapperChainPeak > 1,
     label: sapperChainPeak > 1 ? 'x' + sapperChainPeak : '',
@@ -15657,6 +15827,12 @@ const TALENT_LOOK = {
   carpetBomb:   { kind: 'direct',   hook: 'The line goes up outward from his feet' },
   theBigOne:    { kind: 'direct',   hook: 'One crater, three times over' },
 
+  // LAST STAND, every hero's.
+  lastStand:     { kind: 'mechanic', hook: 'Not this time' },
+  standGuard:    { kind: 'mechanic', hook: 'A breath nobody can take from you' },
+  standSurge:    { kind: 'indirect', hook: 'Faster with nothing left to lose' },
+  standReady:    { kind: 'indirect', hook: 'Everything you had, once more' },
+
   // Wizard.
   focusDepth:    { kind: 'indirect', hook: 'A full pool casts four bolts' },
   blinkReach:    { kind: 'mechanic', hook: 'The wall you could not reach is now cover' },
@@ -15671,13 +15847,13 @@ const TALENT_LOOK = {
   shortFuse:     { kind: 'mechanic', hook: 'He is already reaching for the next' },
   thirdStep:     { kind: 'mechanic', hook: 'Twice was the cap. It is three' },
   thunderstep:   { kind: 'direct',   hook: 'Arriving is the attack, and it grows' },
-  stormWidth:    { kind: 'direct',   hook: 'The storm stops asking where they are' },
+  heavySky:      { kind: 'direct',   hook: 'The boss feels the weather too' },
   overchannel:   { kind: 'indirect', hook: 'The escape button becomes the attack button' },
   stormcaller:   { kind: 'indirect', hook: 'The sky becomes a habit' },
 
   // Archer.
   setFeet:       { kind: 'indirect', hook: 'Set faster, hit sooner' },
-  deepRoots:     { kind: 'indirect', hook: 'What you built takes longer to lose' },
+  plantedShot:   { kind: 'direct',   hook: 'Feet set, and it goes in deeper' },
   splitShaft:    { kind: 'direct',   hook: 'One shaft, a line of them' },
   rooted:        { kind: 'indirect', hook: 'Braced, and free to walk' },
   splinter:      { kind: 'direct',   hook: 'One stick, three craters' },
@@ -15701,14 +15877,14 @@ const TALENT_LOOK = {
 
   // Sapper.
   longFuse:      { kind: 'indirect', hook: 'A bomb reaches further for the next' },
-  moreLinks:     { kind: 'direct',   hook: 'The chain runs longer before it dies' },
+  hotLinks:      { kind: 'direct',   hook: 'Every link burns hotter than the last' },
   stickyFan:     { kind: 'mechanic', hook: 'The fan stays where it lands' },
   demolitionist: { kind: 'direct',   hook: 'Each blast louder than the last' },
   shockwave:     { kind: 'mechanic', hook: 'What survives is thrown clear' },
   minefield:     { kind: 'mechanic', hook: 'A miss becomes ground they cannot cross' },
 };
 for (const [lookChar, lookTree] of Object.entries(CHAR_TREES)) {
-  for (const entry of [...lookTree.talents, ...lookTree.capstones]) {
+  for (const entry of [...talentsOf(lookTree), ...lookTree.capstones]) {
     const row = TALENT_LOOK[entry.id];
     if (!row) throw new Error(`TALENT_LOOK has no row for '${lookChar}.${entry.id}'`);
     // A kind that is not in the table would paint `undefined` on every field
@@ -15721,10 +15897,6 @@ for (const [lookChar, lookTree] of Object.entries(CHAR_TREES)) {
     if (!SIGILS[entry.id]) throw new Error(`no sigil drawn for '${lookChar}.${entry.id}'`);
   }
 }
-
-/** The numerals the tier footer wears. The colour left with them: tier is a
- *  word, and the panel's colour now says what the talent does instead. */
-const TIER_ROMAN  = { 1: 'I', 2: 'II', 3: 'III' };
 
 /** The spec behind a chooser offer — a talent row or a capstone row. */
 function chooserSpec(id) {
@@ -15874,7 +16046,7 @@ function _drawChooserPanel(slot, id, index, sel, isRite) {
   ctx.textAlign = 'center';
   ctx.font = '11px "Courier New",monospace';
   ctx.fillStyle = sel ? PANEL_LABEL_COLOR : '#5c6b59';
-  ctx.fillText(ladder !== null ? `${kind.label} · TIER ${TIER_ROMAN[ladder.tier]}`
+  ctx.fillText(ladder !== null ? `${kind.label} · TIER ${rankName(ladder.tier)}`
                                : `${kind.label} · SEALS THE RUN`, cx, y + h - 22);
 }
 
@@ -15930,7 +16102,7 @@ function drawChooser() {
   _selectionScreenBackdrop(
     isUlt ? '── THE ULTIMATE ──' : isRite ? '── THE RITE ──' : '── THE DRAFT ──',
     isUlt ? `${selectedChar.toUpperCase()} · IT IS CHARGED · ONE OF THE TWO, THIS RUN ONLY`
-    : isRite ? `THE BOSS IS DOWN · MASTERY RANK ${TIER_ROMAN[rank] || rank} · ONE CAPSTONE, THIS RUN ONLY`
+    : isRite ? `THE BOSS IS DOWN · MASTERY RANK ${rankName(rank)} · ONE CAPSTONE, THIS RUN ONLY`
     : `${selectedChar.toUpperCase()} · OWNED TALENTS WAKE BY BEING PICKED`);
 
   const { slots, selected, hintY } = chooserLayout();
@@ -15956,44 +16128,33 @@ function _clickChooser(e) {
   chooser.cursor = hit;
 }
 
-/**
- * Where the talent shop's rows and its rite footer sit.
- *
- * One function, read by the draw and by the click handler, for the reason
- * `charSelectLayout` gives: a rect computed twice is a rect that drifts.
- */
-function talentTreeLayout() {
-  const H = CONFIG.canvasH;
-  const hintY = H - 34;
-  // The rite footer is a fixed block, so the rows take what is left above it
-  // rather than the footer taking what the rows leave.
-  const riteY = hintY - 86;
-  return {
-    hintY, riteY,
-    cursor: TALENTS.cursor(),
-    rows: _shopRows(CHAR_TREES[selectedChar].talents.length, {
-      top: Math.round(H * 0.185),
-      bottom: riteY - 26,
-      // Taller than an upgrade row: a talent carries a sigil, a kind, a tier
-      // and a description where an upgrade carries a label and a line.
-      maxPitch: 116, maxBandH: 104,
-    }),
-  };
+/** The talents as the screen shows them. */
+function talentShopView() {
+  return talentView({
+    hero: shopChar(), state: TALENTS.shown(), cursor: TALENTS.cursor(),
+    visit: inCeremony() ? 'ceremony' : 'shop', pressed: TALENTS.pressed(),
+  });
 }
+
+/** Dark enough for the paper card the note is written on. */
+const NOTE_INK = { done: '#1E5A24', nothing: '#7A4E00', refused: '#9A2A10' };
 
 /** What the shop should say about the last thing the player tried to buy. */
 function _talentBuyNote(result) {
   if (result === null) return null;
   switch (result.kind) {
-    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: '#39FF14' };
-    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: '#FFB400' };
+    case 'bought':     return { text: `TAKEN · ${result.spent} MASTERY SPENT`, color: NOTE_INK.done };
+    case 'maxed':      return { text: 'ALREADY AT ITS LAST LEVEL', color: NOTE_INK.nothing };
     case 'tooPoor':    return {
-      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: '#C86A2A',
+      text: `${result.short} MORE MASTERY · ${result.cost} NEEDED`, color: NOTE_INK.refused,
     };
+    case 'pathLocked': return { text: `FINISH ${result.needs} FIRST`, color: NOTE_INK.refused };
+    case 'reset':          return { text: `RESET · ${result.cost} MASTERY PAID`, color: NOTE_INK.done };
+    case 'nothingToReset': return { text: 'NOTHING BOUGHT YET', color: NOTE_INK.nothing };
     case 'tierLocked': return {
-      text: `TIER LOCKED · MASTERY RANK ${TIER_ROMAN[result.rankNeeded] || result.rankNeeded}`
-          + ` NEEDED, RANK ${TIER_ROMAN[result.rankHeld] || result.rankHeld || '—'} HELD`,
-      color: '#C86A2A',
+      text: `TIER LOCKED · MASTERY RANK ${rankName(result.rankNeeded)}`
+          + ` NEEDED, RANK ${result.rankHeld > 0 ? rankName(result.rankHeld) : '—'} HELD`,
+      color: NOTE_INK.refused,
     };
   }
   // Every kind the model returns is named above. A new one arriving silently
@@ -16001,155 +16162,36 @@ function _talentBuyNote(result) {
   throw new Error(`no shop note for purchase kind '${result.kind}'`);
 }
 
-/** How far along the mastery ladder this character is, in words. */
-function _masteryLine(points) {
-  const rank = rankOf(points);
-  if (rank >= RANK_THRESHOLDS.length) {
-    return `RANK ${TIER_ROMAN[rank] || rank} · EVERY TIER OPEN`;
-  }
-  const next = RANK_THRESHOLDS[rank];
-  return `RANK ${rank === 0 ? '—' : TIER_ROMAN[rank]}`
-       + ` · ${points}/${next} EARNED TOWARD RANK ${TIER_ROMAN[rank + 1]}`;
-}
-
-/**
- * One talent's row: sigil, name, what kind of thing it is, and its price.
- *
- * Coloured by kind, the same three colours the draft uses, so a player meets
- * a talent's colour here and recognises it when the chooser deals it.
- */
-function _drawTalentRow(row, spec, sel, mastery, purse) {
-  const look = TALENT_LOOK[spec.id], kind = TALENT_KINDS[look.kind];
-  const tierOpen = tierOpenAt(mastery, spec.tier);
-  const open = tierOpen;
-  const level = talentLevel(TALENTS.state(), spec.id);
-  const maxed = level >= spec.costs.length;
-  const cost = maxed ? 0 : spec.costs[level];
-  // A locked row is dimmed rather than hidden: what you are climbing toward
-  // is the reason to climb. Dimmed, not unreadable — #5c6659 measured 3.3:1
-  // against black, under the 4.5 floor the screens playbook set, and a talent
-  // you cannot read yet is not a goal.
-  const tint = !open ? '#5c6b59' : sel ? kind.color : kind.dim;
-  const lockedInk = '#7a8877';
-
-  ctx.fillStyle = sel ? kind.bg : 'rgba(0,0,0,0)';
-  ctx.fillRect(row.x, row.y, row.w, row.h);
-  ctx.strokeStyle = tint; ctx.lineWidth = sel ? 1.5 : 1;
-  if (sel) { ctx.shadowColor = kind.color; ctx.shadowBlur = 12; }
-  ctx.strokeRect(row.x, row.y, row.w, row.h);
-  ctx.shadowBlur = 0;
-
-  const sigilBox = row.h;
-  paintTalentSigil(ctx, spec.id, {
-    x: row.x + sigilBox / 2, y: row.midY,
-    // Two thirds of the row. The chooser's picked panel draws its sigil at
-    // 74 px and this lands near it, so a talent looks the same size where you
-    // buy it as where you wake it.
-    size: Math.round(row.h * 0.64),
-    color: tint,
-    glow: sel ? 10 : 0,
-  });
-
-  const textX = row.x + sigilBox;
-  const rightX = row.x + row.w - 20;
-  const textW = rightX - textX - 150;
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = open ? (sel ? kind.color : '#8f9a8c') : lockedInk;
-  ctx.font = `${sel ? 19 : 17}px "Courier New",monospace`;
-  ctx.fillText(_fitText(spec.label, textW), textX, row.midY - 18);
-
-  ctx.font = '10px "Courier New",monospace';
-  ctx.fillStyle = PANEL_LABEL_COLOR;
-  ctx.fillText(`${kind.label} · TIER ${TIER_ROMAN[spec.tier]}`, textX, row.midY + 2);
-
-  ctx.font = '11.5px "Courier New",monospace';
-  ctx.fillStyle = open ? '#93a08f' : lockedInk;
-  ctx.fillText(_fitText(spec.desc, textW), textX, row.midY + 22);
-
-  // Price and ladder, right-aligned, on the same two lines as the name and
-  // the description so the eye reads across rather than hunting.
-  ctx.textAlign = 'right';
-  ctx.font = '13px "Courier New",monospace';
-  if (!tierOpen) {
-    ctx.fillStyle = '#C86A2A';
-    ctx.fillText(`LOCKED · RANK ${TIER_ROMAN[spec.tier - 1] || spec.tier - 1}`, rightX, row.midY - 18);
-  } else if (maxed) {
-    ctx.fillStyle = '#FFB400';
-    ctx.fillText('◆ MAXED', rightX, row.midY - 18);
-  } else {
-    ctx.fillStyle = purse >= cost ? '#8ED1FF' : '#31506b';
-    ctx.fillText(`${cost} MASTERY`, rightX, row.midY - 18);
-  }
-  _drawOwnedPips(rightX - 130, row.midY + 20, 130, level, spec.costs.length,
-    open ? (sel ? kind.color : '#5c6b59') : lockedInk);
-}
-
-/**
- * The talent shop: the one screen that spends feathers on a tree.
- *
- * `TALENTS.buy()` has enforced the mastery gate and the wallet since the model
- * landed, and until this screen there was no way to reach it but the console.
- */
+/** The talent shop: the one screen that spends mastery. */
 function drawTalentTree() {
-  const tree = CHAR_TREES[selectedChar];
-  const mastery = TALENTS.state().mastery;
-  const purse = TALENTS.purse();
-  // Feathers are deliberately absent from this screen. They buy upgrades, and
-  // naming them here would invite the player to look for a price in the wrong
-  // currency.
-  _selectionScreenBackdrop(
-    inCeremony() ? '── SPEND WHAT THE FIGHT PAID ──' : `── ${selectedChar.toUpperCase()} TALENTS ──`,
-    `${purse} MASTERY TO SPEND  ·  ${_masteryLine(mastery)}`);
-
-  const { rows, cursor, hintY, riteY } = talentTreeLayout();
-  tree.talents.forEach((spec, i) => _drawTalentRow(rows[i], spec, i === cursor, mastery, purse));
-
-  // Under the last row rather than above the rite: a message about a purchase
-  // belongs beside the thing that was bought, and the rows are centred in
-  // their band, so the foot of the block moves with the tree's length.
-  const note = _talentBuyNote(TALENTS.lastBuy());
-  if (note !== null && rows.length > 0) {
-    const foot = rows[rows.length - 1];
-    ctx.textAlign = 'center'; ctx.font = '13px "Courier New",monospace';
-    ctx.fillStyle = note.color;
-    ctx.fillText(note.text, CONFIG.canvasW / 2, foot.y + foot.h + 32);
-  }
-
-  // The rite, which is earned and not bought — shown so the ladder has a
-  // visible top, and greyed until the rank that opens it.
-  const earned = riteEligible(mastery);
-  ctx.textAlign = 'center';
-  ctx.font = '11px "Courier New",monospace';
-  ctx.fillStyle = PANEL_LABEL_COLOR;
-  ctx.fillText(`THE RITE · MASTERY RANK ${TIER_ROMAN[CAPSTONE_RANK]} · EARNED, NEVER BOUGHT`,
-    CONFIG.canvasW / 2, riteY);
-  ctx.font = '15px "Courier New",monospace';
-  ctx.fillStyle = earned ? '#FFB400' : '#7a8877';
-  ctx.fillText(tree.capstones.map((c) => c.label).join('   ·   ') || 'NONE YET',
-    CONFIG.canvasW / 2, riteY + 24);
-
-  // The hint has to match what the keys actually do. Inside a ceremony the
-  // crossing to the upgrades is refused and [B] hands the run back, so
-  // advertising UPGRADES and BACK there would be the screen lying about
-  // itself.
-  ctx.font = '12px "Courier New",monospace'; ctx.fillStyle = '#6f8a6c';
-  ctx.fillText(inCeremony()
-    ? 'CLICK OR ↑ ↓  NAVIGATE    ENTER  TAKE IT    [B]  DONE'
-    : 'CLICK OR ↑ ↓  NAVIGATE    ENTER  BUY    [U]  UPGRADES    [B]  BACK',
-    CONFIG.canvasW / 2, hintY);
+  paintTalentScreen(ctx, {
+    view: talentShopView(),
+    lookOf: (id) => {
+      const { kind, hook } = TALENT_LOOK[id];
+      return { color: TALENT_KINDS[kind].color, hook };
+    },
+    note: _talentBuyNote(TALENTS.lastBuy()),
+    secs: loopT,
+  });
 }
 
-/** Click a row to move to it; click the one you are on to buy it. The same
- *  two-gesture rule char select and the chooser use, over the same rects. */
-function _clickTalentTree(e) {
-  const at = _canvasPoint(e);
-  if (at === null) return;
-  const { rows, cursor } = talentTreeLayout();
-  const hit = rowAt(rows, at.x, at.y);
-  if (hit === null) return;
-  if (hit === cursor) { TALENTS.buyCurrent(); return; }
-  TALENTS.setCursor(hit);
+/** Leaves the talents: back to the run a boss interrupted, or to the pause menu. */
+function closeTalents() { if (inCeremony()) finishCeremony(); else transitionTo('paused'); }
+
+/** Click a talent to move to it, and the one you are on to buy it: the rule
+ *  char select and the chooser use. The rest of the screen answers at once. */
+function _clickTalentTree(at) {
+  const target = at && talentTargetAt(at.x, at.y, CONFIG.canvasW, talentShopView());
+  if (!target) return;
+  switch (target.kind) {
+    case 'node':
+      if (target.index === TALENTS.cursor()) TALENTS.buyCurrent(); else TALENTS.setCursor(target.index);
+      return;
+    case 'hero': stepShopHero(target.step); return;
+    case 'reset': TALENTS.pressReset(); return;
+    case 'upgrades': transitionTo('inventory'); return;
+    case 'back': closeTalents(); return;
+  }
 }
 
 function drawCharSelect(t) {
@@ -16563,8 +16605,9 @@ function render(t) {
     for (const gd of guards) if (litAt(gd.x, gd.y)) drawGuard(gd);
     drawArrows(); drawDynamites(); drawBarrageBombs(); drawSapperShots(); drawSatchels(); drawHostileBolts(); drawNets(); drawHeldMarkers();
     drawChargeArc(); drawUltimateAura(); drawPlayer();
+    paintStand(ctx, player.x, player.y + CONFIG.hudHeight - 12, { surge: heroStand.surge / CONFIG.lastStandSecs, safe: heroStand.safe });
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
-    if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
+    if (playerFrozenTimer > 0 || playerIceSlowTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
     // Tall grass's front blades, over the feet of whoever stands in it.
     tileLayer.drawTops(ctx);
@@ -16627,7 +16670,7 @@ function render(t) {
   } else if (appState === 'win')        { drawWin(t);
   } else if (appState === 'stage_intro') { drawStageIntro(t);
   } else if (appState === 'chooser')    { drawChooser();
-  } else if (appState === 'inventory')  { FEATHERS.draw();
+  } else if (appState === 'inventory')  { paintStall(ctx, FEATHERS.view(), loopT);
   } else if (appState === 'talents')    { drawTalentTree(); }
 }
 
@@ -16761,6 +16804,9 @@ let accumulator = 0;
 
 // One fixed simulation step. Same body as before; dt is always FIXED_DT now.
 function stepGame(dt) {
+  // Back on the field: the keys he kept holding walk him again.
+  if (inGame() && !wasInGame) recallHeld(keys, keyDownAs, walkingKeys());
+  wasInGame = inGame();
   switch (appState) {
     case 'menu':        handleMenuInput(); break;
     case 'multiplayer': handleMultiplayerInput(); break;
@@ -16852,32 +16898,21 @@ function stepGame(dt) {
       if (keys['t']||keys['T']){ transitionTo('talents');   keys['t']=keys['T']=false; }
       break;
 
+    // The two shops sit next to each other, and Tab crosses between them.
     case 'inventory':
-      if (keys['ArrowUp'])   { FEATHERS.moveCursor(-1); keys['ArrowUp']   = false; }
-      if (keys['ArrowDown']) { FEATHERS.moveCursor( 1); keys['ArrowDown'] = false; }
-      if (keys['Enter'])     { FEATHERS.buyCurrent();   keys['Enter']     = false; }
-      // Half of a two-way shortcut between the two shops -- `talents` has the
-      // matching U. Not a third door into the talent screen: inventory itself
-      // is only reachable from pause, so this crosses between shops rather
-      // than opening one. Deleting it left the crossing one-way.
-      if (keys['t']||keys['T']) { transitionTo('talents'); keys['t']=keys['T']=false; }
-      if (keys['b']||keys['B']) { transitionTo('paused'); keys['b']=keys['B']=false; }
+      shopKeys(FEATHERS);
+      if (tapped('t', 'T', 'Tab')) transitionTo('talents');
+      if (tapped('b', 'B', 'Escape')) transitionTo('paused');
       break;
 
-    // The talent shop. Both shops spend the same wallet, so they sit next to
-    // each other rather than one being buried under the other.
     case 'talents':
-      if (keys['ArrowUp'])   { TALENTS.moveCursor(-1); keys['ArrowUp']   = false; }
-      if (keys['ArrowDown']) { TALENTS.moveCursor( 1); keys['ArrowDown'] = false; }
-      if (keys['Enter'])     { TALENTS.buyCurrent();   keys['Enter']     = false; }
+      shopKeys(TALENTS);
       // Only a shop visit can cross to the upgrades. A boss opened this to be
       // spent and handed back, and wandering into another screen from inside a
       // ceremony loses the hand-off it was holding.
-      if (!inCeremony() && (keys['u']||keys['U'])) { transitionTo('inventory'); keys['u']=keys['U']=false; }
-      if (keys['b']||keys['B']) {
-        keys['b'] = keys['B'] = false;
-        if (inCeremony()) finishCeremony(); else transitionTo('paused');
-      }
+      if (tapped('u', 'U', 'Tab') && !inCeremony()) transitionTo('inventory');
+      if (tapped('b', 'B')) closeTalents();
+      else if (!inCeremony() && tapped('Escape')) transitionTo('paused');
       break;
 
     case 'gameover':
@@ -16892,6 +16927,23 @@ function stepGame(dt) {
       break;
   }
 
+}
+
+/** Whether any of these keys went down since it was last asked. Asking uses the press up. */
+function tapped(...names) {
+  const down = names.some((name) => keys[name]);
+  for (const name of names) keys[name] = false;
+  return down;
+}
+
+/** The keys both shops share: pick a row, buy it, change hero, reset. */
+function shopKeys(shop) {
+  if (tapped('ArrowUp'))    shop.moveCursor(-1);
+  if (tapped('ArrowDown'))  shop.moveCursor(1);
+  if (tapped('ArrowLeft'))  stepShopHero(-1);
+  if (tapped('ArrowRight')) stepShopHero(1);
+  if (tapped('Enter'))      shop.buyCurrent();
+  if (tapped('r', 'R') && !inCeremony()) shop.pressReset();
 }
 
 /**
@@ -17201,12 +17253,21 @@ export const devHooks = {
   // without waiting out the half-second probe timer.
   unstick() { unstickPlayer(); },
   forceUnstick() { forceUnstick(); },
+  // A physical key going down and coming up, past the DOM a test does not have.
+  holdKey(code, key) { noteKeyDown(keys, keyDownAs, { code, key, repeat: false }); },
+  letKeyGo(code, key) { noteKeyUp(keys, keyDownAs, code, key); },
+  growBack(secs) { regrowth.tick(secs); },
+  /** The archer's own blast, thrown from (x, y): moves him and hurts nothing. */
+  hopFromBlast(x, y, radius) { return hopFromBlast(x, y, radius); },
   boxedIn: () => boxedInAt(player.x, player.y),
   fits: (x = player.x, y = player.y) => playerFits(x, y),
   movementBlockers: () => ({
     frozen: playerFrozenTimer,
     charging: knightCharge.on,
     dashing: knightDash.timer,
+    drawing: archerDraw.on,
+    beaming: beam !== null,
+    leaping: knightLeap !== null,
     buried: !playerFits(player.x, player.y),
     snipeKeyHeld: !!keys[CONFIG.keys.snipe],
     snipeKeyName: CONFIG.keys.snipe,
@@ -17340,6 +17401,8 @@ export const devHooks = {
   // The whole sniper-key path, so a test exercises the same routing the
   // keyboard does rather than calling one ability directly.
   shift() { pressShift(); },
+  // What the window does when the player looks at something else.
+  loseFocus() { forgetTheKeyboard(); },
   // The net's own key now, not the sniper hold. A test that still drives it
   // through shift() is testing a binding that no longer exists.
   pressNet() { startRangerNet(); },
@@ -17399,6 +17462,26 @@ export const devHooks = {
   charTree: () => CHAR_TREES[selectedChar],
   /** The wallet TALENTS buys from, so a test can set up a poor buyer. */
   feathers: () => FEATHERS,
+  shopHero: () => shopChar(),
+  /** The seconds left on every wait a shop row shortens or LAST STAND clears. */
+  waits: () => ({
+    spear: knightSpearCD, whirlwind: knightWhirlwindCD, charge: knightChargeCD,
+    storm: stormCD, blink: wizBlinkCD, barrage: sapperBarrageCD, sapperShot: sapperShotCD,
+    power: archerPowerCD, net: rangerNetCD, ultimate: ultimateCD,
+  }),
+  /** Puts every wait but the ultimate's at `secs`. */
+  setWaits(secs) {
+    knightSpearCD = knightWhirlwindCD = knightChargeCD = stormCD = wizBlinkCD = secs;
+    sapperBarrageCD = sapperShotCD = archerPowerCD = rangerNetCD = secs;
+  },
+  heroStand: () => ({ ...heroStand }),
+  /** Ends the stage the way a stage title does when it is clicked away. */
+  nextStage() { beginNewLevel(); },
+  /** Takes the shield off, for a test that needs the hit to land. */
+  dropShield() { playerShield = false; knightBlockCD = 99; },
+  retryBoss() { retryBoss(); },
+  envenom() { poisonPlayer(); },
+  heroSpeed: () => heroSpeed(),
   /** The purchased upgrade levels themselves, so a test can measure one axis
    *  at a time. Levels are module state that outlives a test, so reading the
    *  sum of whatever earlier tests bought is the failure mode this avoids. */
@@ -17412,7 +17495,9 @@ export const devHooks = {
   talentLook: () => ({ kinds: TALENT_KINDS, look: TALENT_LOOK }),
   /** The talent shop's row geometry, held to the same playbook: canvas-derived,
    *  inside the canvas, and the exact rects the click handler tests. */
-  talentTreeLayout: () => talentTreeLayout(),
+  talentView: () => talentShopView(),
+  clickTalents(x, y) { _clickTalentTree({ x, y }); },
+  clickShop(x, y) { _clickShop({ x, y }); },
   /** What the shop prints about a purchase. Exposed because the alternative
    *  is driving the real painter, and a refusal the screen cannot word is a
    *  screen that says nothing when a purchase fails. */

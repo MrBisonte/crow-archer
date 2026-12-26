@@ -1,17 +1,18 @@
 # Talents
 
 What a character *can* buy and what they *own* — two separate things,
-deliberately, and owning is what makes a talent live. The generic axes (health,
-speed, tool capacity) stay in the FEATHERS tree the
-[manual](manual.md#systems) describes; this document is the per-character half
-that sits beside it.
+deliberately, and owning is what makes a talent live. The upgrades that
+feathers buy sit beside them, and [the last section on
+them](#the-upgrades-beside-them) says what each hero is sold.
 
 - [The two layers](#the-two-layers)
 - [Mastery and ranks](#mastery-and-ranks)
 - [The wizard's tree](#the-wizards-tree)
 - [The shape](#the-shape)
 - [Buying them](#buying-them)
-- [The axes that have not moved yet](#the-axes-that-have-not-moved-yet)
+- [Last Stand](#last-stand)
+- [The reset](#the-reset)
+- [The upgrades beside them](#the-upgrades-beside-them)
 - [What a run looks like](#what-a-run-looks-like)
 - [The other four heroes](#the-other-four-heroes)
 - [What the colours mean](#what-the-colours-mean)
@@ -142,7 +143,7 @@ flowchart BT
         th["THIRD STEP\na third hop in one chain\n3 mastery"]
     end
     subgraph t2["Tier II - needs rank I"]
-        ws["WIDER SKY\n+50 px storm radius per level\n2 then 3 mastery"]
+        ws["HEAVY SKY\n+1 storm damage to a boss per level\n2 then 3 mastery"]
         hs["HELD STEP\n+0.4 s of chain window per level\n2 then 3 mastery"]
     end
     subgraph t1["Tier I - open from the start"]
@@ -163,7 +164,7 @@ the button is for.
 |---|---|---|---|---|---|
 | FOCUS DEPTH | I | 1 | 1 | +1 Focus | a pool of 3 |
 | LONG STEP | I | 2 | 1, 2 | +20 px blink | 160 px |
-| WIDER SKY | II | 2 | 2, 3 | +50 px storm radius | 450 px |
+| HEAVY SKY | II | 2 | 2, 3 | +1 storm damage to a boss | 3 |
 | HELD STEP | II | 2 | 2, 3 | +0.4 s of chain window | 1.1 s |
 | THIRD STEP | III | 1 | 3 | +1 hop in a chain | a chain of 2 |
 
@@ -245,11 +246,11 @@ tier I, where a hero either has two two-level talents or one of each.
 
 | Hero | Tier I | Tier II | Tier III |
 |---|---|---|---|
-| Archer | SET FEET, DEEP ROOTS | SPLIT SHAFT, LONG THROW | FULL DRAW |
-| Wizard | FOCUS DEPTH, LONG STEP | WIDER SKY, HELD STEP | THIRD STEP |
+| Archer | SET FEET, PLANTED SHOT | SPLIT SHAFT, LONG THROW | FULL DRAW |
+| Wizard | FOCUS DEPTH, LONG STEP | HEAVY SKY, HELD STEP | THIRD STEP |
 | Knight | DEEPER CUT, FOURTH BLOOD | CHARGE THROUGH, TOWER GUARD | LONG REACH |
 | Ranger | LIGHT FOOT, LONG WIND | FULL TILT, WIDE NET | FOURTH BOLT |
-| Sapper | LONG FUSE, MORE LINKS | STICKY FAN, WIDER FAN | SHORT FUSE |
+| Sapper | LONG FUSE, HOT LINKS | STICKY FAN, WIDER FAN | SHORT FUSE |
 
 Every talent is **linear on a CONFIG figure the game already reads**, which is
 deliberate: inventing a mechanic per talent would have been fifteen chances to
@@ -281,71 +282,91 @@ player to come back richer for something rank alone will open would be a lie.
 
 ## Buying them
 
-`[T]` from the pause menu, or `[T]` from the upgrade screen — the two shops
-sit beside each other because they spend the same wallet, and `[U]` goes back
-the other way. Arrows or a click move the cursor; `ENTER`, or a second click
-on the row you are already on, buys.
+`[T]` from the pause menu, or `[TAB]` from the upgrade shop, which `[TAB]` also
+goes back to. Up and down, or a click, pick a talent. `ENTER`, or a second
+click on the talent already picked, buys it. Left and right show another hero:
+a hero who is not being played can be bought for, and that never touches the
+run in progress.
 
-A row shows its sigil, what kind of thing it is, its tier, what it does, the
-price of its *next* level, and how many levels are already held. A tier the
-character's mastery has not opened is dimmed and priced as `LOCKED · RANK n`
-rather than hidden: what you are climbing toward is the reason to climb. The
-rite sits under the rows, named and greyed until rank III, because it is
-earned and never bought.
+The tree hangs in three rows, tier I at the top, with the rite under it and
+LAST STAND in a column of its own. A talent shows its sigil, the levels held
+and the price of the next one, or what has to come first: a rank, or a layer
+of LAST STAND. It is dimmed rather than hidden, because what a player climbs
+toward is the reason to climb. The card on the left says what the picked
+talent does.
 
-A refusal is always worded. Pressing `ENTER` on a talent you cannot afford
-prints how much more mastery you need; on a locked tier it prints the rank
-you need against the rank you hold. The one thing the screen must never do is
-nothing at all — the player pressed a key, and silence reads as a screen that
-did not hear them. `_talentBuyNote` throws on a purchase result it has no
-wording for, so a new outcome cannot arrive as a blank line.
+A refusal is always worded. `ENTER` on a talent the purse cannot cover prints
+how much mastery is missing, and on a locked tier the rank needed against the
+rank held. `_talentBuyNote` throws on a purchase result it has no wording for,
+so a new outcome cannot arrive as a blank line.
 
-Both shops lay their rows out with `src/render/list-rows.ts`: widths off the
-canvas rather than a design width, a pitch that shrinks to fit but never
-spreads, a short list centred in its band, and the rects the click handler
-tests are the rects the draw used. Buying that geometry also fixed the upgrade
-screen, which had drawn a literal 560 px row whatever the canvas was.
+A boss that pays opens the same screen. There the hero cannot be changed,
+nothing can be reset, and the upgrades are out of reach: the run is waiting.
 
-## The axes that have not moved yet
+The places are in `talentLayout` (`src/render/talent-screen.ts`), which the
+drawing and the click both read.
 
-The design splits upgrades in two: the FEATHERS tree keeps what every hero
-has, and kit-specific axes move into the character trees here. That move has
-not happened. Four axes are still in the shared tree wearing generic clothes,
-and thirteen of the shop's forty cells do nothing at all for the hero playing
-them.
+## Last Stand
 
-| Axis | archer | wizard | knight | ranger | sapper |
-|---|:-:|:-:|:-:|:-:|:-:|
-| QUIVER DEPTH `arrows` | ● | — | — | ● | — |
-| FLETCHER CACHE `restore` | ● | — | — | ● | — |
-| POWDER KEG `tools` | ● | — | — | ● | — |
-| TINE REACH `pfRange` | ● | ● | — | ● | ● |
-| VITALITY, SWIFTNESS, PLUME BOUNTY, WARD FEATHER | ● | ● | ● | ● | ● |
+One path of four layers, the same for every hero, beside the tree and not in
+it. A hit that would kill leaves the hero at 1 health instead, once per stage.
+A retry of a boss does not give it back; the next stage does.
 
-Read that bottom-left cell twice. **POWDER KEG says "tool capacity" and does
-nothing for the sapper**, the one hero built entirely around throwing: it sets
-`dynamites.max` and `satchels.max`, and he spends `bombs`, which no upgrade and
-no pace preset has ever touched. The knight is the other outlier — he spends
-nothing at all, so both quiver axes are dead for him, and his sword is his
-primary rather than an out-of-ammo fallback, which is why TINE REACH is dead
-too.
+```
+LAST STAND ──► UNTOUCHED ──► SURGE ──► EVERYTHING BACK
+1 mastery      1 + 1 + 2     2 + 2 + 3  4, at rank III
+1 health       nothing       6 s of     special and
+is left        hurts for     speed and  ultimate ready
+               0.8 / 1.6 /   a hero     at once
+               2.4 s         bonus
+```
 
-The map lives in `AXIS_HEROES` (`src/sim/upgrades.ts`) and is **measured, not
-asserted**: `upgrades-reach.test.ts` plays each hero, fires every button they
-have, and checks which pools actually go down. A hand-written map is right
-until somebody gives the knight a crossbow.
+A layer opens when the one before it has a level. EVERYTHING BACK opens when
+all seven levels before it are bought, and the rank that opens the rite is
+held. The whole path costs 16.
 
-Until the split happens the shop greys a dead cell, labels it `NOTHING FOR THE
-<HERO>` and refuses the purchase. The wallet is shared, so the same level
-bought while playing a hero it serves is worth exactly as much — this costs the
-player nothing and stops the shop taking 45 mastery for a keg the sapper's
-pouch never reads.
+| SURGE, per level | Every hero | Archer, knight | Wizard | Ranger | Sapper |
+|---|---|---|---|---|---|
+| I | +10% speed | +10% damage to a boss | 1 Focus back | reloads 10% faster | 1 bomb back |
+| II | +20% speed | +20% | 2 Focus back | 20% | 2 bombs back |
+| III | +30% speed | +30% | 3 Focus back | 30% | 3 bombs back |
 
-**The split itself is not decided.** Moving these four out means choosing, per
-hero, which axis becomes which talent, at which tier and price, deciding what
-the sapper's bomb capacity should cost when his pool is 10 deep and the
-archer's is 3, and deciding what happens to levels players have already bought.
-Those are balance calls, not refactors.
+The Focus and the bombs come at once and never fill a pool past its size. The
+rest lasts for the 6 s, which a red ring round the hero counts down. A pale
+ring outside it shows while nothing hurts. Venom goes with the hit that was
+survived.
+
+## The reset
+
+`[R]`, twice, hands one hero's mastery back and takes every talent with it,
+LAST STAND included. The first reset costs 1 mastery, the second 2, and every
+one after that 3. The price is counted as spent and never taken from what was
+earned, so a reset cannot cost a rank.
+
+The upgrade shop has the same key, for 10 feathers each time. The price can
+come out of what the reset gives back.
+
+A talent that leaves the game is paid back when the save is read.
+
+## The upgrades beside them
+
+Feathers are one purse for all five heroes, and the levels they buy belong to
+one hero. Each hero is sold eight rows: four that everybody has, and four of
+the hero's own kit.
+
+| Everybody | Archer, ranger | Wizard | Knight | Sapper |
+|---|---|---|---|---|
+| VITALITY | QUIVER DEPTH | CLEAR MIND, the wait for Focus | QUICK SPEAR, the wait between thrusts | DEEP POUCH, bombs carried |
+| SWIFTNESS | FLETCHER CACHE | BOTTLED STORM, the wait for the storm | SECOND WIND, the wait for the whirlwind | BOMB CRATE, bombs per pickup |
+| PLUME BOUNTY | POWDER KEG | LOOSE SAND, the wait for the blink | WAR HORN, the wait for the charge | SHORT CORD, the wait for the barrage |
+| WARD FEATHER | LONG HAFT | LONG HAFT | JAVELIN SHEAF, javelins per pickup | LONG HAFT |
+
+The figures and the prices are in `src/sim/upgrades.ts`. Eight full rows cost
+434 feathers for every hero. `upgrades-reach.test.ts` plays each hero and
+checks that every row sold changes something they use.
+
+The rows were once shared by all heroes, and 10 of the 40 cells did nothing
+for the hero playing them. Levels bought then are paid back in feathers.
 
 ## What a run looks like
 
@@ -440,11 +461,11 @@ one, and `can afford something the moment a tier opens` is the guard.
 
 | Hero | Deepens | Tier I | Tier II | Tier III | The rite |
 |---|---|---|---|---|---|
-| Archer | Brace | SET FEET, DEEP ROOTS | SPLIT SHAFT, LONG THROW | FULL DRAW | ROOTED / SPLINTER / DEAD EYE |
+| Archer | Brace | SET FEET, PLANTED SHOT | SPLIT SHAFT, LONG THROW | FULL DRAW | ROOTED / SPLINTER / DEAD EYE |
 | Knight | Bloodlust | DEEPER CUT, FOURTH BLOOD | CHARGE THROUGH, TOWER GUARD | LONG REACH | BERSERKER / JUGGERNAUT / BULWARK |
 | Ranger | Momentum | LIGHT FOOT, LONG WIND | FULL TILT, WIDE NET | FOURTH BOLT | SLIPSTREAM / SHRAPNEL / HOLDFAST |
-| Sapper | Chain detonation | LONG FUSE, MORE LINKS | STICKY FAN, WIDER FAN | SHORT FUSE | DEMOLITIONIST / SHOCKWAVE / MINEFIELD |
-| Wizard | Focus and the blink | FOCUS DEPTH, LONG STEP | WIDER SKY, HELD STEP | THIRD STEP | OVERCHANNEL / STORMCALLER / THUNDERSTEP |
+| Sapper | Chain detonation | LONG FUSE, HOT LINKS | STICKY FAN, WIDER FAN | SHORT FUSE | DEMOLITIONIST / SHOCKWAVE / MINEFIELD |
+| Wizard | Focus and the blink | FOCUS DEPTH, LONG STEP | HEAVY SKY, HELD STEP | THIRD STEP | OVERCHANNEL / STORMCALLER / THUNDERSTEP |
 
 The eight new rows, and what they move:
 
@@ -562,7 +583,7 @@ talents do.
 
 A fourth kind — defensive, healing, damage taken — is **deliberately absent
 rather than empty**. Not one of the twenty-five does any of those things; the
-FEATHERS tree carries health and the ward. That is a fact about the trees, not
+upgrades carry health and the ward, and LAST STAND has a colour of its own. That is a fact about the trees, not
 about the palette, and it is worth knowing before designing the next one. An
 unused colour would only be a promise the screen does not keep.
 
@@ -592,9 +613,11 @@ a run stays with the game.
 | Drawing one onto a canvas | `src/render/talent-sigil-paint.ts` |
 | Save file, mastery awards, the rite's seal, effective figures | `TALENTS` in `src/legacy/game.js` |
 | The rite and ultimate screens | `drawChooser()` and `TALENT_LOOK` in `src/legacy/game.js` |
-| The buy screen | `drawTalentTree()` and `talentTreeLayout()` in `src/legacy/game.js` |
-| Row geometry, shared with the upgrade screen | `src/render/list-rows.ts` |
-| Which upgrade axes reach which hero | `AXIS_HEROES` in `src/sim/upgrades.ts`, measured by `src/legacy/upgrades-reach.test.ts` |
+| The buy screen, filled and painted | `drawTalentTree()` in `src/legacy/game.js` |
+| What the screen shows, and what a click on it means | `src/ui/talent-view.ts`, `src/render/talent-screen.ts` |
+| The upgrade screen, a merchant's stall, and what a click on it means | `src/render/shop-stall.ts`, its places in `src/render/shop-layout.ts` |
+| What passes between the upgrade rules and that screen | `src/ui/shop-view.ts` |
+| Which upgrades a hero is sold | `KIT_ROWS` in `src/sim/upgrades.ts`, checked by `src/legacy/upgrades-reach.test.ts` |
 | Purchases, spending mastery | `TALENTS.buy()`; feathers are never touched |
 | What each boss pays | `BOSS_MASTERY` in `src/sim/talents.ts` |
 
