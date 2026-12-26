@@ -171,7 +171,8 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
-import { HERO_HOOK, soloKeys } from '../ui/hero-hooks';
+import { HERO_HOOK, keyName, soloKeys } from '../ui/hero-hooks';
+import { WEATHER_LS_KEY, otherWeather, weatherFrom } from '../ui/weather-setting';
 import { paintKeyHints } from '../render/key-hints';
 import { invitedRoom, joinsUnasked } from '../net/invite-link';
 
@@ -1340,6 +1341,20 @@ function loadPace() {
     applyPace(openingPace(localStorage.getItem(PACE_LS_KEY), localStorage.getItem(FEATHERS_LS_KEY)));
     localStorage.setItem(PACE_LS_KEY, CONFIG.pace);
   } catch (_) { /* a hostile save reads as no save */ }
+}
+
+// Whether the weather is drawn, in single player and in a match.
+let weather = weatherFrom(null);
+
+/** Restores the weather the player last chose. A browser that keeps nothing reads as no choice. */
+function loadWeather() {
+  try { weather = weatherFrom(localStorage.getItem(WEATHER_LS_KEY)); } catch (_) { weather = weatherFrom(null); }
+}
+
+/** Turns the weather off or back on, and remembers it. */
+function switchWeather() {
+  weather = otherWeather(weather);
+  try { localStorage.setItem(WEATHER_LS_KEY, weather); } catch (_) {}
 }
 
 /** Steps one rung and remembers where it stopped. Clamped rather than wrapped:
@@ -4550,11 +4565,18 @@ function installInput() {
     if (appState !== 'controls') return;
     const r  = canvas.getBoundingClientRect();
     const cy = (e.clientY - r.top) * (CONFIG.canvasH / r.height);
-    CTRL_ACTIONS.forEach((action, i) => {
-      const rowY = 160 + i * 46;
-      if (cy >= rowY - 20 && cy < rowY + 26) { remapTarget = action.key; controlsSelection = i; }
-    });
+    pickControlsRow(cy);
   });
+}
+
+/** A click on the controls screen at height `cy`: a key to rebind, or the weather under the last of them. */
+function pickControlsRow(cy) {
+  const row = Math.floor((cy - controlsRowY(0) + 20) / 46);
+  if (row < 0 || row > CTRL_ACTIONS.length) return;
+  controlsSelection = row;
+  if (row < CTRL_ACTIONS.length) { remapTarget = CTRL_ACTIONS[row].key; return; }
+  remapTarget = null;
+  switchWeather();
 }
 
 // ── ENTITIES ──────────────────────────────────────────────────────────────────
@@ -12143,6 +12165,11 @@ function drawTiles() {
   tileOverlay.draw(ctx, loopT, waterPhase);
 }
 
+/** The air of the map, on its own clock, which stops with the run. */
+function drawWeather() {
+  if (weather === 'on') paintWeather(ctx, mapKind, airT, CONFIG.canvasW, CONFIG.canvasH - CONFIG.hudHeight, CONFIG.hudHeight);
+}
+
 function drawWizard() {
   const px = player.x, py = player.y + CONFIG.hudHeight, f = player.facing;
 
@@ -16288,6 +16315,9 @@ const CTRL_ACTIONS = [
   { label: 'PAUSE',      key: 'pause' }
 ];
 
+/** The middle of a row of the controls screen. The weather has the row after the last key. */
+const controlsRowY = (row) => 160 + row * 46;
+
 function drawControls(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0,0,CONFIG.canvasW,CONFIG.canvasH);
   _screenCrows(4, 0.038, 22);
@@ -16304,7 +16334,7 @@ function drawControls(t) {
   ctx.font = '17px "Courier New", monospace';
 
   CTRL_ACTIONS.forEach((action, i) => {
-    const ry = 160+i*46, isRemap = remapTarget === action.key, isSel = controlsSelection === i;
+    const ry = controlsRowY(i), isRemap = remapTarget === action.key, isSel = controlsSelection === i;
     if (isRemap) {
       ctx.fillStyle = 'rgba(255,255,50,0.09)'; ctx.fillRect(CONFIG.canvasW/2-210, ry-18, 420, 36);
       ctx.shadowColor = '#ffff33'; ctx.shadowBlur = 14;
@@ -16316,11 +16346,12 @@ function drawControls(t) {
         ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 8;
       }
       ctx.fillStyle = isSel ? '#39FF14' : '#1a7a08';
-      const kn = CONFIG.keys[action.key] === ' ' ? 'SPACE' : CONFIG.keys[action.key];
-      ctx.fillText(`  ${action.label.padEnd(12)}  [ ${kn} ]`, CONFIG.canvasW/2, ry);
+      ctx.fillText(`  ${action.label.padEnd(12)}  [ ${keyName(CONFIG.keys[action.key])} ]`, CONFIG.canvasW/2, ry);
     }
     ctx.shadowBlur = 0;
   });
+  ctx.fillStyle = controlsSelection === CTRL_ACTIONS.length ? '#39FF14' : '#1a7a08';
+  ctx.fillText(`  ${'WEATHER'.padEnd(12)}  [ ${weather.toUpperCase()} ]  CLICK TO SWITCH`, CONFIG.canvasW/2, controlsRowY(CTRL_ACTIONS.length));
 
   ctx.fillStyle = '#0d4d04'; ctx.font = '15px "Courier New", monospace';
   ctx.fillText('[B]  BACK', CONFIG.canvasW/2, CONFIG.canvasH-36);
@@ -16702,7 +16733,7 @@ function render(t) {
     // A net lies on the ground, so it goes down with the terrain and before
     // anything that walks over it. Blasts go over the bodies instead -- they
     // are in the air and half of what sells one is that it hides what it hit.
-    drawTiles(); paintWeather(ctx, mapKind, loopT, CONFIG.canvasW, CONFIG.canvasH - CONFIG.hudHeight, CONFIG.hudHeight);
+    drawTiles(); drawWeather();
     FORESHADOW.drawSkyTint(); drawMazeObjective(); drawNetMats();
     drawUltimateCast(); drawDetCord(); drawLeapFx(); drawFullAutoTrail();
     drawPickups(); drawFires(); drawEarthshatter(); drawVortex(); drawArrowRain();
@@ -16838,6 +16869,8 @@ function logTraceSummary(ts) {
 }
 
 let lastTs = 0, loopT = 0;
+// Seconds of weather: it stands still while the run is paused or another screen is up.
+let airT = 0;
 
 // ── MULTIPLAYER SCREEN ────────────────────────────────────────────────────────
 
@@ -16856,7 +16889,7 @@ let multiplayerSession = null;
 let invitedCode = null;
 
 function openMultiplayer() {
-  multiplayerSession = new MultiplayerSession(canvas, invitedCode, (cue) => playSound(MATCH_SOUNDS[cue]));
+  multiplayerSession = new MultiplayerSession(canvas, invitedCode, (cue) => playSound(MATCH_SOUNDS[cue]), weather);
   // Connecting is async; the screen draws its own connecting and failure states
   void multiplayerSession.open();
 }
@@ -17120,6 +17153,8 @@ function loop(ts) {
     let frameTime = (ts - lastTs) / 1000;
     lastTs = ts; loopT = ts / 1000;
     if (frameTime > 0.25) frameTime = 0.25;   // drop a huge gap (e.g. backgrounded tab)
+
+    if (GAME_VISIBLE_STATES.has(appState) && appState !== 'paused') airT += frameTime;
 
     if (ts - waterLastTs >= CONFIG.waterShimmerMs) { waterLastTs = ts; waterPhase = !waterPhase; }
 
@@ -17449,6 +17484,11 @@ export const devHooks = {
   // the protocol knows about actually has a panel to be picked from.
   charPanels: () => CHAR_PANELS,
   ctrlActions: () => CTRL_ACTIONS,
+  /** A click on the controls screen at height `cy`, and what a page load restores. */
+  pickControlsRow(cy) { pickControlsRow(cy); },
+  controlsRowY: (row) => controlsRowY(row),
+  remapTarget: () => remapTarget,
+  loadWeather() { loadWeather(); return weather; },
   sapperChargeCD: () => sapperChargeCD,
   // Barrage and shot run off the same startCharge/keydown edges the archer's
   // secondary and the wizard's blink do, so headless tests drive them
@@ -17816,7 +17856,7 @@ export const devHooks = {
     const draws = {
       commander: drawCommander, crowFalls: drawCrowFalls, arrows: drawArrows, hostileBolts: drawHostileBolts,
       sapperShots: drawSapperShots, heldMarkers: drawHeldMarkers, player: drawPlayer,
-      foes: drawFoes, particles: drawParticles,
+      foes: drawFoes, particles: drawParticles, weather: drawWeather,
       frozenPlayer: drawPlayerFrozenOverlay, poisonedPlayer: drawPlayerPoisonOverlay,
     };
     const held = ctx;
@@ -17864,6 +17904,7 @@ export function boot() {
   // and then the ?pace= override on top, in that order, so a query string still
   // beats a save. applyPace is plain assignment, so re-running is safe.
   loadPace();
+  loadWeather();
   applyPace(query.get('pace') ?? CONFIG.pace);
 
   canvas = document.getElementById('game');

@@ -541,3 +541,6 @@ is used. A step goes when all its keys are used, or 5 s after the last new one.
 
 The special and the ultimate share **F** and a right click, and that pair is
 hardcoded rather than remappable.
+
+The controls screen has one row that is not a key: **WEATHER**, on or off, for
+single player and matches. The browser remembers it.
