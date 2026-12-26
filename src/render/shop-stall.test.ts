@@ -8,7 +8,8 @@ import { CHARACTERS } from '../net/protocol';
 import type { ShopTarget } from '../ui/shop-view';
 import { heroBox } from './characters';
 import { BUBBLE, CARD, CELL, CHEST, CONTROLS, FEET, HERO_SCALE, MAT, SIGN, STALL_H, STALL_W, middle, slotRect, tagRect, type Rect } from './shop-layout';
-import { SMALLEST_WORDS, paintStall, stallTargetAt } from './shop-stall';
+import { paintShopRoom } from './shop-room';
+import { SMALLEST_WORDS, paintHeroSign, paintStall, stallTargetAt } from './shop-stall';
 import { stallView, type StallChange } from './shop-testkit';
 
 interface Word { readonly text: string; readonly x: number; readonly y: number; readonly size: number }
@@ -67,6 +68,22 @@ describe('the hero on the mat', () => {
   it('has whole canvas pixels, and a mat that ends before the chest', () => {
     expect(Number.isInteger(HERO_SCALE * CELL)).toBe(true);
     expect(overlap(MAT, CHEST)).toBe(false);
+  });
+});
+
+describe('the parts another screen of the room uses', () => {
+  it('are a hero sign with nothing but the name on it', () => {
+    paintHeroSign(recorder(), 'wizard');
+    expect(texts(inside(words, SIGN))).toBe('WIZARD');
+    expect(words).toHaveLength(1);
+  });
+
+  it('are a bare room that is painted once', () => {
+    paintShopRoom(recorder());
+    canvases = 0;
+    paintShopRoom(recorder());
+    expect(canvases).toBe(0);
+    expect(words).toHaveLength(0);
   });
 });
 

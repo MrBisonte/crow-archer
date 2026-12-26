@@ -53,6 +53,22 @@ describe('the merchant', () => {
     fits(lines(poorer));
   });
 
+  it('gives the reason for a reset she refuses, then goes back to the item', () => {
+    const moment = { kind: 'refused', at: 10 } as const;
+    const nothing = stallView('archer', { reset: 'nothingToReset', moment }), poor = stallView('archer', { reset: 'tooPoor', moment });
+    expect(speech(nothing, 10.1)).toMatch(/bought nothing/);
+    expect(speech(poor, 10.1)).toContain('10 feathers');
+    for (const view of [nothing, poor]) {
+      fits(lines(view, 10.1));
+      expect(speech(view, 10.1 + WORD_SECS)).toBe(itemLine('hp', 'archer'));
+    }
+  });
+
+  it('gives the reason of the item when it is the item she refuses', () => {
+    const view = stallView('knight', { feathers: 3, reset: 'nothingToReset', moment: { kind: 'refused', at: 10 } });
+    expect(speech(view, 10.1)).toContain('5 more');
+  });
+
   it('speaks of the thing the hero sees', () => {
     const differs = (id: ShopRowId, a: 'archer' | 'wizard', b: 'ranger' | 'sapper'): void => expect(itemLine(id, a)).not.toBe(itemLine(id, b));
     differs('tools', 'archer', 'ranger');
