@@ -63,7 +63,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r27 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 picked the storm size cut e6d378b picked the lobby chime 424701f |
+| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 picked the storm size cut e6d378b picked the lobby chime 424701f merged master 644c707 |
 | `Player experience` | `refactor/storm-by-size` | Tell a storm from other blasts by its size | `finished` | `e6d378b` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. |
 | `Player experience` | `feat/lobby-join-sound` | A chime when a player comes into the room | `finished` | `424701f` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. Alex heard the chime. |
 
@@ -147,6 +147,9 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #67, #68 and #69** (`711481d`, `e127dd1`, `644c707`): the repo watch's
+  updates. Lockfile security bumps, workflow actions on their current majors, and
+  vitest 5.1.2. Merged into round 27 on 2026-12-26.
 - **PR #66** (`a00c5a0`): round 26, the match sounds round. Sounds in a match,
   the hero's keys in the lobby, recordings a player agrees to publish, blast
   sizes, siege bosses for the hero, two bounties, and bosses that are harder to
