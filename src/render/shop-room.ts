@@ -7,7 +7,7 @@ import { GOLD, tonesOf, type Form } from './lit-form';
 import { mixHex } from './pixel-grid';
 import { spriteCanvas } from './pixel-sprite';
 import { ball, block, drawnForm, frontOf, placed } from './shop-items';
-import { BOARDS, CASE, COUNTER_Y, FRONT, KEEPER, LAMP, STALL_H, STALL_W, FEET, type Rect } from './shop-layout';
+import { BOARDS, CASE, CELL, COUNTER_Y, FRONT, KEEPER, LAMP, STALL_H, STALL_W, FEET, type Rect } from './shop-layout';
 import { fillRuns, stamps } from './stamps';
 import { hash01, latticeSeed } from './tile-kit';
 
@@ -206,7 +206,7 @@ function paintLantern(g: Ctx): void {
   g.drawImage(canvas, LAMP.x - LANTERN_SIDE / 2, LAMP.y - LANTERN_SIDE / 2);
 }
 
-/** The wall and the floor, bare. */
+/** The wall and the floor. */
 function paintShell(g: Ctx): void {
   paintPlanks(g, { x: 0, y: 0, w: STALL_W, h: FLOOR_Y }, { tall: 12, base: '#2A1E26', seed: 1 });
   paintFloor(g);
@@ -255,10 +255,18 @@ export const lightCanvas = (flicker: number): HTMLCanvasElement =>
     fillRuns(g, w, h, (x, y) => lightAt(x, y, FLICKERS[flicker] ?? 1));
   });
 
-/** The bare end of the room at one step of the flicker, lit: the wall the talents hang on. */
-export const litWallCanvas = (flicker: number): HTMLCanvasElement =>
-  stamps.get(`stall|wall|${flicker}`, STALL_W, STALL_H, (g) => {
-    paintShell(g);
-    g.globalCompositeOperation = 'multiply';
-    g.drawImage(lightCanvas(flicker), 0, 0);
-  });
+/** The bare room: wall and floor in a light that stands still, since no lamp hangs there. */
+const bareRoomCanvas = (): HTMLCanvasElement => stamps.get('stall|bare', STALL_W, STALL_H, (g) => {
+  paintShell(g);
+  g.globalCompositeOperation = 'multiply';
+  g.drawImage(lightCanvas(FLICKERS.indexOf(1)), 0, 0);
+  g.globalCompositeOperation = 'source-over';
+});
+
+/** Draws the merchant's room with no stall in it over the whole canvas, for another screen of the same room. */
+export function paintShopRoom(ctx: Ctx): void {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bareRoomCanvas(), 0, 0, STALL_W * CELL, STALL_H * CELL);
+  ctx.restore();
+}

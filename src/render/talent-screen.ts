@@ -14,9 +14,9 @@
 
 import type { TalentNode, TalentTarget, TalentView } from '../ui/talent-view';
 import { drawCharacter, heroBox } from './characters';
-import { HERO_SCALE, STALL_H, STALL_W } from './shop-layout';
-import { flickerAt, litWallCanvas } from './shop-room';
-import { PARCHMENT, WOODEN, type Board } from './shop-stall';
+import { HERO_SCALE, NEXT_HERO, PREV_HERO, SIGN, STALL_W, middle } from './shop-layout';
+import { paintShopRoom } from './shop-room';
+import { PARCHMENT, WOODEN, paintHeroSign, type Board } from './shop-stall';
 import { paintTalentSigil } from './talent-sigil-paint';
 
 /** How many cells wide the screen is, whatever the canvas measures. */
@@ -40,7 +40,6 @@ const CARD = { w: 94, h: 45 };
 const TREE = { x: 124, right: 318, top: 52, pitch: 58 };
 const PATH = { x: 330, w: 104, top: 52, pitch: 45, h: 37 };
 const RITE: Box = { x: TREE.x, y: 226, w: TREE.right - TREE.x, h: 24 };
-const PLATE: Box = { x: 8, y: 8, w: 108, h: 34 };
 const NOTE: Box = { x: 8, y: 52, w: 108, h: 106 };
 
 /** Where each part of the screen sits. */
@@ -56,8 +55,8 @@ export function talentLayout(nodes: readonly Pick<TalentNode, 'place'>[]): Talen
         y: TREE.top + (node.place - 1) * TREE.pitch, ...CARD,
       };
     }),
-    heroBack: { x: PLATE.x, y: PLATE.y, w: 22, h: 20 },
-    heroNext: { x: PLATE.x + PLATE.w - 22, y: PLATE.y, w: 22, h: 20 },
+    heroBack: PREV_HERO,
+    heroNext: NEXT_HERO,
     upgrades: { x: TREE.x, y: 8, w: 94, h: 18 },
     reset: { x: 8, y: 252, w: 108, h: 16 },
     back: { x: PATH.x, y: 252, w: PATH.w, h: 16 },
@@ -104,7 +103,7 @@ export function paintTalentScreen(ctx: CanvasRenderingContext2D, p: TalentPaint)
   const pen = penOf(ctx), at = talentLayout(p.view.nodes);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(litWallCanvas(flickerAt(p.secs)), 0, 0, COLS * pen.cell, STALL_H * pen.cell);
+  paintShopRoom(ctx);
   paintHeroSide(pen, p);
   paintPicked(pen, p);
   paintTabs(pen, p.view, at);
@@ -162,10 +161,14 @@ const FEET_Y = 241;
 
 /** The name plate with the purse, and the hero standing under the card. */
 function paintHeroSide(pen: Pen, { view, secs }: TalentPaint): void {
-  wood(pen, PLATE);
-  const mid = PLATE.x + PLATE.w / 2, name = view.hero.toUpperCase();
-  pen.write(view.visit === 'ceremony' ? name : `◄ ${name} ►`, mid, PLATE.y + 12, 11, GOLD);
-  pen.write(`${view.purse} mastery to spend`, mid, PLATE.y + 25, 7, PALE_WORD);
+  const mid = middle(SIGN).x;
+  if (view.visit === 'shop') paintHeroSign(pen.ctx, view.hero);
+  else {
+    // A ceremony is one hero's, so its sign has no arrows.
+    wood(pen, SIGN);
+    pen.write(view.hero.toUpperCase(), mid, SIGN.y + 12, 11, GOLD);
+  }
+  pen.write(`${view.purse} mastery to spend`, mid, SIGN.y + 27, 7, PALE_WORD);
   const { ctx, cell } = pen, { cy, ry } = heroBox(view.hero);
   ctx.save();
   ctx.translate(Math.round(mid * cell), Math.round(FEET_Y * cell));

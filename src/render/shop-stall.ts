@@ -105,13 +105,17 @@ function arrow(ctx: Ctx, x: number, y: number, way: -1 | 1): void {
   for (let i = 0; i < 6; i++) box(ctx, x + way * (3 - i) - 0.5, y - 0.5 - i, 1, i * 2 + 1, GOLD_WORD);
 }
 
-/** The hero's name between the two arrows, and the purse. */
-function paintSign(ctx: Ctx, view: ShopView): void {
-  const { x } = middle(SIGN);
+/** The wooden sign with the hero's name between the two arrows. The line under the name is left free for a purse. */
+export function paintHeroSign(ctx: Ctx, hero: CharacterKind): void {
   panel(ctx, SIGN, WOODEN);
   for (const [at, way] of [[PREV_HERO, -1], [NEXT_HERO, 1]] as const) arrow(ctx, middle(at).x, middle(at).y, way);
-  say(ctx, view.hero.toUpperCase(), x, SIGN.y + 12, 44, GOLD_WORD);
-  price(ctx, `${view.feathers} feathers`, x, SIGN.y + 27, SMALLEST_WORDS, PAPER_LIT);
+  say(ctx, hero.toUpperCase(), middle(SIGN).x, SIGN.y + 12, 44, GOLD_WORD);
+}
+
+/** The hero's sign with the feathers in the purse. */
+function paintSign(ctx: Ctx, view: ShopView): void {
+  paintHeroSign(ctx, view.hero);
+  price(ctx, `${view.feathers} feathers`, middle(SIGN).x, SIGN.y + 27, SMALLEST_WORDS, PAPER_LIT);
 }
 
 /** What the player can do about the picked row. */

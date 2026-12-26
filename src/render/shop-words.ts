@@ -72,8 +72,21 @@ function momentLine(view: ShopView, now: number): string | null {
     case 'arrived': return GREETING[view.hero];
     case 'bought': return fresh(moment, now) ? 'It is yours now. It knows.' : null;
     case 'reset': return fresh(moment, now) ? 'All mine again. Choose better.' : null;
-    // The reason the row gives is the answer to a refusal.
-    case 'refused': return null;
+    case 'refused': return fresh(moment, now) ? refusal(view) : null;
+  }
+}
+
+/**
+ * Why a press was refused, null when the picked row gives the reason itself. A
+ * row that can be bought refuses nothing, so there it was the reset.
+ */
+function refusal({ rows, cursor, reset, resetCost }: ShopView): string | null {
+  if (rows[cursor]?.state !== 'open') return null;
+  switch (reset) {
+    case 'nothingToReset': return 'You bought nothing. I owe you nothing.';
+    case 'tooPoor': return `I take ${resetCost} feathers for that.`;
+    case 'open':
+    case 'armed': return null;
   }
 }
 
