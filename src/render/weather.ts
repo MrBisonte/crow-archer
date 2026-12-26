@@ -13,6 +13,7 @@ import { memoBy } from './paint-kit';
 import type { PixelGrid } from './pixel-grid';
 import { posedCanvas, TRUE_COLOURS } from './posed-canvas';
 import { clamp01 } from './stamps';
+import { hash01, latticeSeed } from './tile-kit';
 
 const TAU = Math.PI * 2;
 
@@ -93,31 +94,25 @@ const FADE = 0.15;
 /** The share of its fall that is over when it comes to rest. The rest of its life it lies still. */
 const LANDED = 0.8;
 
-/** A figure from 0 to 1 that is the same every time for the same three numbers. */
-function roll(i: number, life: number, salt: number): number {
-  const v = Math.sin(i * 127.1 + life * 311.7 + salt * 74.7) * 43758.5453;
-  return v - Math.floor(v);
-}
-
 /** Every fleck over a `w` by `h` arena at `t` seconds. */
 export function flecksAt(kind: MapKind, t: number, w: number, h: number): Fleck[] {
   const air = AIR[kind], falls = air.lift.to === 0;
   return Array.from({ length: air.count }, (_, i) => {
     const clock = t / air.secs + i / air.count;
-    const life = Math.floor(clock), age = clock - life;
+    const life = Math.floor(clock), age = clock - life, seed = latticeSeed(i, life);
     const gone = falls ? Math.min(1, age / LANDED) : age;
     // On the ground, and how far through its rest there.
     const rest = falls ? clamp01((age - LANDED) / (1 - LANDED)) : 0;
     const shape = rest > 0 && air.lands ? air.lands : air.shape, frames = SHAPES[shape].length;
-    const swing = Math.sin(gone * TAU * 1.5 + roll(i, life, 3) * TAU) * air.sway;
+    const swing = Math.sin(gone * TAU * 1.5 + hash01(seed, 3) * TAU) * air.sway;
     return {
-      x: wrap(roll(i, life, 1) * w + air.drift.x * gone + swing, w),
-      y: wrap(roll(i, life, 2) * h + air.drift.y * gone, h),
+      x: wrap(hash01(seed, 1) * w + air.drift.x * gone + swing, w),
+      y: wrap(hash01(seed, 2) * h + air.drift.y * gone, h),
       lift: air.lift.from + (air.lift.to - air.lift.from) * gone,
       alpha: air.alpha * clamp01(Math.min(age, 1 - age) / FADE),
       shape,
       frame: shape === air.lands ? Math.min(frames - 1, Math.floor(rest * frames)) : Math.floor(gone * 14 + i) % frames,
-      tone: Math.floor(roll(i, life, 4) * air.tones.length),
+      tone: Math.floor(hash01(seed, 4) * air.tones.length),
     };
   });
 }

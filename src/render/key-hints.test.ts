@@ -73,6 +73,11 @@ describe('the key hints on screen', () => {
     expect(says('ranger')).toEqual(['HOLD', 'Q', 'NET']);
   });
 
+  it('names the space bar, which has no letter to show', () => {
+    const space = { snipe: ' ', net: ' ' };
+    expect([soloKeys('ranger', space).third.key, soloKeys('knight', space).third.key]).toEqual(['SPACE', 'SPACE']);
+  });
+
   it('stays on the arena for every hero, step and corner', () => {
     for (const hero of CHARACTERS) {
       for (const step of [0, 1, 2]) {

@@ -55,10 +55,9 @@ describe('the weather', () => {
 
   it('brings leaves and dust down to the ground, where they lie still', () => {
     for (const kind of ['forest', 'cavern'] as const) {
-      const { secs, count } = AIR[kind];
+      const { secs } = AIR[kind];
       // The first fleck, late in its life.
       const [a, b] = [0.85, 0.95].map((age) => flecksAt(kind, secs * age, W, H)[0]!);
-      expect(count).toBeGreaterThan(0);
       expect(a!.lift).toBe(0);
       expect([b!.x, b!.y, b!.frame]).toEqual([a!.x, a!.y, a!.frame]);
     }

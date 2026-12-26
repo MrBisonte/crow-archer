@@ -143,12 +143,8 @@ const TRAILS: readonly BladeTrail[] = [
 /**
  * How far a tail falls inward over its length, as a fraction of its radius.
  *
- * The first render of this drew each trail as a true arc, and three arcs at
- * three fixed radii is three concentric rings: it read as a dial, not as a
- * weapon. Letting each tail drop inward behind its leading edge makes them
- * spiral and cross, which is the difference between "circles" and "vortex".
- * The trails still start on their own radius, so the spacing that keeps the
- * outermost clear of the reach circle is unaffected.
+ * A true arc at a fixed radius reads as a dial. A tail that drops inward
+ * behind its leading edge spirals and crosses the others, which is a vortex.
  */
 const TRAIL_SPIRAL = 0.22;
 
@@ -182,8 +178,7 @@ function paintTrails(ctx: CanvasRenderingContext2D, p: WhirlwindPose, spin: numb
   }
 }
 
-/** Turns per second. Matches the `loopT * 9` rad/s the inline version span at,
- * which is a speed that had already been looked at. */
+/** Turns per second. */
 const SPIN_HZ = 1.45;
 
 /** The second pass runs slower and dimmer, which gives the spin depth. */
@@ -191,8 +186,7 @@ const GHOST_RATE = 0.58;
 const GHOST_ALPHA = 0.36;
 
 /** How fast it arrives and how slowly it leaves, as fractions of `age`. The
- * tail matches the 0.4 s fade the inline version had; the head is new, and
- * short, because a skill should land rather than dissolve into place. */
+ * head is short, because a skill should land rather than dissolve into place. */
 const RAMP_IN = 0.045;
 const RAMP_OUT = 0.13;
 
@@ -321,10 +315,6 @@ export interface ChargeTelegraphPose {
  * line to the mark it will end on. Saves and restores the context. Call it
  * *outside* the knight's `scale(facing, 1)`, before the body, so it sits
  * behind him.
- *
- * Moved here out of `game.js` (`drawKnightChargeReach`,
- * `drawKnightChargeTravel`) so the multiplayer view can draw the same promise.
- * The reach is still the sim's: nothing below states a radius or an arc.
  */
 export function paintChargeTelegraph(ctx: CanvasRenderingContext2D, p: ChargeTelegraphPose): void {
   ctx.save();
@@ -430,9 +420,8 @@ export interface ChargeDashPose {
   /**
    * 0 the instant the arc lands its hits, 1 just before the next tick.
    *
-   * One blade crossing per damage tick. The inline version crossed three times
-   * over the dash while the sim ticked seven and a half times, so the swings a
-   * player watched had nothing to do with the swings that killed things.
+   * One blade crossing per damage tick, so the swings on screen are the swings
+   * that land.
    */
   readonly tick: number;
 }
@@ -486,11 +475,9 @@ const SMEAR_ALPHA = 0.72;
 /**
  * How much of the arc the slash smears over, as a fraction of the whole.
  *
- * The blade crosses the wedge once per 0.2 s damage tick, which is 5 Hz — far
- * too fast for an eye to resolve an instant. Drawing the instant is what the
- * inline version did, and a straight radial bar at that speed is a laser: the
- * first render of this came back with a lightsaber in it. What an eye actually
- * gets at 5 Hz is the smear, so the smear is what is drawn.
+ * The blade crosses the wedge once per 0.2 s damage tick, which is 5 Hz: too
+ * fast for an eye to resolve an instant. What it gets is the smear, so the
+ * smear is what is drawn.
  */
 const SLASH_SPAN = 0.6;
 

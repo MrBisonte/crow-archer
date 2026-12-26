@@ -102,7 +102,7 @@ export function drawCharacter(
   ctx.restore();
   // The halo goes on last so it reads as a shell around the body, not a ring
   // the body is standing in.
-  if (v.shielded) paintShieldHalo(ctx, loopT, look);
+  if (v.shielded) paintHalo(ctx, 0, look.haloY, look.haloR, loopT);
   ctx.restore();
 }
 
@@ -332,15 +332,6 @@ function paintContactShadow(ctx: CanvasRenderingContext2D, look: Silhouette): vo
   ctx.beginPath();
   ctx.ellipse(0, look.shadowY, look.shadowRX, look.shadowRY, 0, 0, Math.PI * 2);
   ctx.fill();
-}
-
-/**
- * Amber halo, same pulse for all three. The legacy game gave it to the archer
- * and wizard only, which made a shielded knight indistinguishable from one
- * about to die — a gap, so the knight gets one too.
- */
-function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Silhouette): void {
-  paintHalo(ctx, 0, look.haloY, look.haloR, loopT);
 }
 
 // ---------------------------------------------------------------------------

@@ -121,7 +121,7 @@ export function hazePoints(box: BodyBox, beat: number): Pt[] {
   for (let y = -Math.ceil(box.ry / 2); y <= box.ry / 2; y++)
     for (let x = -Math.ceil(box.rx / 2); x <= box.rx / 2; x++) {
       const d = Math.hypot((x * 2) / box.rx, (y * 2) / box.ry);
-      if (d > 1 || (x + y + beat) % 2 !== 0 || (d > 0.75 && (x - y) % 4 !== 0)) continue;
+      if (d > 1 || (x + y + beat) % 2 !== 0 || (d > 0.75 && (x - y + beat) % 4 !== 0)) continue;
       out.push({ x: x * 2, y: box.cy + y * 2 });
     }
   return out;

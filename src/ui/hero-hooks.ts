@@ -32,6 +32,9 @@ const SECOND_WEAPON: Record<Secondary['kind'], string> = {
   whirlwind: 'SPIN',
 };
 
+/** What to call a bound key on screen: the space bar is stored as a blank, which would show as nothing. */
+export const keyName = (bound: string): string => (bound === ' ' ? 'SPACE' : bound);
+
 /** What a hero's right button and third ability do in single player, and the key of the third. */
 export interface SoloKeys {
   readonly special: string;
@@ -47,8 +50,8 @@ export function soloKeys(hero: CharacterKind, bound: { readonly snipe: string; r
   return {
     special: SECOND_WEAPON[secondaryWeapon(hero, 'deathmatch').kind] || 'FAN OF BOMBS',
     third: hero === 'ranger'
-      ? { how: 'HOLD', name: 'NET', key: bound.net.toUpperCase() }
-      : { ...MATCH_KEYS[hero].shift, key: bound.snipe.toUpperCase() },
+      ? { how: 'HOLD', name: 'NET', key: keyName(bound.net).toUpperCase() }
+      : { ...MATCH_KEYS[hero].shift, key: keyName(bound.snipe).toUpperCase() },
   };
 }
 

@@ -71,4 +71,12 @@ describe('ice and poison', () => {
       for (const p of hazePoints(box, beat)) expect(((p.x / 12) ** 2) + (((p.y + 8) / 20) ** 2)).toBeLessThanOrEqual(1);
     expect(hazePoints(box, 0)).not.toEqual(hazePoints(box, 1));
   });
+
+  it('poison reaches the edge of the body on both of its beats', () => {
+    for (const box of [{ cy: 0, rx: 13, ry: 25 }, { cy: -8, rx: 12, ry: 20 }]) {
+      const [a, b] = [0, 1].map((beat) => hazePoints(box, beat).filter((p) => Math.hypot(p.x / box.rx, (p.y - box.cy) / box.ry) > 0.75).length);
+      expect(b).toBeGreaterThan(a! / 2);
+      expect(a).toBeGreaterThan(b! / 2);
+    }
+  });
 });
