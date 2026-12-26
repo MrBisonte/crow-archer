@@ -62,6 +62,7 @@ describe('shots in flight', () => {
   it('keeps the light up and to the left whatever way an arrow points', () => {
     // Every lit cell of steel, over all headings: more of them face up-left of the head's middle than away from it.
     const lit = new Set([STEEL[4], STEEL[5]]), dark = new Set([STEEL[0], STEEL[1]]);
+    let checked = 0;
     for (let step = 0; step < AIM_STEPS; step++) {
       const head = cells(flightGrid('javelin', TINT, step, 0)).filter((k) => (STEEL as readonly string[]).includes(k.c));
       const a = (step * Math.PI * 2) / AIM_STEPS;
@@ -70,8 +71,12 @@ describe('shots in flight', () => {
         const of = ahead.filter((k) => set.has(k.c)).map(({ x, y }) => x * 0.63 + y * 0.78);
         return of.reduce((s, n) => s + n, 0) / Math.max(1, of.length);
       };
-      if (ahead.some((k) => lit.has(k.c)) && ahead.some((k) => dark.has(k.c))) expect(mean(lit), `step ${step}`).toBeLessThan(mean(dark));
+      // Pointing along the light, both faces of the head take it alike and there is nothing to compare.
+      if (!ahead.some((k) => lit.has(k.c)) || !ahead.some((k) => dark.has(k.c))) continue;
+      checked++;
+      expect(mean(lit), `step ${step}`).toBeLessThan(mean(dark));
     }
+    expect(checked, 'headings with both a lit and a dark face').toBeGreaterThan(AIM_STEPS / 2);
   });
 
   it('draws a longer streak the more a shot can pass through', () => {

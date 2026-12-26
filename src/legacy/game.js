@@ -13134,11 +13134,11 @@ function drawBarrageBombs() {
     paintBomb(ctx, b.x, b.y + CONFIG.hudHeight, { body: 'iron-ball', angle: 0, fuseLeft: null }, loopT);
 }
 
-/** The sapper's shift shot: a short bright dart, since it flies straight and
+/** The sapper's shift shot: a small rocket, since it flies straight and
  *  is gone the instant it touches anything. */
 function drawSapperShots() {
   for (const s of sapperShots)
-    paintFlight(ctx, s.x, s.y + CONFIG.hudHeight - shotLift(s), { flight: 'dart', tint: '#FF9A1A', angle: shotHeading(s) }, loopT);
+    paintFlight(ctx, s.x, s.y + CONFIG.hudHeight - shotLift(s), { flight: 'dart', angle: shotHeading(s) }, loopT);
 }
 
 /**
@@ -13701,15 +13701,15 @@ function drawSoldier(s) {
 }
 
 /**
- * Every hostile bolt in flight: a barbed shard oriented along its flight,
+ * Every hostile bolt in flight: a cut crystal that points along its flight,
  * purple for the dark archer's, icy blue for a freezing one.
  */
 function drawHostileBolts() {
   for (const b of hostileBolts) {
     const y = b.y + CONFIG.hudHeight - shotLift(b);
-    // A lobbed bomb is round and pulses: it threatens an area once it lands,
-    // not a line, so it should not read as aimed.
-    if (b.blastRadius > 0) paintFlight(ctx, b.x, y, { flight: 'lob', tint: '#FF8020', angle: 0 }, loopT);
+    // A lobbed bomb is round and burns upward: it threatens an area once it
+    // lands, not a line, so it should not read as aimed.
+    if (b.blastRadius > 0) paintFlight(ctx, b.x, y, { flight: 'lob', angle: 0 }, loopT);
     else paintFlight(ctx, b.x, y, { flight: 'shard', tint: b.freezeSecs > 0 ? '#40D0F0' : '#B040E0', angle: shotHeading(b) }, loopT);
   }
 }

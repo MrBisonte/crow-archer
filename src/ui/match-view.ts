@@ -38,8 +38,7 @@ import { motionSince } from '../render/foes/boss-pose';
 import { archerWorldShoulder } from '../render/heroes/archer';
 import { throwAttack } from '../render/heroes/sapper';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
-import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
-import { paintFlight } from '../render/flight-art';
+import { drawCrow, drawPickup, drawShot, drawShotFlame, type ShotFlavour, type ShotVisual } from '../render/entities';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
@@ -687,16 +686,9 @@ export class MatchView {
       Math.cos(wire.aim) * FIGURES.ARROW_SPEED, Math.sin(wire.aim) * FIGURES.ARROW_SPEED, height, secs,
     );
     const y = e.y - liftAt(height, secs);
-    // Under rather than over, so the shot itself stays the readable part and
-    // the fire is what makes it unmistakable at a glance.
-    if (wire.fiery) paintFlight(this.#ctx, e.x, y + HUD_HEIGHT, { flight: 'flame', angle }, loopT);
-    drawShot(
-      this.#ctx,
-      { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
-        fuse: wire.fuse },
-      loopT,
-      HUD_HEIGHT,
-    );
+    const shot: ShotVisual = { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team, fuse: wire.fuse };
+    if (wire.fiery) drawShotFlame(this.#ctx, shot, loopT, HUD_HEIGHT);
+    drawShot(this.#ctx, shot, loopT, HUD_HEIGHT);
   }
 
   #drawDrop(e: EntitySnapshot, loopT: number): void {

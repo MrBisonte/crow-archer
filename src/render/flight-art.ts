@@ -3,9 +3,10 @@
  * the enemy's bolts.
  *
  * Each look is a form, along the heading and across it, lit by its shape
- * (`lit-form.ts`). It is baked once per heading and frame, outlined, and kept: the heading is snapped
- * to {@link AIM_STEPS} directions, because a cache keyed on a float leaks. One
- * cell is one canvas pixel, the scale of the bodies that loose them.
+ * (`lit-form.ts`). It is baked once per heading and frame, outlined, and kept:
+ * the heading is snapped to {@link AIM_STEPS} directions, because a cache keyed
+ * on a float leaks. One cell is one canvas pixel, the scale of the bodies that
+ * loose them.
  *
  * Single player and a match draw from here, so a shot looks the same in both.
  */
@@ -47,7 +48,7 @@ const FEATHER: Tones = ['#3A3440', '#6E6670', '#A49C9C', '#D4CCC0', '#F2ECDC', '
 
 // ── Parts ────────────────────────────────────────────────────────────────────
 
-/** A mote `r` cells across its middle at (`cu`, `cv`). */
+/** Whether a cell is in the round mote of radius `r` at (`cu`, `cv`). */
 const mote = (u: number, v: number, cu: number, cv: number, r: number): boolean => Math.hypot(u - cu, v - cv) < r;
 
 /** A broad head from `at` to `at + len`: two ground faces that meet in a ridge, and barbs that sweep back. */
@@ -72,12 +73,12 @@ const wound = (u: number, v: number, r: number, tones: Tones): ReturnType<Form> 
 // ── Shots ────────────────────────────────────────────────────────────────────
 
 /** An arrow 35 cells long: `head` and `feather` carry the colours that name it. */
-function arrowForm(head: Tones, feather: Tones, band: Tones, shaft: Tones = WOOD): Form {
+function arrowForm(head: Tones, feather: Tones, band: Tones): Form {
   return (u, v) =>
     broadhead(u, v, 8, 10, 4.6, head)
     ?? (u > 3 && u < 7 ? wound(u, v, 2.1, band) : null)
     ?? vanes(u, v, -5, 9, 4.4, feather, band)
-    ?? (u > -17 && u < 9 && Math.abs(v) < 1.5 ? { height: bar(v, 1.5) + 0.6, tones: u < -15 ? band : shaft } : null);
+    ?? (u > -17 && u < 9 && Math.abs(v) < 1.5 ? { height: bar(v, 1.5) + 0.6, tones: u < -15 ? band : WOOD } : null);
 }
 
 const arrow = (head: Tones, feather: Tones, band: Tones): Look['shape'] => {

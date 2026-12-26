@@ -121,7 +121,21 @@ export function drawShot(
   ctx.restore();
 }
 
-/** The arrow. Its head is gold for everyone; the feathers are the firing side's colour, so an incoming one can be read. */
+/** How far above a bomb's middle its flame is hung, so the fire stands on it and not under it. */
+const FLAME_LIFT = 12;
+
+/**
+ * The fire on a burning shot. Drawn before the shot, so the shot itself stays
+ * the readable part and the fire is what makes it unmistakable at a glance. It
+ * streams back from what flies, and stands up on what is thrown to lie on the
+ * ground, whose heading says nothing once it rests.
+ */
+export function drawShotFlame(ctx: CanvasRenderingContext2D, v: ShotVisual, loopT: number, hudHeight: number): void {
+  const lies = v.flavour === 'dynamite' || v.flavour === 'satchel';
+  paintFlight(ctx, v.x, v.y + hudHeight - (lies ? FLAME_LIFT : 0), { flight: 'flame', angle: lies ? Math.PI / 2 : v.angle }, loopT);
+}
+
+/** The arrow. Its head is steel for everyone; the feathers are the firing side's colour, so an incoming one can be read. */
 function paintArrow(ctx: CanvasRenderingContext2D, v: ShotVisual, loopT: number): void {
   paintFlight(ctx, 0, 0, { flight: 'teamArrow', tint: TEAM_TINT[v.team], angle: v.angle }, loopT);
 }

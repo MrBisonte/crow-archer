@@ -62,7 +62,7 @@ you into the integration branch yet. Merger maintains that column, not you.
 
 | Session | Branch | Task | Status | Head | Base | In r28 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-28` | Open the round; its first item waits on Alex | `started` | `see tip` | current | n/a | 2026-12-26 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `57aff04` (PR #72). Feature branches merge here, never to `origin`. opened round 28 picked the simplex-noise update of PR #70, 5f31aeb pickups, ground bombs and shots as pixel art; the light behind a pickup waits for a pick shots, bombs, pickups and fire patches lit by their shape; pixel glow chosen for pickups |
+| `Merger` | `integration/round-28` | Open the round; its first item waits on Alex | `started` | `see tip` | current | n/a | 2026-12-26 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `57aff04` (PR #72). Feature branches merge here, never to `origin`. opened round 28 picked the simplex-noise update of PR #70, 5f31aeb pickups, ground bombs and shots as pixel art; the light behind a pickup waits for a pick shots, bombs, pickups and fire patches lit by their shape; pixel glow chosen for pickups review of round 28: fire stands up on a burning bomb in a match |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.

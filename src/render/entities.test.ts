@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   drawCrow,
   drawPickup,
-  drawShot,
+  drawShot, drawShotFlame,
   type PickupKind,
   type ShotFlavour,
   type ShotVisual,
@@ -164,6 +164,17 @@ describe('drawShot', () => {
         for (const args of callsOf(rec, name))
           for (const n of args) if (typeof n === 'number') expect(Number.isInteger(n), `${flavour} ${name} ${n}`).toBe(true);
     }
+  });
+
+  it('streams the fire of a burning shot along its flight, and stands it up on a bomb', () => {
+    const flame = (flavour: ShotVisual['flavour'], angle: number): unknown => {
+      const rec = fakeContext();
+      drawShotFlame(rec.ctx, shot({ flavour, angle }), 0, 32);
+      expect(blitsOf(rec), flavour).toHaveLength(1);
+      return blitsOf(rec);
+    };
+    for (const flavour of ['arrow', 'bolt', 'shock'] as const) expect(flame(flavour, 0), flavour).not.toEqual(flame(flavour, 2));
+    for (const flavour of ['dynamite', 'satchel'] as const) expect(flame(flavour, 0), flavour).toEqual(flame(flavour, 2));
   });
 
   it('paints the two sides apart, so you can tell whose shot is coming at you', () => {
