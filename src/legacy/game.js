@@ -418,10 +418,12 @@ const CONFIG = {
   fireSkeletonBlastRadius: 50, fireSkeletonBlastDamage: 1,
 
   // Ice skeleton: same movement, plus a shot on a timer aimed at wherever
-  // the player is right now. A hit chips 1 HP and locks out all input for
-  // the freeze duration, so a wave of them punishes standing still.
+  // the player is right now. A hit chips 1 HP, locks out all input for the
+  // freeze and leaves the hero slow after it, so a wave of them punishes
+  // standing still.
   iceSkeletonShotInterval: 3, iceSkeletonBoltSpeed: 300,
-  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 3,
+  iceSkeletonBoltDamage: 1, iceSkeletonFreezeSecs: 1.5,
+  iceSkeletonSlowSecs: 1.5, iceSkeletonSlowMult: 0.5,
 
   // The cavern's garrison. Health, speed and reach are per kind and live in
   // sim/soldiers.ts with the wave table; what is here is the timing the three
@@ -2073,6 +2075,8 @@ let killCount = 0, dropStreak = 0, playerShield = false;
 // returns before reading input while it is positive, so movement, aiming
 // and every weapon lock out together for the duration.
 let playerFrozenTimer = 0;
+// The slow after that freeze. It waits for the freeze to end, then counts down.
+let playerIceSlowTimer = 0;
 // Counts down to the next escape-hatch probe — see unstickPlayer().
 let unstickCheck = 0;
 // Whether the last step was spent on the field, to notice the step he comes back.
@@ -2128,12 +2132,12 @@ function retryBoss() {
   const { spent } = heroStand;
   initGame();
   Object.assign(inv, kept.inv);
+  // A reset during the lost fight made the pools smaller than they were then.
+  capPools();
   playerShield = kept.shield;
   heroStand.spent = spent;
   // Every crow alive turns white in the entrance, so a full opening flock would
   // make the second attempt harder than the first.
-  // A reset during the lost fight made the pools smaller than they were then.
-  capPools();
   crows.length = Math.min(crows.length, kept.crows);
   ultimateSlot = kept.ultimateSlot;
   ultimatePicked = kept.ultimatePicked;
@@ -3176,7 +3180,7 @@ function forceUnstick() {
   player.x = spot.x; player.y = spot.y;
   knightDash.timer = 0; knightCharge.on = false;
   archerDraw.on = false; rangerNet.on = false;
-  playerFrozenTimer = 0;
+  playerFrozenTimer = 0; playerIceSlowTimer = 0;
   events.emit({ type: 'PLAYER_UNSTUCK', x: fromX, y: fromY, toX: spot.x, toY: spot.y });
 }
 
@@ -5684,7 +5688,7 @@ function initGame() {
   rangerNet.on = false; rangerNetCD = 0; nets = []; netMats = [];
   boss = null; bossDeathSeq = null; entrance = null; bossStage = 1; hostileBolts = [];
   lastStand = null; bossCheckpoint = null;
-  castleWave = 0; playerFrozenTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
+  castleWave = 0; playerFrozenTimer = 0; playerIceSlowTimer = 0; pendingIntro = null; playerPoison = { timer: 0, tickIn: 0 };
   resetSight(); // force an FOV recompute, and forget the last run's map
   FEATHERS.applyToGame();
   FEATHERS.resetRun();
@@ -5851,6 +5855,7 @@ function updatePlayer(dt) {
   if (unstickCheck <= 0) { unstickCheck = 0.5; unstickPlayer(); }
 
   if (playerFrozenTimer > 0) { playerFrozenTimer = Math.max(0, playerFrozenTimer - dt); return; }
+  playerIceSlowTimer = Math.max(0, playerIceSlowTimer - dt);
 
   const cmd = playerInput.sample();
   // Sniper mode is gone, and this is where it used to be set. Every one of
@@ -5912,7 +5917,7 @@ function updatePlayer(dt) {
     } else {
       vx = wantX; vy = wantY;
       const len = Math.hypot(vx, vy);
-      if (len > 0) { const sp = heroSpeed() * poisonSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
+      if (len > 0) { const sp = heroSpeed() * walkSpeedMult(); vx = (vx/len)*sp*dt; vy = (vy/len)*sp*dt; player.walkPhase += walkPhaseFor(Math.hypot(vx, vy)); }
     }
     const fromX = player.x, fromY = player.y;
     const stepX = stepUpTo(vx, (d) => playerFits(player.x + d, player.y));
@@ -9160,6 +9165,11 @@ function poisonSpeedMult() {
   return playerPoison.timer > 0 ? CONFIG.ratPoisonSlowMult : 1;
 }
 
+/** The share of his speed the hero walks at: the worst of what slows him, never both. */
+function walkSpeedMult() {
+  return Math.min(poisonSpeedMult(), playerIceSlowTimer > 0 ? CONFIG.iceSkeletonSlowMult : 1);
+}
+
 /**
  * Applies a fresh bite's venom. Refreshes to full rather than stacking, so a
  * swarm is dangerous through the slow it keeps renewing rather than through
@@ -10271,6 +10281,7 @@ function updateHostileBolts(dt) {
       damagePlayer(b.damage);
       if (b.freezeSecs > 0) {
         playerFrozenTimer = Math.max(playerFrozenTimer, b.freezeSecs);
+        playerIceSlowTimer = CONFIG.iceSkeletonSlowSecs;
         events.emit({ type: 'PLAYER_FROZEN', x: player.x, y: player.y });
       }
       hostileBolts.splice(i, 1);
@@ -11737,6 +11748,11 @@ function applyPurchases() {
   FEATHERS.applyToGame();
   TALENTS.applyToRun();
   playerHP = Math.min(playerHP, FEATHERS.maxHP());
+  capPools();
+}
+
+/** Takes away whatever a pool holds past its size. */
+function capPools() {
   for (const [key, pool] of Object.entries(CONFIG.resources)) inv[key] = Math.min(inv[key], pool.max);
 }
 
@@ -11748,11 +11764,6 @@ const SHOP_FIGURES = {
   focusRest: 'wizFocusRegenSecs', stormRest: 'stormCooldown', blinkRest: 'wizBlinkCooldown',
   pouch: 'baseBombs', crate: 'baseBombRestore', barrageRest: 'sapperBarrageCooldown',
 };
-  capPools();
-}
-
-/** Takes away whatever a pool holds past its size. */
-function capPools() {
 
 /** What a row is worth to this hero before any level of it. */
 function shopBase(id, char) {
@@ -12438,7 +12449,7 @@ function wizardPose() {
 }
 
 /**
- * Drawn over whichever character is selected, while playerFrozenTimer is up.
+ * Drawn over whichever character is selected, while the ice holds or slows him.
  * A separate pass rather than a branch inside drawPlayer/drawWizard/
  * drawKnight/drawRanger, so the freeze reads the same on every character
  * without touching four separate draw functions for one shared status.
@@ -12459,10 +12470,14 @@ function drawPlayerPoisonOverlay() {
   ctx.fillStyle = '#6ABF2A'; ctx.fillRect(px - bw/2, py + 13, bw * frac, bh);
 }
 
-/** The ice on the hero, a little wider than he is so that his edge shows inside it. */
+/**
+ * The ice on the hero, a little wider than he is so that his edge shows inside
+ * it. Whole while it holds him, thin and melting away while it only slows him.
+ */
 function drawPlayerFrozenOverlay() {
   const box = heroBox(selectedChar);
-  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, 1);
+  const hold = playerFrozenTimer > 0 ? 1 : 0.6 * playerIceSlowTimer / CONFIG.iceSkeletonSlowSecs;
+  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, hold);
 }
 
 // ── PIXEL SPRITES ────────────────────────────────────────────────────────────
@@ -16602,7 +16617,7 @@ function render(t) {
     drawChargeArc(); drawUltimateAura(); drawPlayer();
     paintStand(ctx, player.x, player.y + CONFIG.hudHeight - 12, { surge: heroStand.surge / CONFIG.lastStandSecs, safe: heroStand.safe });
     if (playerPoison.timer > 0) drawPlayerPoisonOverlay();
-    if (playerFrozenTimer > 0) drawPlayerFrozenOverlay();
+    if (playerFrozenTimer > 0 || playerIceSlowTimer > 0) drawPlayerFrozenOverlay();
     if (!boss || litAt(boss.x, boss.y)) drawBoss();
     // Tall grass's front blades, over the feet of whoever stands in it.
     tileLayer.drawTops(ctx);
