@@ -2541,7 +2541,7 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; calls: DrawCall[] 
   const target: Record<string, unknown> = {};
   const methods = [
     'save', 'restore', 'translate', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'stroke',
-    'fill', 'setLineDash',
+    'fill', 'rect',
   ];
   for (const name of methods) {
     target[name] = (...args: unknown[]): void => {
@@ -2636,12 +2636,17 @@ describe('the knight charge telegraph', () => {
 
     // Facing east, so the mirrored space the knight draws in is the world's.
     expect((g.player() as { facing: number }).facing).toBe(1);
-    const outline = calls.filter((c) => c.name === 'arc' && c.args[0] === 0 && c.args[1] === 0);
-    expect(outline.length).toBe(1);
-    const [, , radius, from, to] = outline[0]!.args as [number, number, number, number, number];
-    expect(radius).toBe(tele.radius);
-    expect(to - from).toBeCloseTo(tele.half * 2, 10);
-    expect(angleGap((from + to) / 2, tele.angle)).toBeCloseTo(0, 10);
+    // The first shape filled is the outline; its marks past the middle are the rim.
+    const rim = calls.slice(0, calls.findIndex((c) => c.name === 'fill')).filter((c) => c.name === 'rect')
+      .map((c) => { const [x, y, w] = c.args as [number, number, number]; return { x: x + w / 2, y: y + w / 2 }; })
+      .filter((q) => Math.hypot(q.x, q.y) > tele.radius - 5);
+    const radius = tele.radius, from = tele.angle - tele.half;
+    const swept = rim.map((q) => Math.atan2(q.y, q.x) - tele.angle);
+    expect(Math.abs(Math.max(...rim.map((q) => Math.hypot(q.x, q.y))) - radius)).toBeLessThan(2);
+    // A gap between two dashes, and half a mark, seen from the middle.
+    const slack = 7 / radius;
+    expect(Math.abs(Math.min(...swept) + tele.half)).toBeLessThan(slack);
+    expect(Math.abs(Math.max(...swept) - tele.half)).toBeLessThan(slack);
 
     // And what it outlines is what lands: release, and the hit test agrees
     // with the drawn edge on both bounds.
@@ -2661,8 +2666,6 @@ describe('the knight charge telegraph', () => {
     const count = (name: string): number => calls.filter((c) => c.name === name).length;
     expect(count('save')).toBe(count('restore'));
     expect(count('save')).toBeGreaterThan(0);
-    // Dashes are always turned back off; a leaked one would dash the sprite.
-    expect(calls.filter((c) => c.name === 'setLineDash').length % 2).toBe(0);
   });
 
   it('marks where terrain will stop the dash, not where open ground would', () => {

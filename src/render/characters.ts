@@ -34,6 +34,7 @@ import { heroCanvas, type HeroArt } from './heroes/hero-art';
 import { paintedBox, type BodyBox } from './body-box';
 import { memoBy } from './paint-kit';
 import { TRUE_COLOURS, type Tint } from './posed-canvas';
+import { paintHalo } from './status-fx';
 import { paintWizardStaff } from './wizard-staff';
 import {
   SPRITE_ORIGIN_ROW,
@@ -339,15 +340,7 @@ function paintContactShadow(ctx: CanvasRenderingContext2D, look: Silhouette): vo
  * about to die — a gap, so the knight gets one too.
  */
 function paintShieldHalo(ctx: CanvasRenderingContext2D, loopT: number, look: Silhouette): void {
-  const ph = loopT * 4;
-  ctx.shadowColor = '#FFB400';
-  ctx.shadowBlur = 14 + 5 * Math.sin(ph);
-  ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(ph)).toFixed(2)})`;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(0, look.haloY, look.haloR + Math.sin(ph * 1.3), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+  paintHalo(ctx, 0, look.haloY, look.haloR, loopT);
 }
 
 // ---------------------------------------------------------------------------

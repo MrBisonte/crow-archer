@@ -135,7 +135,8 @@ import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintNet, paintSatchel } from '../render/ranger-fx';
 import { paintBomb } from '../render/bomb-art';
 import { paintPatch } from '../render/ground-fire';
-import { square } from '../render/cell-plot';
+import { arcPoints, blocks, square } from '../render/cell-plot';
+import { paintHalo, paintIce, paintShockRing, paintVenom } from '../render/status-fx';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
@@ -8671,15 +8672,9 @@ function drawEarthshatter() {
 
 function drawShockRings() {
   for (const r of shockRings) {
-    const t = 1 - r.timer / r.total;            // 0 on cast, 1 as it dies
-    const rad = r.radius * (0.35 + 0.65 * t);   // opens out to the real reach
-    ctx.globalAlpha = (1 - t) * 0.9;
-    ctx.strokeStyle = r.color; ctx.lineWidth = 2;
-    ctx.shadowColor = r.color; ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y + CONFIG.hudHeight, rad, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+    const age = 1 - r.timer / r.total;            // 0 on cast, 1 as it dies
+    // Opens out to the real reach.
+    paintShockRing(ctx, { x: r.x, y: r.y + CONFIG.hudHeight, radius: r.radius * (0.35 + 0.65 * age), age, colour: r.color });
   }
 }
 
@@ -12213,13 +12208,7 @@ function drawWizard() {
   }
 
   // Shield halo, round the taller body.
-  if (playerShield) {
-    const shP = loopT*4;
-    ctx.shadowColor='#FFB400'; ctx.shadowBlur=14+5*Math.sin(shP);
-    ctx.strokeStyle=`rgba(255,180,0,${(0.6+0.3*Math.sin(shP)).toFixed(2)})`; ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(0,-12,25+Math.sin(shP*1.3),0,Math.PI*2); ctx.stroke();
-    ctx.shadowBlur=0;
-  }
+  if (playerShield) paintHalo(ctx, 0, -12, 25, loopT);
   ctx.restore();
 
   // Storm cooldown bar (world-space, above the posed body's hat, which stands
@@ -12276,49 +12265,18 @@ function wizardPose() {
  * rings pulsing at different rates around one body is unreadable.
  */
 function drawPlayerPoisonOverlay() {
-  const px = player.x, py = player.y + CONFIG.hudHeight;
-  const box = heroBox(selectedChar);
-  const frac = Math.min(1, playerPoison.timer / CONFIG.ratPoisonSecs);
-  const pulse = 0.5 + 0.5 * Math.sin(loopT * 7);
-  ctx.save(); ctx.translate(px, py);
-  ctx.globalAlpha = 0.20 + 0.12 * pulse;
-  ctx.shadowColor = '#6ABF2A'; ctx.shadowBlur = 10;
-  ctx.fillStyle = '#6ABF2A';
-  ctx.beginPath(); ctx.ellipse(0, box.cy, box.rx, box.ry, 0, 0, Math.PI*2); ctx.fill();
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-  // Motes drifting up off the body
-  for (let k = 0; k < 4; k++) {
-    const t = (loopT * 0.6 + k / 4) % 1;
-    const mx = Math.sin((k * 2.3) + loopT * 2) * box.rx * 0.6;
-    ctx.globalAlpha = (1 - t) * 0.75;
-    ctx.fillStyle = k % 2 ? '#9BE04A' : '#4E8F1E';
-    ctx.fillRect(mx, box.cy + box.ry * (0.5 - 1.5 * t), 2, 2);
-  }
-  ctx.globalAlpha = 1;
+  const px = Math.round(player.x), py = Math.round(player.y) + CONFIG.hudHeight;
+  paintVenom(ctx, px, py, heroBox(selectedChar), loopT);
   // Duration bar, under the feet so it never sits where the charge bar goes.
-  const bw = 20, bh = 2;
-  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(-bw/2, 13, bw, bh);
-  ctx.fillStyle = '#6ABF2A'; ctx.fillRect(-bw/2, 13, bw * frac, bh);
-  ctx.restore();
+  const bw = 20, bh = 2, frac = Math.min(1, playerPoison.timer / CONFIG.ratPoisonSecs);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(px - bw/2, py + 13, bw, bh);
+  ctx.fillStyle = '#6ABF2A'; ctx.fillRect(px - bw/2, py + 13, bw * frac, bh);
 }
 
+/** The ice on the hero, a little wider than he is so that his edge shows inside it. */
 function drawPlayerFrozenOverlay() {
   const box = heroBox(selectedChar);
-  const px = player.x, py = player.y + CONFIG.hudHeight + box.cy;
-  const rx = box.rx + 3, ry = box.ry + 3;
-  const pulse = 0.5 + 0.5 * Math.sin(loopT * 5);
-  ctx.save(); ctx.translate(px, py);
-  ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 10 + 4 * pulse;
-  ctx.strokeStyle = `rgba(64,208,240,${(0.6 + 0.3*pulse).toFixed(2)})`; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(0, 0, rx + pulse, ry + pulse, 0, 0, Math.PI*2); ctx.stroke();
-  ctx.shadowBlur = 0;
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2 + loopT * 1.5;
-    const sx = Math.cos(a) * rx, sy = Math.sin(a) * ry;
-    ctx.fillStyle = '#A0E8FF';
-    ctx.fillRect(sx - 1, sy - 1, 2, 2);
-  }
-  ctx.restore();
+  paintIce(ctx, player.x, player.y + CONFIG.hudHeight, { ...box, rx: box.rx + 3, ry: box.ry + 3 }, 1);
 }
 
 // ── PIXEL SPRITES ────────────────────────────────────────────────────────────
@@ -12446,14 +12404,7 @@ function drawPlayer() {
   }
 
   // Shield halo, round the taller body.
-  if (playerShield) {
-    const shP = loopT * 4;
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
-    ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
+  if (playerShield) paintHalo(ctx, 0, -12, 25, loopT);
 
   ctx.restore();
 
@@ -12698,14 +12649,7 @@ function drawRanger() {
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // Shield halo, round the taller body.
-  if (playerShield) {
-    const shP = loopT * 4;
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
-    ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
+  if (playerShield) paintHalo(ctx, 0, -12, 25, loopT);
 
   const hasArrows = hasShaft();
   if (hasArrows) {
@@ -12776,14 +12720,7 @@ function drawSapper() {
   ctx.drawImage(body.canvas, body.dx, body.dy);
 
   // 3. Shield halo, round the taller body.
-  if (playerShield) {
-    const shP = loopT * 4;
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
-    ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, -12, 25 + Math.sin(shP * 1.3), 0, Math.PI*2); ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
+  if (playerShield) paintHalo(ctx, 0, -12, 25, loopT);
 
   // 4. The charge held out along the aim, with a fuse that only burns while
   // one is ready to throw. A dead fuse is the cooldown, readable from the
@@ -12928,13 +12865,11 @@ function drawKnight() {
   if (knightWhirlwindCD > 0 && knightWhirlwindTimer <= 0) {
     const fill = 1 - knightWhirlwindCD / CONFIG.knightWhirlwindCooldown;
     ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = '#6080A0'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    blocks(ctx, arcPoints(0, chestY, KNIGHT_RING_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2), 2, '#6080A0');
     ctx.globalAlpha = 1;
   } else if (knightWhirlwindCD <= 0 && knightWhirlwindTimer <= 0) {
     ctx.globalAlpha = 0.4 + 0.2 * Math.sin(loopT * 4);
-    ctx.strokeStyle = '#6080FF'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_RING_R, 0, Math.PI*2); ctx.stroke();
+    blocks(ctx, arcPoints(0, chestY, KNIGHT_RING_R), 2, '#6080FF');
     ctx.globalAlpha = 1;
   }
 
@@ -12946,17 +12881,11 @@ function drawKnight() {
   if (!playerShield && knightBlockCD > 0) {
     const fill = 1 - knightBlockCD / TALENTS.stat('towerGuard');
     ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2); ctx.stroke();
+    blocks(ctx, arcPoints(0, chestY, KNIGHT_GUARD_R, -Math.PI/2, -Math.PI/2 + fill * Math.PI*2), 2, '#FFB400');
     ctx.globalAlpha = 1;
   } else if (playerShield) {
-    const shP = loopT * 4;
     const halfArc = Math.PI * 0.4;
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 14 + 5 * Math.sin(shP);
-    ctx.strokeStyle = `rgba(255,180,0,${(0.6 + 0.3 * Math.sin(shP)).toFixed(2)})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, chestY, KNIGHT_GUARD_R + Math.sin(shP * 1.3), spearAng - halfArc, spearAng + halfArc); ctx.stroke();
-    ctx.shadowBlur = 0;
+    paintHalo(ctx, 0, chestY, KNIGHT_GUARD_R, loopT, { from: spearAng - halfArc, to: spearAng + halfArc });
   }
 
   ctx.restore();
@@ -13212,33 +13141,7 @@ const soldierBox = memoBy(byKind, (kind) => paintedBox(SOLDIER_ART[kind].grid(ME
  */
 function drawFrozenOverlay(e, box) {
   const t = e.frozenTimer || 0;
-  if (t <= 0) return;
-  const cx = e.x, cy = e.y + CONFIG.hudHeight + box.cy;
-  const fade = Math.min(1, t / (CONFIG.iceBlastFreezeSecs * 0.33));
-  const { rx, ry } = box;
-
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.globalAlpha = 0.45 * fade;
-  ctx.fillStyle = '#40D0F0';
-  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
-
-  ctx.globalAlpha = 0.85 * fade;
-  ctx.strokeStyle = '#A8D8F0'; ctx.lineWidth = 1.5;
-  ctx.shadowColor = '#40D0F0'; ctx.shadowBlur = 6;
-  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  // Crystals, at fixed angles so a frozen body reads as set solid rather than
-  // shimmering.
-  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1;
-  for (const a of [-0.9, 0.4, 2.1, 3.6]) {
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * rx * 0.45, Math.sin(a) * ry * 0.45);
-    ctx.lineTo(Math.cos(a) * rx * 0.95, Math.sin(a) * ry * 0.95);
-    ctx.stroke();
-  }
-  ctx.restore();
+  if (t > 0) paintIce(ctx, e.x, e.y + CONFIG.hudHeight, box, t / (CONFIG.iceBlastFreezeSecs * 0.33));
 }
 
 /**
