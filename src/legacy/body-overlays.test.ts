@@ -63,6 +63,14 @@ function shoot(): void {
   stepPast(1);
 }
 
+/** The height a draw function put its first sprite at, by the sprite's middle. A shot is blitted on whole pixels. */
+function spriteY(name: string): number {
+  const [sprite, , y] = drawn(name).find((c) => c.name === 'drawImage')!.args as unknown as [{ height: number }, number, number];
+  return y + sprite.height / 2;
+}
+/** How far whole pixels can put a sprite off its true height. */
+const SNAP = 0.5;
+
 const HUD = (): number => (g.config() as { hudHeight: number }).hudHeight;
 
 describe('a shot in flight', () => {
@@ -79,18 +87,15 @@ describe('a shot in flight', () => {
       const p = hero(kind);
       const { shots, draw } = fire();
       expect(shots.length).toBeGreaterThan(0);
-      const drawnY = (): number => {
-        const at = drawn(draw).find((c) => c.name === 'translate');
-        return at!.args[1]! - HUD();
-      };
+      const drawnY = (): number => spriteY(draw) - HUD();
       const shot = shots[0]!;
       const above = shot.y - drawnY();
       expect(above, 'at the muzzle').toBeGreaterThan(weaponHeight(kind as 'archer') * 0.6);
-      expect(above).toBeLessThanOrEqual(weaponHeight(kind as 'archer'));
+      expect(above).toBeLessThanOrEqual(weaponHeight(kind as 'archer') + SNAP);
       expect(Math.abs(shot.y - p.y), 'the shot itself never moved off its line').toBeLessThan(40);
       stepPast(Math.ceil(SETTLE_SECS * ONE_SECOND) + 1);
       expect(shots[0], 'still flying').toBe(shot);
-      expect(drawnY()).toBeCloseTo(shot.y, 5);
+      expect(Math.abs(drawnY() - shot.y)).toBeLessThanOrEqual(SNAP);
     });
   }
 });
@@ -107,7 +112,7 @@ describe('a fire arrow leaving the bow', () => {
       const before = g.counts().particles;
       stepPast(1);
       if (g.counts().particles === before) continue;
-      const shaft = drawn('arrows').find((c) => c.name === 'translate')!.args[1]!;
+      const shaft = spriteY('arrows');
       // The newest flame, a stamp drawn by its corner.
       const [stamp, x, y] = drawn('particles').filter((c) => c.name === 'drawImage').at(-1)!.args as unknown as
         [{ width: number; height: number }, number, number];

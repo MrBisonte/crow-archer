@@ -132,6 +132,10 @@ import { bloodlustStacks, paintBloodlust } from '../render/bloodlust';
 import { BLAST_SECS, paintExplosion } from '../render/explosion';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintNet, paintSatchel } from '../render/ranger-fx';
+import { paintBomb } from '../render/bomb-art';
+import { square } from '../render/cell-plot';
+import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
+import { paintPickup } from '../render/pickup-art';
 import { paintDynamiteCharge, paintPowerDraw, throwReachPx } from '../render/archer-fx';
 import { chargeCommitColour, paintChargeDash, paintChargeTelegraph, paintWhirlwind } from '../render/knight-fx';
 import { BLINK_FX_SECS, STORM_FX_SECS, paintBlinkArrival, paintLightningStorm } from '../render/wizard-fx';
@@ -12995,22 +12999,31 @@ function drawUltimateArrows() {
   }
 }
 
+/** @type {Record<string, { flight: import('../render/flight-art').Flight, tint?: string }>} */
+const ARROW_LOOK = {
+  normal: { flight: 'arrow' },
+  fire: { flight: 'fireArrow' },
+  ricochet: { flight: 'bounceArrow' },
+  javelin: { flight: 'javelin' },
+  wiz_normal: { flight: 'orb', tint: '#8888FF' },
+  wiz_fire: { flight: 'fireOrb' },
+  wiz_laser: { flight: 'beam', tint: '#39E0FF' },
+};
+
 function drawArrows() {
   const HH = CONFIG.hudHeight;
   drawUltimateArrows();
   for (const a of arrows) {
     const angle = shotHeading(a), lift = shotLift(a);
 
-    // Ricochet trail ghosts
+    // The path a ricochet came by, which is what shows a bounce: blocks that fade behind it.
     if (a.type === 'ricochet' && a.trailHistory && a.trailHistory.length > 0) {
-      for (let ti = 0; ti < a.trailHistory.length; ti++) {
-        const th = a.trailHistory[ti];
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, 0.45 - ti * 0.08);
-        ctx.translate(th.x, th.y + HH); ctx.rotate(th.angle);
-        ctx.fillStyle = '#39E0FF'; ctx.fillRect(-10, -0.5, 21, 1);
-        ctx.restore();
-      }
+      ctx.fillStyle = '#39E0FF';
+      a.trailHistory.forEach((th, ti) => {
+        ctx.globalAlpha = Math.max(0, 0.55 - ti * 0.1);
+        square(ctx, th.x, th.y + HH, 3);
+      });
+      ctx.globalAlpha = 1;
     }
 
     // A bolt carries the bonus it is about to apply: the streak lengthens and
@@ -13029,156 +13042,39 @@ function drawArrows() {
       }
     }
 
-    ctx.save(); ctx.translate(a.x, a.y + HH - lift); ctx.rotate(angle);
-    ctx.shadowBlur = 0;
-
-    // A drawn shot has to read as heavier than a loosed one, whichever ammo
-    // it spent: a bright streak behind the shaft, as long as the number of
-    // bodies it can still pass through.
     // The harpoon is a line, and a line has to be visibly attached to him or
     // being yanked down it comes out of nowhere. Drawn back to his hands
     // rather than as a streak behind the head.
     if (a.harpoon) {
       ctx.save();
-      ctx.rotate(-angle);                       // back into world space
       ctx.strokeStyle = '#FFCC00'; ctx.lineWidth = 1.5;
       ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = 6; ctx.globalAlpha = 0.75;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(player.x - a.x, player.y - weaponHeight(selectedChar) - (a.y - lift));
+      ctx.moveTo(a.x, a.y + HH - lift);
+      ctx.lineTo(player.x, player.y + HH - weaponHeight(selectedChar));
       ctx.stroke();
       ctx.restore();
     }
 
+    // A drawn shot has to read as heavier than a loosed one, whichever ammo
+    // it spent: a bright streak behind the shaft, as long as the number of
+    // bodies it can still pass through.
     if (a.power) {
       // A headshot pierces effectively without limit, so pierceLeft cannot
       // size its streak -- 99 would draw a wall. It takes a fixed, heavier
       // one in white instead, so it never reads as a big power shot.
-      const pips = a.headshot ? CONFIG.archerHeadshotPips : (a.pierceLeft || 1);
-      ctx.globalAlpha = 0.5;
-      const streak = a.headshot ? '#FFFFFF' : '#EAFF6A';
-      ctx.shadowColor = streak; ctx.shadowBlur = a.headshot ? 18 : 10;
-      ctx.strokeStyle = streak; ctx.lineWidth = 2 + pips;
-      ctx.beginPath(); ctx.moveTo(-16 - 4 * pips, 0); ctx.lineTo(12, 0); ctx.stroke();
-      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      paintStreak(ctx, a.x, a.y + HH - lift, angle, a.headshot ? '#FFFFFF' : '#EAFF6A',
+                  a.headshot ? CONFIG.archerHeadshotPips : (a.pierceLeft || 1));
     }
 
-    if (a.type === 'fire') {
-      const fs = a.fireSeed || 0;
-      // Rear flame ellipse (outer)
-      const flameX   = -12 - 2 * Math.sin(loopT * 10);
-      const flameRX  = 4 + Math.sin(loopT * 14 + fs);
-      const flameSB  = 10 + 4 * Math.sin(loopT * 10 + fs);
-      ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = flameSB;
-      ctx.fillStyle = '#FF7A1F';
-      ctx.beginPath(); ctx.ellipse(flameX, 0, Math.max(0.5, flameRX), 2.5, 0, 0, Math.PI*2); ctx.fill();
-      // Inner flame
-      ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 6;
-      ctx.fillStyle = '#FFB400';
-      ctx.beginPath(); ctx.ellipse(-11, 0, 2.5, 1.5, 0, 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Shaft
-      ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 6;
-      ctx.fillStyle = '#FF7A1F'; ctx.fillRect(-10, -0.5, 21, 1);
-      // Head
-      ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 8 + 3 * Math.sin(loopT * 12 + fs);
-      ctx.fillStyle = '#FFB400';
-      ctx.beginPath(); ctx.moveTo(11,-2); ctx.lineTo(15,0); ctx.lineTo(11,2); ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Fletching
-      ctx.strokeStyle = '#B23A00'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(-10,-2); ctx.lineTo(-7,0); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-10, 2); ctx.lineTo(-7,0); ctx.stroke();
-
-    } else if (a.type === 'ricochet') {
-      // Shaft
-      ctx.shadowColor = '#39E0FF'; ctx.shadowBlur = 4;
-      ctx.fillStyle = '#39E0FF'; ctx.fillRect(-10, -0.5, 21, 1);
-      // Head
-      ctx.shadowColor = '#7AF0FF'; ctx.shadowBlur = 6;
-      ctx.fillStyle = '#7AF0FF';
-      ctx.beginPath(); ctx.moveTo(11,-2); ctx.lineTo(15,0); ctx.lineTo(11,2); ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Fletching
-      ctx.strokeStyle = '#1B7A8A'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(-10,-2); ctx.lineTo(-7,0); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-10, 2); ctx.lineTo(-7,0); ctx.stroke();
-      // Bounce pips — remaining bounces (max 3 shown)
-      const bouncesLeft = Math.max(0, 6 - (a.bounces || 0));
-      ctx.fillStyle = '#FFFFFF';
-      for (let pip = 0; pip < Math.min(3, bouncesLeft); pip++) {
-        ctx.fillRect(2 + pip * 2, -3, 1, 1);
-      }
-
+    const look = ARROW_LOOK[a.type] || ARROW_LOOK.normal;
+    paintFlight(ctx, a.x, a.y + HH - lift, { ...look, angle }, loopT + (a.fireSeed || 0));
+    // What a shot has left in it: up to three bounces, or the bodies a javelin can still pass through.
+    if (a.type === 'ricochet') {
+      paintPips(ctx, a.x, a.y + HH - lift, angle, '#FFFFFF', Math.min(3, Math.max(0, 6 - (a.bounces || 0))));
     } else if (a.type === 'javelin') {
-      // Long spear shaft with leaf tip — silver/steel
-      ctx.strokeStyle = '#5a3a10'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(14, 0); ctx.stroke();
-      // Wrap bindings
-      ctx.strokeStyle = '#3a2008'; ctx.lineWidth = 1.5;
-      [-10, -3, 4].forEach(x => { ctx.beginPath(); ctx.moveTo(x, -3); ctx.lineTo(x, 3); ctx.stroke(); });
-      // Leaf spearhead
-      const pLeft = a.pierceLeft || 0;
-      ctx.fillStyle = pLeft > 1 ? '#FFFFFF' : '#A0A0B0';
-      if (pLeft > 1) { ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 6; }
-      ctx.beginPath();
-      ctx.moveTo(12, -5); ctx.lineTo(26, 0); ctx.lineTo(12, 5);
-      ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Ferrule
-      ctx.fillStyle = '#888';
-      ctx.beginPath(); ctx.moveTo(-18,-3); ctx.lineTo(-24,0); ctx.lineTo(-18,3); ctx.closePath(); ctx.fill();
-      // Pierce pips (remaining pierces)
-      ctx.fillStyle = '#39FF14';
-      for (let p = 0; p < pLeft; p++) ctx.fillRect(3 + p * 3, -4, 2, 2);
-
-    } else if (a.type === 'wiz_normal') {
-      // Magic bolt — homing blue-purple orb
-      const p2 = loopT*8 + (a.fireSeed||0);
-      ctx.shadowColor='#8888FF'; ctx.shadowBlur=10+3*Math.sin(p2);
-      ctx.fillStyle=`rgba(136,136,255,${(0.9+0.1*Math.sin(p2)).toFixed(2)})`;
-      ctx.beginPath(); ctx.arc(0,0,4+0.4*Math.sin(p2),0,Math.PI*2); ctx.fill();
-      ctx.fillStyle='rgba(255,255,255,0.7)';
-      ctx.beginPath(); ctx.arc(-1,-1,1.3,0,Math.PI*2); ctx.fill();
-      ctx.shadowBlur=0;
-      // Sparkling tail
-      ctx.strokeStyle='rgba(100,100,220,0.45)'; ctx.lineWidth=1.5;
-      ctx.beginPath(); ctx.moveTo(-10,0); ctx.lineTo(0,0); ctx.stroke();
-
-    } else if (a.type === 'wiz_fire') {
-      // Fire bolt — hot orange-red orb
-      const fp = loopT*10 + (a.fireSeed||0);
-      ctx.shadowColor='#FF4400'; ctx.shadowBlur=12+4*Math.sin(fp);
-      ctx.fillStyle='#FF4400';
-      ctx.beginPath(); ctx.arc(0,0,5+0.5*Math.sin(fp),0,Math.PI*2); ctx.fill();
-      ctx.fillStyle='#FFB400';
-      ctx.beginPath(); ctx.arc(-1.5,-1.5,2.2,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle='#FFFFFF';
-      ctx.beginPath(); ctx.arc(-2,-2,0.8,0,Math.PI*2); ctx.fill();
-      ctx.shadowBlur=0;
-
-    } else if (a.type === 'wiz_laser') {
-      // Laser stream — long bright cyan piercing beam
-      const laserLen = 22;
-      ctx.shadowColor='#39E0FF'; ctx.shadowBlur=10;
-      ctx.strokeStyle='#39E0FF'; ctx.lineWidth=3.5;
-      ctx.beginPath(); ctx.moveTo(-laserLen,0); ctx.lineTo(laserLen,0); ctx.stroke();
-      ctx.strokeStyle='#FFFFFF'; ctx.lineWidth=1.2;
-      ctx.beginPath(); ctx.moveTo(-laserLen,0); ctx.lineTo(laserLen,0); ctx.stroke();
-      ctx.shadowBlur=0;
-
-    } else {
-      // Normal arrow
-      ctx.shadowColor = '#F0C830'; ctx.shadowBlur = 4;
-      ctx.fillStyle = '#D4A832'; ctx.fillRect(-10, -0.5, 21, 1);
-      ctx.fillStyle = '#F0C830';
-      ctx.beginPath(); ctx.moveTo(11,-2); ctx.lineTo(15,0); ctx.lineTo(11,2); ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#A07828'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(-10,-2); ctx.lineTo(-7,0); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-10, 2); ctx.lineTo(-7,0); ctx.stroke();
+      paintPips(ctx, a.x, a.y + HH - lift, angle, '#39FF14', a.pierceLeft || 0);
     }
-    ctx.restore();
   }
 }
 
@@ -13208,6 +13104,9 @@ function drawFires() {
   }
 }
 
+/** @type {Record<string, import('../render/bomb-art').Body>} */
+const BOMB_BODY = { none: 'bomb-none', fire: 'bomb-fire', ice: 'bomb-ice' };
+
 function drawDynamites() {
   for (const d of dynamites) {
     const dx = d.x, dy = d.y + CONFIG.hudHeight;
@@ -13220,84 +13119,23 @@ function drawDynamites() {
     }
     const fuseT     = d.life;
     const fuseTotal = d.fuseTotal || CONFIG.dynamiteLifetime;
-    const burntFrac = Math.min(0.8, 1 - fuseT / fuseTotal);
     const bobOff    = 1.5 * Math.sin(loopT * 4 + (d.bobPhase || 0));
-    const sparkPhase = loopT * 18;
 
-    ctx.save(); ctx.translate(dx, dy + bobOff);
+    ctx.save(); ctx.translate(Math.round(dx), Math.round(dy + bobOff));
 
     // Blast radius ring
     ctx.globalAlpha = 0.15; ctx.strokeStyle = '#ff6600'; ctx.lineWidth = 1;
     ctx.setLineDash([4,4]); ctx.beginPath(); ctx.arc(0, 0, blastReachPx(d), 0, Math.PI*2); ctx.stroke();
     ctx.setLineDash([]); ctx.globalAlpha = 1;
 
-    ctx.rotate(d.angle);
+    // The sapper's own bomb is round, a real bomb and not the archer's stick of
+    // dynamite, and wears its element's colour and mark.
+    paintBomb(ctx, 0, 0, {
+      body: d.kind === 'bomb' ? BOMB_BODY[d.element] || 'bomb-none' : 'dynamite',
+      angle: d.angle, fuseLeft: fuseT / fuseTotal,
+    }, loopT);
 
-    // 1. Ground shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath(); ctx.ellipse(0, 7, 13, 2.5, 0, 0, Math.PI*2); ctx.fill();
-
-    // 2-4. Body. The sapper's own bomb is round — a real bomb, not the
-    // archer's stick of dynamite; everything else about it (shadow, label,
-    // wick, spark, countdown) stays the shared look both throws already had.
-    const isBomb = d.kind === 'bomb';
-    if (isBomb) {
-      // Elemental bombs keep the shape and the label and change only the
-      // casing's colour, so a fire bomb still reads as the same bomb.
-      const body = d.element === 'fire' ? '#FF7A1F' : d.element === 'ice' ? '#40D0F0' : '#FF1F1F';
-      const shade = d.element === 'fire' ? '#A03A00' : d.element === 'ice' ? '#1E6A90' : '#8A1010';
-      if (d.element !== 'none') { ctx.shadowColor = body; ctx.shadowBlur = 8; }
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.save();
-      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.clip();
-      ctx.fillStyle = shade; ctx.fillRect(-10, 3, 20, 10);
-      ctx.restore();
-      ctx.fillStyle = 'rgba(255,255,255,0.25)';
-      ctx.beginPath(); ctx.arc(-3.5, -3.5, 2, 0, Math.PI*2); ctx.fill();
-    } else {
-      ctx.fillStyle = '#FF1F1F'; ctx.fillRect(-12, -4, 24, 8);
-      ctx.fillStyle = '#8A1010'; ctx.fillRect(-12, 0, 24, 4);
-      ctx.fillStyle = '#5A0808';
-      ctx.fillRect(-12, -4, 1, 8); ctx.fillRect(11, -4, 1, 8);
-    }
-    // 5. Label rect
-    const labelW = isBomb ? 12 : 14, labelH = isBomb ? 5 : 6;
-    ctx.fillStyle = '#F0F0F0'; ctx.fillRect(-labelW/2, -labelH/2, labelW, labelH);
-    // 6. Label text "TNT"
-    ctx.fillStyle = '#0A0A0A'; ctx.font = 'bold 6px monospace';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('TNT', 0, 0.5);
-
-    // 7. Wick — anchored on the body's own edge, so it sits flush whichever
-    //    shape the body is this time.
-    const wickBase = isBomb ? { x: 7,  y: -7  } : { x: 11, y: -4  };
-    const wickTip   = isBomb ? { x: 12, y: -13 } : { x: 17, y: -10 };
-    //    Unburnt section (gold)
-    ctx.strokeStyle = '#A07828'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(wickBase.x, wickBase.y);
-    ctx.quadraticCurveTo(wickBase.x + 3, wickBase.y - 3, wickTip.x, wickTip.y); ctx.stroke();
-    // Charred section (grows from base toward tip)
-    if (burntFrac > 0) {
-      ctx.strokeStyle = '#3A2A1A'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(wickBase.x, wickBase.y);
-      ctx.quadraticCurveTo(wickBase.x + burntFrac*3, wickBase.y - burntFrac*3,
-                            wickBase.x + burntFrac*6, wickBase.y - burntFrac*6); ctx.stroke();
-    }
-
-    // 8. Spark outer halo
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 6 + 4 * Math.sin(sparkPhase);
-    ctx.fillStyle = `rgba(255,180,0,0.4)`;
-    ctx.beginPath(); ctx.arc(wickTip.x, wickTip.y, 3 + Math.sin(sparkPhase), 0, Math.PI*2); ctx.fill();
-    // 8b. Spark core
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath(); ctx.arc(wickTip.x, wickTip.y, 1.5 + 0.5*Math.sin(sparkPhase), 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
-
-    ctx.rotate(-d.angle);
-
-    // 9. Countdown text with tiered color/glow
+    // Countdown text with tiered color/glow
     let countCol = '#FF1F1F', countBlur = 4;
     if      (fuseT <= 0.5) { countCol = '#FFFFFF'; countBlur = 16; }
     else if (fuseT <= 1.0) { countCol = '#FFB400'; countBlur = 4;  }
@@ -13313,34 +13151,15 @@ function drawDynamites() {
 /** The sapper's barrage: small dark-iron balls, no fuse to read since they
  *  go off on contact rather than a countdown. */
 function drawBarrageBombs() {
-  for (const b of barrageBombs) {
-    const dx = b.x, dy = b.y + CONFIG.hudHeight;
-    ctx.save(); ctx.translate(dx, dy);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(0, 4, 5, 1.5, 0, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = '#2A2A2A';
-    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.beginPath(); ctx.arc(-1.3, -1.3, 1, 0, Math.PI*2); ctx.fill();
-    ctx.restore();
-  }
+  for (const b of barrageBombs)
+    paintBomb(ctx, b.x, b.y + CONFIG.hudHeight, { body: 'iron-ball', angle: 0, fuseLeft: null }, loopT);
 }
 
-/** The sapper's shift shot: a thin glowing dart, since it flies straight and
+/** The sapper's shift shot: a short bright dart, since it flies straight and
  *  is gone the instant it touches anything. */
 function drawSapperShots() {
-  for (const s of sapperShots) {
-    const dx = s.x, dy = s.y + CONFIG.hudHeight - shotLift(s);
-    const a = shotHeading(s);
-    ctx.save(); ctx.translate(dx, dy); ctx.rotate(a);
-    ctx.shadowColor = '#FF7A1A'; ctx.shadowBlur = 6;
-    ctx.strokeStyle = '#FFB400'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath(); ctx.arc(9, 0, 1.6, 0, Math.PI*2); ctx.fill();
-    ctx.restore();
-  }
+  for (const s of sapperShots)
+    paintFlight(ctx, s.x, s.y + CONFIG.hudHeight - shotLift(s), { flight: 'dart', tint: '#FF9A1A', angle: shotHeading(s) }, loopT);
 }
 
 /**
@@ -13903,31 +13722,16 @@ function drawSoldier(s) {
 }
 
 /**
- * Every hostile bolt in flight — a glowing shard oriented along its flight,
+ * Every hostile bolt in flight: a barbed shard oriented along its flight,
  * purple for the dark archer's, icy blue for a freezing one.
  */
 function drawHostileBolts() {
   for (const b of hostileBolts) {
-    if (b.blastRadius > 0) {
-      // Lobbed bomb: a pulsing orb, not a directional dart — it threatens an
-      // area once it lands, not a line, so it should not read as aimed.
-      const pulse = 0.5 + 0.5 * Math.sin(loopT * 12);
-      ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b));
-      ctx.shadowColor = '#FF8020'; ctx.shadowBlur = 10 + 4 * pulse;
-      ctx.fillStyle = '#FF8020';
-      ctx.beginPath(); ctx.arc(0, 0, 5 + 1.5 * pulse, 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.restore();
-      continue;
-    }
-    const ang = shotHeading(b);
-    const col = b.freezeSecs > 0 ? '#40D0F0' : '#B040E0';
-    ctx.save(); ctx.translate(b.x, b.y + CONFIG.hudHeight - shotLift(b)); ctx.rotate(ang);
-    ctx.shadowColor = col; ctx.shadowBlur = 6;
-    ctx.strokeStyle = col; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.restore();
+    const y = b.y + CONFIG.hudHeight - shotLift(b);
+    // A lobbed bomb is round and pulses: it threatens an area once it lands,
+    // not a line, so it should not read as aimed.
+    if (b.blastRadius > 0) paintFlight(ctx, b.x, y, { flight: 'lob', tint: '#FF8020', angle: 0 }, loopT);
+    else paintFlight(ctx, b.x, y, { flight: 'shard', tint: b.freezeSecs > 0 ? '#40D0F0' : '#B040E0', angle: shotHeading(b) }, loopT);
   }
 }
 
@@ -14055,105 +13859,13 @@ function drawFog() {
   }
 }
 
+/** Every pickup in sight, shown as what the hero in play gets from it. */
 function drawPickups() {
   for (const p of pickups) {
     if (!litAt(p.x, p.y)) continue;
-    const ep         = p.bobPhase || 0;
-    const blinkPhase = loopT * 4 + ep;
-    const bobY       = -2 + Math.sin(loopT * 3 + ep) * 2;
-
-    ctx.save(); ctx.translate(p.x, p.y + CONFIG.hudHeight);
-    ctx.shadowBlur = 0;
-
-    if (p.type === 'ricochet') {
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.ellipse(0, 8, 8, 1.8, 0, 0, Math.PI*2); ctx.fill();
-      // Pedestal halo
-      ctx.shadowColor = '#39E0FF'; ctx.shadowBlur = 12;
-      ctx.fillStyle = `rgba(57,224,255,${0.25 + 0.15*Math.sin(blinkPhase)})`;
-      ctx.beginPath(); ctx.arc(0, 0, 10 + Math.sin(blinkPhase), 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Float + glyph
-      ctx.translate(0, bobY);
-      const shaftAlpha = 0.5 + 0.5 * Math.pow(Math.sin(blinkPhase), 2);
-      const glyphBlur  = 6 + 4 * Math.sin(blinkPhase);
-      ctx.shadowColor = '#39E0FF'; ctx.shadowBlur = glyphBlur;
-      ctx.globalAlpha = shaftAlpha;
-      ctx.fillStyle = '#39E0FF';
-      ctx.fillRect(-7, -0.5, 14, 1);
-      ctx.globalAlpha = 1;
-      // Head
-      ctx.fillStyle = '#7AF0FF';
-      ctx.beginPath(); ctx.moveTo(7,-2); ctx.lineTo(11,0); ctx.lineTo(7,2); ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Bounce pips — 3 white dots (brand cue: ricochet ammo)
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(-2, -3, 1, 1); ctx.fillRect(0, -3, 1, 1); ctx.fillRect(2, -3, 1, 1);
-
-    } else if (p.type === 'fire') {
-      const flamePhase = loopT * 10 + ep;
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.ellipse(0, 8, 8, 1.8, 0, 0, Math.PI*2); ctx.fill();
-      // Pedestal halo
-      ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 14;
-      ctx.fillStyle = `rgba(255,122,31,${0.30 + 0.15*Math.sin(flamePhase*0.4)})`;
-      ctx.beginPath(); ctx.arc(0, 0, 11 + Math.sin(flamePhase*0.4), 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Float
-      ctx.translate(0, bobY);
-      // Flame outer
-      ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 12 + 4*Math.sin(flamePhase);
-      ctx.fillStyle = '#FF7A1F';
-      ctx.beginPath(); ctx.ellipse(-9, 0, Math.max(0.5, 3 + Math.sin(flamePhase)), 4 + 0.5*Math.sin(flamePhase*1.3), 0, 0, Math.PI*2); ctx.fill();
-      // Flame inner
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = '#FFB400';
-      ctx.beginPath(); ctx.ellipse(-9, 0, 2, 3, 0, 0, Math.PI*2); ctx.fill();
-      // Flame core
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.arc(-9, 0, 0.8 + 0.4*Math.sin(flamePhase*2), 0, Math.PI*2); ctx.fill();
-      // Arrow shaft
-      ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 6;
-      ctx.fillStyle = '#FF7A1F'; ctx.fillRect(-7, -0.5, 14, 1);
-      // Arrow head
-      ctx.fillStyle = '#FFB400';
-      ctx.beginPath(); ctx.moveTo(7,-2); ctx.lineTo(11,0); ctx.lineTo(7,2); ctx.closePath(); ctx.fill();
-      ctx.shadowBlur = 0;
-
-    } else if (p.type === 'shield') {
-      // Gold diamond shield pickup
-      const sglow = 8 + 5 * Math.sin(blinkPhase);
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.ellipse(0, 8, 8, 1.8, 0, 0, Math.PI*2); ctx.fill();
-      // Pulsing halo
-      ctx.shadowColor = '#FFB400'; ctx.shadowBlur = sglow;
-      ctx.fillStyle = `rgba(255,180,0,${(0.20 + 0.12*Math.sin(blinkPhase)).toFixed(2)})`;
-      ctx.beginPath(); ctx.arc(0, 0, 13 + Math.sin(blinkPhase), 0, Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0;
-      // Float
-      ctx.translate(0, bobY);
-      ctx.shadowColor = '#FFB400'; ctx.shadowBlur = sglow;
-      ctx.fillStyle = '#FFB400';
-      ctx.beginPath();
-      ctx.moveTo(0, -10); ctx.lineTo(8, 0); ctx.lineTo(0, 10); ctx.lineTo(-8, 0);
-      ctx.closePath(); ctx.fill();
-      // Inner highlight
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.arc(-1.5, -2, 2, 0, Math.PI*2); ctx.fill();
-      // Mid-stripe
-      ctx.fillStyle = '#FF7A1F';
-      ctx.beginPath(); ctx.moveTo(0,-3); ctx.lineTo(4,0); ctx.lineTo(0,3); ctx.lineTo(-4,0); ctx.closePath(); ctx.fill();
-
-    }
-    ctx.restore();
+    paintPickup(ctx, p.x, p.y + CONFIG.hudHeight, { kind: p.type, finder: selectedChar, phase: p.bobPhase || 0 }, loopT);
   }
 }
-
-
 
 function drawParticles() {
   for (const p of particles) {

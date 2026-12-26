@@ -25,8 +25,8 @@
  * constants rather than the closures the rest of the codebase uses.
  */
 
+import { paintBomb } from './bomb-art';
 import { clamp01, type StampPainter, stamps } from './stamps';
-
 
 /**
  * A stable 0..1 from an integer.
@@ -43,16 +43,12 @@ function hash01(n: number): number {
 
 // ── Shared palette ───────────────────────────────────────────────────────────
 
-/** Satchel leather, and the net's rim weights: it is one kit, one hide. */
+/** The leather of the net's rim weights. */
 const LEATHER = '#5A4A2A';
 const LEATHER_DARK = '#3E3218';
-const LEATHER_FLAP = '#4A3C1E';
-/** Brass, lit and dull. A dead satchel's buckle does not catch the light. */
-const BRASS = '#B08A2E';
-const BRASS_DULL = '#7A6030';
-/** Team trim. Two of the net's twelve weights carry it; the satchel's does. */
+/** Team trim. Two of the net's twelve weights carry it, and so does the satchel's ring. */
 const TRIM = '#FFCC00';
-/** Char left on the fuse right under the ember. */
+/** The dark backing of the countdown. */
 const CHAR = '#2A2218';
 
 // ── Urgency tiers ────────────────────────────────────────────────────────────
@@ -75,58 +71,8 @@ function tierOf(secsLeft: number): number {
   return 0;
 }
 
-/** The armed bag's body and lit face, warming as the fuse runs out. */
-const ARMED_BODY = ['#5A4A2A', '#6B5526', '#8A6A28'] as const;
-const ARMED_FACE = ['#7A6436', '#8E7130', '#B08A2E'] as const;
-/** The ember and the countdown share one tier colour, so they read as one. */
+/** The countdown's colour, and the ring's once it is critical. */
 const HEAT = ['#FFCC00', '#FFB400', '#FFFFFF'] as const;
-
-// ── Ember stamp ──────────────────────────────────────────────────────────────
-
-/**
- * The ember is baked at one size and scaled by `drawImage`.
- *
- * A pulsing radius would be a fresh cache key every few frames. Scaling a blur
- * is indistinguishable from re-blurring it at this size, so three stamps — one
- * per heat tier — cover every satchel on the field for the run.
- */
-const EMBER_R = 3;
-const EMBER_BLUR = 7;
-const EMBER_SIZE = (EMBER_R + EMBER_BLUR * 2 + 2) * 2;
-const EMBER_KEYS = ['ranger|ember|0', 'ranger|ember|1', 'ranger|ember|2'] as const;
-
-/**
- * Which tier `bakeEmber` is about to paint.
- *
- * A module-level slot, not a closure argument: `StampCache.get` takes its
- * painter by value on *every* call, hit or miss, so `stamps.get(k, w, h, (g) =>
- * ...)` allocates a closure per satchel per frame — precisely the per-frame
- * garbage the cache was built to remove. Safe because `get` calls the painter
- * synchronously before returning.
- */
-let bakeEmberTier = 0;
-
-const bakeEmber: StampPainter = (g, w, h) => {
-  const c = HEAT[bakeEmberTier] ?? HEAT[0];
-  g.shadowColor = c;
-  g.shadowBlur = EMBER_BLUR;
-  g.fillStyle = c;
-  g.beginPath();
-  g.arc(w / 2, h / 2, EMBER_R, 0, Math.PI * 2);
-  g.fill();
-  // A white core inside the coloured halo, so even the calm tier reads as a
-  // live coal rather than a yellow dot.
-  g.shadowBlur = 0;
-  g.fillStyle = '#FFFFFF';
-  g.beginPath();
-  g.arc(w / 2, h / 2, EMBER_R * 0.45, 0, Math.PI * 2);
-  g.fill();
-};
-
-function emberStamp(tier: number): HTMLCanvasElement {
-  bakeEmberTier = tier;
-  return stamps.get(EMBER_KEYS[tier] ?? EMBER_KEYS[0], EMBER_SIZE, EMBER_SIZE, bakeEmber);
-}
 
 // ── Satchel ──────────────────────────────────────────────────────────────────
 
@@ -185,8 +131,6 @@ export interface SatchelPose {
   readonly t: number;
 }
 
-/** Length of the fuse cord at a full fuse, in world px. */
-const CORD = 13;
 /** Dash pattern for the blast ring, hoisted: an array literal per frame is
  *  garbage, and `setLineDash` copies rather than retains, so one is enough. */
 const RING_DASH: number[] = [5, 5];
@@ -212,7 +156,8 @@ export function paintSatchel(ctx: CanvasRenderingContext2D, p: SatchelPose): voi
   const pulse = armed ? 0.5 + 0.5 * Math.sin(p.t * rate) : 0;
 
   ctx.save();
-  ctx.translate(p.x, p.y);
+  // Whole pixels: between two of them every cell of the bag smears.
+  ctx.translate(Math.round(p.x), Math.round(p.y));
 
   if (armed && p.blast !== null) {
     // The reach, dashed and faint. It crawls and brightens with the pulse, so
@@ -233,21 +178,11 @@ export function paintSatchel(ctx: CanvasRenderingContext2D, p: SatchelPose): voi
     ctx.restore();
   }
 
-  // Ground shadow, level and unrotated. Wide and flat under a bag lying on its
-  // side; tight under one standing up. The shadow alone tells the two apart.
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
-  ctx.beginPath();
-  if (armed) ctx.ellipse(0, 8, 9, 2.6, 0, 0, Math.PI * 2);
-  else ctx.ellipse(0, 6, 12, 3.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.rotate(p.angle);
-  if (armed) paintArmedBag(ctx, fuse, tier, pulse);
-  else paintInertBag(ctx);
-  ctx.rotate(-p.angle);
+  paintBomb(ctx, 0, 0, armed
+    ? { body: 'satchel-armed', angle: p.angle, fuseLeft: fuse }
+    : { body: 'satchel-inert', angle: p.angle, fuseLeft: null }, p.t);
 
   if (armed) {
-    // Level again for the readout: the tumble is the bag's, not the player's.
     const heat = HEAT[tier] ?? HEAT[0];
     const n = Math.max(1, Math.min(9, Math.ceil(p.fuseSecs)));
     ctx.font = COUNT_FONT;
@@ -262,250 +197,6 @@ export function paintSatchel(ctx: CanvasRenderingContext2D, p: SatchelPose): voi
   }
 
   ctx.restore();
-}
-
-/**
- * The thrown-but-unarmed bag: slumped, closed, and going nowhere.
- *
- * It has to look *put down*. It is wider than it is tall, its top sags between
- * its shoulders, its flap is shut over the front, its buckle is dull brass
- * with no light on it, and a loop of strap lies slack on the ground beside it.
- * Nothing here pulses, glows, or moves. That is the point: this thing can sit
- * for a full minute and the player should feel entitled to ignore it.
- */
-function paintInertBag(ctx: CanvasRenderingContext2D): void {
-  // Slack strap first, so the bag lies on top of its own strap. It runs out
-  // from under the buckle band and loops on the ground — dropped, not carried.
-  ctx.strokeStyle = LEATHER_DARK;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(-7, -3);
-  ctx.quadraticCurveTo(-17, 0, -13.5, 5);
-  ctx.quadraticCurveTo(-9.5, 8.5, -4.5, 5.5);
-  ctx.stroke();
-
-  // Body, wide and low, sagging between its ends.
-  ctx.fillStyle = LEATHER_DARK;
-  ctx.beginPath();
-  ctx.moveTo(-11.5, 1);
-  ctx.quadraticCurveTo(-11.5, -3.5, -7, -4);
-  ctx.quadraticCurveTo(-2, -1.5, 3, -3.2);
-  ctx.quadraticCurveTo(8, -4.2, 11.5, -1);
-  ctx.quadraticCurveTo(12, 3.5, 10, 7);
-  ctx.quadraticCurveTo(5, 9, 0, 9);
-  ctx.quadraticCurveTo(-6, 9, -11.5, 5);
-  ctx.closePath();
-  ctx.fill();
-
-  // The upper face, the only part catching light, biased to the upper-left the
-  // way the staff's lit edge is. Inset, so the dark body reads as a rim all the
-  // way round rather than as a shadow on one side.
-  ctx.fillStyle = LEATHER;
-  ctx.beginPath();
-  ctx.moveTo(-10, 0.5);
-  ctx.quadraticCurveTo(-10, -2.8, -6.5, -3.2);
-  ctx.quadraticCurveTo(-2, -1, 2.5, -2.4);
-  ctx.quadraticCurveTo(6, -3, 8, -1.5);
-  ctx.quadraticCurveTo(4, 2.5, -3, 3);
-  ctx.quadraticCurveTo(-8, 3, -10, 0.5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Flap, shut over the far end and much darker than the body. The value step
-  // is the point: at this size a flap only two shades off the hide is a smudge,
-  // and the bag stops reading as a bag at all.
-  ctx.fillStyle = '#2A2210';
-  ctx.beginPath();
-  ctx.moveTo(2.2, -2.8);
-  ctx.quadraticCurveTo(7, -4.2, 11.3, -1);
-  ctx.quadraticCurveTo(11.8, 3.5, 9.8, 6.9);
-  ctx.quadraticCurveTo(6, 8.6, 2.8, 8);
-  ctx.closePath();
-  ctx.fill();
-  // A lit line down the fold, which is what makes the flap sit above the body
-  // rather than being a hole cut in it.
-  ctx.strokeStyle = LEATHER_FLAP;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(2.4, -2.6);
-  ctx.lineTo(2.9, 7.9);
-  ctx.stroke();
-
-  // Buckle band across the flap, and the buckle itself: dull, unlit brass.
-  // Brass with no light on it is just metal, which is the whole read here.
-  ctx.fillStyle = '#241D0E';
-  ctx.beginPath();
-  ctx.moveTo(5.4, -3.7);
-  ctx.lineTo(8.8, -3.1);
-  ctx.lineTo(8.1, 8.2);
-  ctx.lineTo(4.9, 8.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = BRASS_DULL;
-  ctx.fillRect(5.1, 1.2, 3.6, 3);
-  ctx.fillStyle = '#241D0E';
-  ctx.fillRect(6.3, 2, 1.2, 1.4);
-}
-
-/**
- * The armed bag: standing, cinched, and burning down.
- *
- * Every difference from the inert bag points the same way. It is taller than
- * it is wide instead of the reverse, so the silhouette alone separates them.
- * Its flap is open and its brass is lit. A fuse cord stands out of the neck
- * and gets *shorter* every frame — the countdown is a physical length, so it
- * is legible at a glance and from across the map — and the ember on its tip
- * blinks faster as the length runs out.
- */
-function paintArmedBag(
-  ctx: CanvasRenderingContext2D,
-  fuse: number,
-  tier: number,
-  pulse: number,
-): void {
-  const body = ARMED_BODY[tier] ?? ARMED_BODY[0];
-  const face = ARMED_FACE[tier] ?? ARMED_FACE[0];
-  const heat = HEAT[tier] ?? HEAT[0];
-
-  // The flap, thrown back off the mouth and hanging down the far side. Drawn
-  // first so the body overlaps it. This is the single clearest "this one has
-  // been opened and worked on" cue, and it also breaks the symmetry that
-  // otherwise makes an upright pouch read as a pot.
-  // It hugs the wall rather than arcing away from it: a flap with daylight
-  // between it and the bag stops being a flap and becomes a mug handle.
-  ctx.fillStyle = LEATHER_FLAP;
-  ctx.beginPath();
-  ctx.moveTo(-8.5, -7.4);
-  ctx.lineTo(-12.4, -8.6);
-  ctx.quadraticCurveTo(-13.5, -5.4, -12.6, -2);
-  ctx.lineTo(-8.8, -1.2);
-  ctx.quadraticCurveTo(-9.4, -4.6, -8.5, -7.4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = LEATHER_DARK;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(-12.4, -8.6);
-  ctx.quadraticCurveTo(-13.5, -5.4, -12.6, -2);
-  ctx.stroke();
-
-  // Body: a tapered sack on a flat bottom, not a round one. Straight sides and
-  // square corners are what keep it the same object as the bag lying inert two
-  // metres away — a player has to recognise it before reading the fuse.
-  ctx.fillStyle = LEATHER_DARK;
-  ctx.beginPath();
-  ctx.moveTo(-9, -7);
-  ctx.lineTo(9, -7);
-  ctx.lineTo(7.8, 5);
-  ctx.quadraticCurveTo(7.8, 8.8, 4, 8.8);
-  ctx.lineTo(-4, 8.8);
-  ctx.quadraticCurveTo(-7.8, 8.8, -7.8, 5);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(-7.6, -5.4);
-  ctx.lineTo(7.6, -5.4);
-  ctx.lineTo(6.5, 5);
-  ctx.quadraticCurveTo(6.5, 7.4, 3.4, 7.4);
-  ctx.lineTo(-3.4, 7.4);
-  ctx.quadraticCurveTo(-6.5, 7.4, -6.5, 5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Lit face down the left, which is where the map's light comes from.
-  ctx.fillStyle = face;
-  ctx.beginPath();
-  ctx.moveTo(-7.6, -5.4);
-  ctx.lineTo(-3.8, -5.4);
-  ctx.lineTo(-4.8, 7.4);
-  ctx.lineTo(-6.5, 7.4);
-  ctx.quadraticCurveTo(-6.5, 5, -6.5, 5);
-  ctx.closePath();
-  ctx.fill();
-
-  // The open mouth, and the brass eyelets the cinch cord runs through. Lit
-  // brass, because this bag is open and being worked.
-  ctx.fillStyle = '#241D0E';
-  ctx.beginPath();
-  ctx.moveTo(-9, -7);
-  ctx.lineTo(9, -7);
-  ctx.lineTo(7.7, -4.4);
-  ctx.lineTo(-7.7, -4.4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(-6.2, -6.6, 2, 1.7);
-  ctx.fillRect(-1, -6.6, 2, 1.7);
-  ctx.fillRect(4.2, -6.6, 2, 1.7);
-
-  // The same buckle band the inert bag carries, so the two are one object.
-  // Here the trim is lit rather than dull.
-  ctx.fillStyle = '#241D0E';
-  ctx.beginPath();
-  ctx.moveTo(1.3, -5.2);
-  ctx.lineTo(4.7, -5.2);
-  ctx.lineTo(4.2, 7.3);
-  ctx.lineTo(1, 7.3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(1.1, 1.2, 3.7, 3.1);
-  ctx.fillStyle = TRIM;
-  ctx.fillRect(2.1, 2, 1.7, 1.5);
-
-  // Fuse cord, curling up out of the neck. Its length *is* the fuse.
-  const len = CORD * fuse;
-  if (len > 0.6) {
-    const tipX = 3.2 * fuse;
-    const tipY = -6 - len;
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#C8B48A';
-    ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.quadraticCurveTo(-2.2, -6 - len * 0.55, tipX, tipY);
-    ctx.stroke();
-    // Char at the burn point, so the cord is being consumed rather than
-    // retracting. Two pixels, but it is the difference.
-    ctx.strokeStyle = CHAR;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(tipX * 0.8, tipY + 2.4);
-    ctx.lineTo(tipX, tipY);
-    ctx.stroke();
-    paintEmber(ctx, tipX, tipY, tier, pulse);
-  } else {
-    // Cord gone. The ember is in the mouth now, and that is the last warning.
-    paintEmber(ctx, 0, -6, tier, pulse);
-  }
-
-  // Heat spilling out of the mouth once it is critical: the charge inside is
-  // going, not just the cord on top of it.
-  if (tier === 2) {
-    ctx.globalAlpha = 0.35 + 0.45 * pulse;
-    ctx.strokeStyle = heat;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-7.4, -4.6);
-    ctx.lineTo(7.4, -4.6);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-}
-
-/** Blits the cached ember, sized by the pulse. One `drawImage`, no blur pass. */
-function paintEmber(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  tier: number,
-  pulse: number,
-): void {
-  const s = emberStamp(tier);
-  const scale = (1.5 + 1.5 * pulse) / EMBER_R;
-  const d = EMBER_SIZE * scale;
-  ctx.drawImage(s, x - d / 2, y - d / 2, d, d);
 }
 
 // ── Net ──────────────────────────────────────────────────────────────────────

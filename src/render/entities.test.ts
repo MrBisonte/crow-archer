@@ -87,6 +87,10 @@ const stylesOf = (rec: Recorder): string[] =>
       ? [e.value]
       : []);
 
+/** Every sprite the draw blitted, in order, and where its corner went. */
+const blitsOf = (rec: Recorder): { canvas: HTMLCanvasElement; at: readonly unknown[] }[] =>
+  callsOf(rec, 'drawImage').map(([canvas, ...at]) => ({ canvas: canvas as HTMLCanvasElement, at }));
+
 const textsOf = (rec: Recorder): unknown[] => callsOf(rec, 'fillText').map((args) => args[0]);
 
 const shot = (over: Partial<ShotVisual> = {}): ShotVisual =>
@@ -107,6 +111,9 @@ function expectContextHandedBack(rec: Recorder): void {
   expect(callsOf(rec, 'setLineDash').at(-1) ?? [[]]).toEqual([[]]);
 }
 
+/** Numbers the stub canvases, so two sprites of one size do not compare equal. */
+let canvases = 0;
+
 beforeAll(() => {
   // The crow's eye glow comes from the shared stamp cache, which bakes it into
   // an offscreen canvas. Stubbed here rather than in the source, because the
@@ -116,7 +123,7 @@ beforeAll(() => {
     value: {
       createElement(tag: string): unknown {
         if (tag !== 'canvas') throw new Error(`the renderer only makes canvases, not <${tag}>`);
-        return { width: 0, height: 0, getContext: (): CanvasRenderingContext2D => fakeContext().ctx };
+        return { id: ++canvases, width: 0, height: 0, getContext: (): CanvasRenderingContext2D => fakeContext().ctx };
       },
     },
   });
@@ -142,37 +149,34 @@ describe('drawShot', () => {
     expect(callsOf(recordShot({ x: 100, y: 50 }), 'translate')[0]).toEqual([100, 82]);
   });
 
-  it('points an arrow where it is going', () => {
-    expect(callsOf(recordShot({ angle: 0 }), 'rotate')).toEqual([[0]]);
-    expect(callsOf(recordShot({ angle: Math.PI / 2 }), 'rotate')).toEqual([[Math.PI / 2]]);
+  it('points an arrow and a bolt where they are going', () => {
+    for (const flavour of ['arrow', 'bolt'] as const) {
+      const east = blitsOf(recordShot({ flavour, angle: 0 }));
+      expect(east).toHaveLength(1);
+      expect(blitsOf(recordShot({ flavour, angle: Math.PI / 2 }))).not.toEqual(east);
+    }
   });
 
-  it('points a bolt where it is going too', () => {
-    expect(callsOf(recordShot({ flavour: 'bolt', angle: Math.PI / 2 }), 'rotate'))
-      .toEqual([[Math.PI / 2]]);
+  it('draws a shot on whole pixels, wherever the sim has it', () => {
+    for (const flavour of FLAVOURS) {
+      const rec = recordShot({ flavour, x: 100.4, y: 50.7, fuse: 0.4 }, 1.3);
+      for (const name of ['translate', 'drawImage'])
+        for (const args of callsOf(rec, name))
+          for (const n of args) if (typeof n === 'number') expect(Number.isInteger(n), `${flavour} ${name} ${n}`).toBe(true);
+    }
   });
 
-  it('paints the two sides apart, so you can tell whose arrow is coming at you', () => {
-    const green = stylesOf(recordShot({ team: 0 }));
-    const cyan = stylesOf(recordShot({ team: 1 }));
-    expect(green).toContain('#39FF14');
-    expect(cyan).toContain('#39E0FF');
-    expect(green).not.toEqual(cyan);
+  it('paints the two sides apart, so you can tell whose shot is coming at you', () => {
+    for (const flavour of ['arrow', 'bolt'] as const) {
+      expect(blitsOf(recordShot({ flavour, team: 0 }))).not.toEqual(blitsOf(recordShot({ flavour, team: 1 })));
+    }
   });
 
-  it('tints the bolt glow by side as well', () => {
-    const green = recordShot({ flavour: 'bolt', team: 0 });
-    const cyan = recordShot({ flavour: 'bolt', team: 1 });
-    expect(setsOf(green, 'shadowColor')).toContain('#39FF14');
-    expect(setsOf(cyan, 'shadowColor')).toContain('#39E0FF');
-    expect(stylesOf(green)).not.toEqual(stylesOf(cyan));
-  });
-
-  it('keeps dynamite red for both sides, because the blast does not take sides', () => {
+  it('draws the same dynamite for both sides, because the blast does not take sides', () => {
     const theirs = recordShot({ flavour: 'dynamite', team: 0, fuse: 0.3 }, 2);
     const ours = recordShot({ flavour: 'dynamite', team: 1, fuse: 0.3 }, 2);
+    expect(blitsOf(theirs)).toEqual(blitsOf(ours));
     expect(stylesOf(theirs)).toEqual(stylesOf(ours));
-    expect(stylesOf(theirs)).toContain('#FF1F1F');
   });
 
   describe('dynamite', () => {
@@ -201,14 +205,11 @@ describe('drawShot', () => {
     });
 
     it('tumbles on the clock, so no stored angle has to be sent for it', () => {
-      expect(callsOf(dyn(0.4, 0), 'rotate')).not.toEqual(callsOf(dyn(0.4, 1.5), 'rotate'));
+      expect(blitsOf(dyn(0.4, 0))[1]).not.toEqual(blitsOf(dyn(0.4, 1.5))[1]);
     });
 
-    it('chars more of the wick the further the fuse has burnt', () => {
-      const curves = (fuse: number): readonly (readonly unknown[])[] =>
-        callsOf(dyn(fuse), 'quadraticCurveTo');
-      expect(curves(0.2)).toHaveLength(2);
-      expect(curves(0.2)[1]).not.toEqual(curves(0.8)[1]);
+    it('shortens the cord the further the fuse has burnt', () => {
+      expect(blitsOf(dyn(0.1))[1]).not.toEqual(blitsOf(dyn(0.8))[1]);
     });
   });
 
@@ -221,8 +222,10 @@ describe('drawShot', () => {
       expect(textsOf(justArmed).at(-1)).toBe(String(Math.ceil(SATCHEL_ARM_FUSE_TICKS / TICK_HZ)));
     });
 
-    it('shows no countdown before it is armed', () => {
+    it('shows no countdown and no spark before it is armed', () => {
       expect(textsOf(recordShot({ flavour: 'satchel', fuse: 0 }, 0))).toEqual([]);
+      expect(blitsOf(recordShot({ flavour: 'satchel', fuse: 0 }))).toHaveLength(2);
+      expect(blitsOf(recordShot({ flavour: 'satchel', fuse: 0.2 }))).toHaveLength(3);
     });
   });
 });
@@ -239,28 +242,22 @@ describe('drawPickup', () => {
   });
 
   it('hands the context back the way it found it', () => {
-    for (const kind of KINDS) expectContextHandedBack(pickup(kind, 3.1));
+    for (const kind of KINDS) expect(setsOf(pickup(kind, 3.1), 'globalAlpha').at(-1) ?? 1).toBe(1);
   });
 
   it('gives each kind a look of its own, so loot is identifiable on sight', () => {
-    const looks = KINDS.map((kind) => stylesOf(pickup(kind)).join('|'));
-    expect(new Set(looks).size).toBe(3);
+    expect(new Set(KINDS.map((kind) => blitsOf(pickup(kind)).at(-1)?.canvas)).size).toBe(3);
   });
 
-  it('sits every kind on the same pedestal', () => {
-    for (const kind of KINDS) {
-      expect(callsOf(pickup(kind), 'ellipse')[0]).toEqual([0, 8, 8, 1.8, 0, 0, Math.PI * 2]);
-    }
-  });
-
-  it('bobs, so loot does not read as scenery', () => {
-    // Translate 0 is the pickup's spot; translate 1 is the float on top of it.
-    expect(callsOf(pickup('shield', 0), 'translate')[1])
-      .not.toEqual(callsOf(pickup('shield', 0.7), 'translate')[1]);
+  it('bobs over a shadow that stays put, so loot does not read as scenery', () => {
+    const [low, high] = [blitsOf(pickup('shield', 0)), blitsOf(pickup('shield', 0.7))];
+    expect(low[0]).toEqual(high[0]);
+    expect(low.at(-1)?.at).not.toEqual(high.at(-1)?.at);
   });
 
   it('draws below the HUD', () => {
-    expect(callsOf(pickup('fire'), 'translate')[0]).toEqual([60, 72]);
+    const { canvas, at } = blitsOf(pickup('fire'))[0]!;
+    expect(at).toEqual([60 - canvas.width / 2, 72 + 12 - canvas.height / 2]);
   });
 });
 
