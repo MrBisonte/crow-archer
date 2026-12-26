@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
 import type { ShopTarget } from '../ui/shop-view';
-import { BUBBLE, CARD, CELL, CHEST, CONTROLS, SIGN, STALL_H, STALL_W, middle, slotRect, tagRect, type Rect } from './shop-layout';
+import { heroBox } from './characters';
+import { BUBBLE, CARD, CELL, CHEST, CONTROLS, FEET, HERO_SCALE, MAT, SIGN, STALL_H, STALL_W, middle, slotRect, tagRect, type Rect } from './shop-layout';
 import { SMALLEST_WORDS, paintStall, stallTargetAt } from './shop-stall';
 import { stallView, type StallChange } from './shop-testkit';
 
@@ -53,6 +54,21 @@ const STATES: readonly StallChange[] = [
   {}, { cursor: 7 }, { feathers: 0 }, { feathers: 99999 }, { spent: { hp: 3, ward: 1, plume: 2 } },
   { reset: 'armed', resetReturns: 424 }, { moment: { kind: 'arrived', at: 0 } }, { moment: { kind: 'bought', at: 0.9 } },
 ];
+
+describe('the hero on the mat', () => {
+  it.each(CHARACTERS)('is big, and clear of the card and the chest: %s', (hero) => {
+    const { rx, ry } = heroBox(hero), tall = 2 * ry * HERO_SCALE;
+    expect(tall).toBeGreaterThan(55);
+    expect(FEET.y - tall).toBeGreaterThan(CARD.y + CARD.h);
+    expect(FEET.x + rx * HERO_SCALE).toBeLessThan(CHEST.x);
+    expect(FEET.x - rx * HERO_SCALE).toBeGreaterThan(0);
+  });
+
+  it('has whole canvas pixels, and a mat that ends before the chest', () => {
+    expect(Number.isInteger(HERO_SCALE * CELL)).toBe(true);
+    expect(overlap(MAT, CHEST)).toBe(false);
+  });
+});
 
 describe('what a click hits', () => {
   const at = (r: Rect): ShopTarget | null => stallTargetAt(middle(r).x * CELL, middle(r).y * CELL, stallView('knight'));

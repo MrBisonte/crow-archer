@@ -18,7 +18,7 @@ import { NO_ATTACK, UNHURT } from './pose';
 import { artOf, block, drawnForm, footOf, frontOf, itemCanvas, placed, rimOf, ITEM_SIDE } from './shop-items';
 import { keeperPose, paintFlame, paintKeeper } from './shop-keeper';
 import {
-  BACK_SIGN, BANNER, BUBBLE, CARD, CELL, CHEST, FEET, KEEPER, MAT, NEXT_HERO, PREV_HERO, SIGN, SLOT_BOARD, STALL_H, STALL_W, TALENTS_SIGN,
+  BACK_SIGN, BANNER, BUBBLE, CARD, CELL, CHEST, FEET, HERO_SCALE, KEEPER, MAT, NEXT_HERO, PREV_HERO, SIGN, SLOT_BOARD, STALL_H, STALL_W, TALENTS_SIGN,
   middle, slotRect, tagRect, targetAt, type Rect,
 } from './shop-layout';
 import { CANDLE, disc, fill, flickerAt, lightCanvas, paintCoins, paintSkull, roomCanvas } from './shop-room';
@@ -296,20 +296,48 @@ function paintPrices(ctx: Ctx, view: ShopView): void {
   });
 }
 
-/** The way each hero holds their weapon while they wait. */
-const WAITING_AIM: Readonly<Record<CharacterKind, number>> = { archer: -0.25, ranger: -0.25, wizard: -0.25, knight: -0.9, sapper: -0.25 };
+/**
+ * How each hero waits: the way they hold their weapon, and cells to the left of
+ * the mat's middle. The knight's spear reaches across the wall, so they
+ * stand back and hold it between the card and the chest.
+ */
+const WAITING: Readonly<Record<CharacterKind, { readonly aim: number; readonly back: number }>> = {
+  archer: { aim: -0.25, back: 0 }, ranger: { aim: -0.25, back: 0 }, wizard: { aim: -0.25, back: 0 },
+  knight: { aim: -0.5, back: 12 }, sapper: { aim: -0.25, back: 0 },
+};
 
-/** The hero on the mat, feet on its line. */
-function paintHero(g: Ctx, hero: CharacterKind, loopT: number): void {
+/** The mat the hero stands on. */
+function paintMat(g: Ctx): void {
   fill(g, MAT.x, MAT.y, MAT.w, MAT.h, '#5A1C2C');
   fill(g, MAT.x + 2, MAT.y + 2, MAT.w - 4, MAT.h - 4, '#7A2436');
   fill(g, MAT.x, MAT.y, MAT.w, 2, GOLD[3]);
   fill(g, MAT.x, MAT.y + MAT.h - 2, MAT.w, 2, GOLD[2]);
-  const { cy, ry } = heroBox(hero);
+}
+
+/** The hero's own canvas, one pixel a pixel of theirs, and where their feet are on it: room for the knight's spear. */
+const HERO_W = 128, HERO_H = 84, HERO_FEET = { x: 48, y: 76 } as const;
+const heroCanvas = memoBy(() => 'one', (): HTMLCanvasElement => {
+  const canvas = document.createElement('canvas');
+  canvas.width = HERO_W;
+  canvas.height = HERO_H;
+  return canvas;
+});
+
+/**
+ * The hero on the mat, feet on its line, {@link HERO_SCALE} times their size.
+ * Laid straight on the big canvas, over the scene: half a cell more a pixel
+ * has no place on the scene's own lattice.
+ */
+function paintHero(ctx: Ctx, hero: CharacterKind, loopT: number): void {
+  const canvas = heroCanvas(), g = canvas.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, HERO_W, HERO_H);
+  const { cy, ry } = heroBox(hero), side = HERO_SCALE * CELL;
   drawCharacter(g, {
-    x: FEET.x, y: FEET.y - cy - ry, character: hero, facing: 1, aimAngle: WAITING_AIM[hero], walkPhase: 0, team: 0, shielded: false,
+    x: HERO_FEET.x, y: HERO_FEET.y - cy - ry, character: hero, facing: 1, aimAngle: WAITING[hero].aim, walkPhase: 0, team: 0, shielded: false,
     dead: false, swingProgress: 0, hitFlash: 0, motion: 'still', hurt: UNHURT, attack: NO_ATTACK, downSecs: 0,
   }, loopT, 0);
+  ctx.drawImage(canvas, (FEET.x - WAITING[hero].back) * CELL - HERO_FEET.x * side, FEET.y * CELL - HERO_FEET.y * side, HERO_W * side, HERO_H * side);
 }
 
 /** The scene's own canvas, one pixel a cell, painted again every frame. */
@@ -339,7 +367,7 @@ function paintScene(g: Ctx, view: ShopView, loopT: number): void {
   paintCoins(g);
   paintSkull(g);
   paintBanner(g, view.hero);
-  paintHero(g, view.hero, loopT);
+  paintMat(g);
   paintChest(g, view.reset);
   g.save();
   g.globalCompositeOperation = 'multiply';
@@ -360,6 +388,7 @@ export function paintStall(ctx: Ctx, view: ShopView, loopT: number): void {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(canvas, 0, 0, STALL_W * CELL, STALL_H * CELL);
+  paintHero(ctx, view.hero, loopT);
   paintSign(ctx, view);
   paintCard(ctx, view);
   paintPrices(ctx, view);

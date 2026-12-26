@@ -33,8 +33,11 @@ export const NEXT_HERO = rect(94, 10, 20, 20);
 export const CARD = rect(8, 50, 108, 112);
 
 /** The hero's mat, and the line their feet stand on. */
-export const MAT = rect(8, 248, 60, 14);
-export const FEET = { x: 36, y: 256 } as const;
+export const MAT = rect(4, 247, 70, 18);
+export const FEET = { x: 35, y: 258 } as const;
+
+/** Cells to one pixel of the hero. The stall is 4 canvas pixels a cell, so a hero's pixel is 6 whole ones. */
+export const HERO_SCALE = 1.5;
 
 /** The chest that takes everything back, with its words under it. */
 export const CHEST = rect(74, 204, 48, 68);
