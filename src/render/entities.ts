@@ -8,6 +8,7 @@
  * and any per-entity render state kept here would outlive its entity.
  */
 
+import { paintReach } from './aim-marks';
 import { TEAM_COLOURS } from './palette';
 import { glowDotStamp } from './stamps';
 import { Motion, UNHURT, type Life } from './pose';
@@ -162,10 +163,9 @@ function paintDynamite(ctx: CanvasRenderingContext2D, v: ShotVisual, loopT: numb
 
 /** Faint and dashed: the ring has to be judgeable without hiding the fight. */
 function paintBlastRing(ctx: CanvasRenderingContext2D): void {
-  ctx.globalAlpha = 0.15; ctx.strokeStyle = '#ff6600'; ctx.lineWidth = 1;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath(); ctx.arc(0, 0, DYNAMITE_BLAST_RADIUS, 0, TAU); ctx.stroke();
-  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.2;
+  paintReach(ctx, 0, 0, DYNAMITE_BLAST_RADIUS, '#ff6600', 'dashed');
+  ctx.globalAlpha = 1;
 }
 
 interface CountdownLook {

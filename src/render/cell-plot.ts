@@ -55,6 +55,12 @@ export function arcPoints(cx: number, cy: number, r: number, from = 0, to = Math
   });
 }
 
+/** Keeps `on` points of every `on + off`: a run turned into dashes, moved `crawl` points along it. */
+export function dashed(at: readonly Pt[], on: number, off: number, crawl = 0): Pt[] {
+  const every = on + off, shift = (((-Math.floor(crawl)) % every) + every) % every;
+  return at.filter((_, i) => (i + shift) % every < on);
+}
+
 /**
  * Many square marks `w` cells wide in one fill. Where two overlap, a
  * see-through colour is laid down once and not twice, which separate marks

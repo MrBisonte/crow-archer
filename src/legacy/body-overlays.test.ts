@@ -239,3 +239,20 @@ describe('out of ammunition', () => {
     expect(reachAcross(), 'after it').toBeLessThan(6);
   });
 });
+
+describe('the reticle', () => {
+  it.each(['archer', 'wizard', 'knight', 'ranger', 'sapper'])('of the %s is drawn on the point the shot goes to', (kind) => {
+    hero(kind);
+    const at = g.reticleAt() as { x: number; y: number };
+    const log = drawn('reticle');
+    expect(log.find((c) => c.name === 'translate')!.args).toEqual([Math.round(at.x), Math.round(at.y)]);
+    expect(log.some((c) => c.name === 'rect')).toBe(true);
+  });
+
+  it('of the sapper shows the reach his bomb has', () => {
+    hero('sapper');
+    const reach = (g.config() as { dynamiteBlastRadius: number }).dynamiteBlastRadius;
+    const xs = drawn('reticle').filter((c) => c.name === 'rect').map((c) => c.args[0]! + c.args[2]!);
+    expect(Math.max(...xs)).toBe(reach);
+  });
+});

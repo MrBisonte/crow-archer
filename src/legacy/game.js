@@ -137,6 +137,7 @@ import { paintBomb } from '../render/bomb-art';
 import { paintPatch } from '../render/ground-fire';
 import { arcPoints, blocks, square } from '../render/cell-plot';
 import { paintWeather } from '../render/weather';
+import { crossPoints, paintAimLine, paintReach, paintRefusal, paintReticle } from '../render/aim-marks';
 import { paintHalo, paintIce, paintShockRing, paintVenom } from '../render/status-fx';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
@@ -12175,14 +12176,10 @@ function drawWizard() {
 
   // Purple aim line
   ctx.save();
-  ctx.setLineDash([4,3]); ctx.lineWidth = 1.5;
-  const aLen = 110;
-  const lx1 = px + Math.cos(player.aimAngle)*aLen, ly1 = py + Math.sin(player.aimAngle)*aLen;
-  const fromY = py - weaponHeight('wizard');
-  const ag = ctx.createLinearGradient(px, fromY, lx1, ly1);
-  ag.addColorStop(0,'rgba(136,136,255,0.45)'); ag.addColorStop(1,'rgba(136,136,255,0)');
-  ctx.strokeStyle = ag; ctx.beginPath(); ctx.moveTo(px,fromY); ctx.lineTo(lx1,ly1); ctx.stroke();
-  ctx.setLineDash([]); ctx.restore();
+  ctx.globalAlpha = 0.55;
+  paintAimLine(ctx, { x: px, y: py - weaponHeight('wizard') },
+    { x: px + Math.cos(player.aimAngle) * 110, y: py + Math.sin(player.aimAngle) * 110 }, '#8888FF');
+  ctx.restore();
 
   // Hit flash ghost
   if (playerHitFlash > 0.15) {
@@ -12487,23 +12484,12 @@ function drawAimLine(px, py) {
   // always the good half of that mode, and it is what an archer standing still
   // is standing still for.
   const aiming = archerDraw.on;
-  const aimLen = aiming ? 220 : 80, aimAlpha = aiming ? 0.75 : 0.38;
-  const aimRGB = aiming ? '255,255,60' : '170,255,68';
+  const aimLen = aiming ? 220 : 80, colour = aiming ? '#FFFF3C' : '#AAFF44';
+  const tip = { x: px + Math.cos(player.aimAngle)*aimLen, y: py + Math.sin(player.aimAngle)*aimLen };
   ctx.save();
-  ctx.setLineDash(aiming ? [5,3] : [3,4]); ctx.lineWidth = aiming ? 1.5 : 1;
-  const lx1 = px + Math.cos(player.aimAngle)*aimLen, ly1 = py + Math.sin(player.aimAngle)*aimLen;
-  const aimGrad = ctx.createLinearGradient(px, fromY, lx1, ly1);
-  aimGrad.addColorStop(0, `rgba(${aimRGB},${aimAlpha})`);
-  aimGrad.addColorStop(1, `rgba(${aimRGB},0)`);
-  ctx.strokeStyle = aimGrad;
-  ctx.beginPath(); ctx.moveTo(px, fromY); ctx.lineTo(lx1, ly1); ctx.stroke();
-  ctx.setLineDash([]);
-  if (aiming) {
-    ctx.strokeStyle = `rgba(${aimRGB},0.7)`; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(lx1-7, ly1); ctx.lineTo(lx1+7, ly1); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(lx1, ly1-7); ctx.lineTo(lx1, ly1+7); ctx.stroke();
-    ctx.beginPath(); ctx.arc(lx1, ly1, 5, 0, Math.PI*2); ctx.stroke();
-  }
+  ctx.globalAlpha = aiming ? 0.8 : 0.45;
+  paintAimLine(ctx, { x: px, y: fromY }, tip, colour, aiming ? { on: 5, off: 3 } : { on: 3, off: 4 });
+  if (aiming) blocks(ctx, [...arcPoints(tip.x, tip.y, 6), ...crossPoints(tip.x, tip.y, 3, 9)], 2, colour);
   ctx.restore();
 }
 
@@ -12590,46 +12576,34 @@ function drawPitchfork(localAngle, hand) {
  * drawn in world space outside the sprite transform. Shared for the same
  * reason as drawPitchfork. */
 function drawPitchforkIndicators(px, py) {
+  ctx.save();
   // Recharge ring
   if (pfCooldown > 0) {
     const fill = 1 - pfCooldown / CONFIG.pitchforkCooldown;
-    ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = '#5a4010'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(px, py, 14, -Math.PI/2, -Math.PI/2 + fill * Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#8A6028'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(px, py, 14, -Math.PI/2, -Math.PI/2); ctx.stroke();
-    ctx.restore();
+    ctx.globalAlpha = 0.65;
+    blocks(ctx, arcPoints(px, py, 14, -Math.PI/2, -Math.PI/2 + fill * Math.PI * 2), 2, '#8A6028');
   }
-  // Ready ring — full circle; brightens when any crow is within range
+  // Ready ring: the whole reach; brightens when any crow is within it
   if (pfCooldown <= 0 && pfSwing <= 0) {
     const pfR  = FEATHERS.pfRange();
     const r2pf = pfR ** 2;
     const targetInRange = crows.some(c => dist2(player.x, player.y, c.x, c.y) < r2pf);
-    const arcAlpha = targetInRange
-      ? 0.30 + 0.18 * Math.abs(Math.sin(loopT * 7))
-      : 0.07 + 0.04 * Math.sin(loopT * 2.5);
-    const arcCol = targetInRange ? '#39FF14' : '#4a6630';
-    ctx.save(); ctx.globalAlpha = arcAlpha;
-    if (targetInRange) { ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 6; }
-    ctx.strokeStyle = arcCol; ctx.lineWidth = targetInRange ? 2 : 1.5;
-    ctx.setLineDash([4, 5]);
-    ctx.beginPath(); ctx.arc(px, py, pfR, 0, Math.PI * 2);
-    ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0; ctx.restore();
+    ctx.globalAlpha = targetInRange
+      ? 0.40 + 0.18 * Math.abs(Math.sin(loopT * 7))
+      : 0.12 + 0.04 * Math.sin(loopT * 2.5);
+    paintReach(ctx, px, py, pfR, targetInRange ? '#39FF14' : '#4a6630', 'dashed');
   }
-  // Strike sweep arc — bright phosphor green flash at peak
+  // Strike sweep arc: a green flash at its peak
   if (pfSwing > 0) {
-    const pfR = FEATHERS.pfRange();
     const prog = 1 - pfSwing / CONFIG.pitchforkSwingDuration;
     if (prog >= 0.28 && prog < 0.75) {
-      const st  = (prog - 0.28) / 0.47;
-      const sOff2 = -0.9 + st * 1.5;
-      const arcMid = player.aimAngle + sOff2 * player.facing;
-      ctx.save(); ctx.globalAlpha = (1 - st) * 0.8;
-      ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 10 * (1 - st);
-      ctx.strokeStyle = '#39FF14'; ctx.lineWidth = 3.5;
-      ctx.beginPath(); ctx.arc(px, py, pfR * 0.82, arcMid - 0.32, arcMid + 0.32);
-      ctx.stroke(); ctx.shadowBlur = 0; ctx.restore();
+      const st = (prog - 0.28) / 0.47;
+      const arcMid = player.aimAngle + (-0.9 + st * 1.5) * player.facing;
+      ctx.globalAlpha = (1 - st) * 0.8;
+      blocks(ctx, arcPoints(px, py, FEATHERS.pfRange() * 0.82, arcMid - 0.32, arcMid + 0.32), 4, '#39FF14');
     }
   }
+  ctx.restore();
 }
 
 /**
@@ -13079,9 +13053,9 @@ function drawDynamites() {
     ctx.save(); ctx.translate(Math.round(dx), Math.round(dy + bobOff));
 
     // Blast radius ring
-    ctx.globalAlpha = 0.15; ctx.strokeStyle = '#ff6600'; ctx.lineWidth = 1;
-    ctx.setLineDash([4,4]); ctx.beginPath(); ctx.arc(0, 0, blastReachPx(d), 0, Math.PI*2); ctx.stroke();
-    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.2;
+    paintReach(ctx, 0, 0, blastReachPx(d), '#ff6600', 'dashed');
+    ctx.globalAlpha = 1;
 
     // The sapper's own bomb is round, a real bomb and not the archer's stick of
     // dynamite, and wears its element's colour and mark.
@@ -13694,8 +13668,8 @@ function drawDoor(at) {
   ctx.restore();
 }
 
-// One painter per lock, the same Record<kind, painter> shape RETICLE_PAINTERS
-// uses further down, so drawMazeObjective never branches on which one it has.
+// One painter per lock, the same Record<kind, painter> shape RETICLES in
+// src/render/aim-marks.ts has, so drawMazeObjective never branches on which one it has.
 const MAZE_LOCK_PAINTERS = { chest: drawChest, door: drawDoor };
 
 /** A key on the floor: bow, shaft, two teeth, over a pickup's pedestal halo. */
@@ -14714,15 +14688,9 @@ function drawChargeArc() {
 
   const col = held < 0.5 ? '#28B30E' : held < 0.99 ? '#39FF14' : '#F0C830';
   const half = (1.8 * held) / 2;
-  ctx.save();
-  ctx.translate(player.x, player.y + CONFIG.hudHeight + 6);
-  ctx.strokeStyle = col; ctx.lineWidth = 3;
-  ctx.shadowColor = col;
-  ctx.shadowBlur = held >= 0.99 ? 10 + 4*Math.sin(loopT*12) : 0;
-  ctx.beginPath();
-  ctx.arc(0, 0, 20, player.aimAngle - half, player.aimAngle + half);
-  ctx.stroke();
-  ctx.restore();
+  // Full, it swells and shrinks by a cell.
+  const w = held >= 0.99 && Math.sin(loopT * 12) > 0 ? 4 : 3;
+  blocks(ctx, arcPoints(player.x, player.y + CONFIG.hudHeight + 6, 20, player.aimAngle - half, player.aimAngle + half), w, col);
 }
 
 /**
@@ -16351,7 +16319,7 @@ function drawControls(t) {
     ctx.shadowBlur = 0;
   });
   ctx.fillStyle = controlsSelection === CTRL_ACTIONS.length ? '#39FF14' : '#1a7a08';
-  ctx.fillText(`  ${'WEATHER'.padEnd(12)}  [ ${weather.toUpperCase()} ]  CLICK TO SWITCH`, CONFIG.canvasW/2, controlsRowY(CTRL_ACTIONS.length));
+  ctx.fillText(`  ${'WEATHER'.padEnd(12)}  [ ${weather.toUpperCase()} ]`, CONFIG.canvasW/2, controlsRowY(CTRL_ACTIONS.length));
 
   ctx.fillStyle = '#0d4d04'; ctx.font = '15px "Courier New", monospace';
   ctx.fillText('[B]  BACK', CONFIG.canvasW/2, CONFIG.canvasH-36);
@@ -16502,21 +16470,6 @@ function drawStageIntro(t) {
 }
 
 /**
- * Per-character aim reticle, drawn at the mouse position in place of the
- * system cursor (see syncCursor). One row per CHAR_PANELS entry, reusing
- * that table's own color for each so the reticle always matches the
- * character-select swatch, and a fifth character gets a row here instead
- * of a growing if/else chain.
- */
-const RETICLE_PAINTERS = {
-  archer: drawArcherReticle,
-  wizard: drawWizardReticle,
-  knight: drawKnightReticle,
-  ranger: drawRangerReticle,
-  sapper: drawSapperReticle,
-};
-
-/**
  * Where the shot is going, in canvas pixels — and therefore where the reticle
  * belongs.
  *
@@ -16571,152 +16524,18 @@ function aimWorld() {
 
 function drawReticle() {
   const at = reticleAt();
-  ctx.save();
-  ctx.translate(at.x, at.y);
-  (RETICLE_PAINTERS[selectedChar] || drawRangerReticle)();
-  drawBlockedFlash();
-  ctx.restore();
-}
-
-/**
- * Rings the reticle when the game refuses a press. Drawn over every
- * character's own reticle rather than inside each painter, because
- * ACTION_BLOCKED already covers every refusal there is: a cooldown that has
- * not finished, an empty pool, and the in-flight arrow cap. All of those
- * used to be silent, so a press that did nothing and a press that fired
- * looked identical and the weapon took the blame.
- */
-function drawBlockedFlash() {
-  if (blockedFlash <= 0) return;
-  ctx.globalAlpha = blockedFlash / CONFIG.blockedFlashSecs;   // linear 1 -> 0
-  ctx.strokeStyle = '#8A1010'; ctx.lineWidth = 2;
-  ctx.shadowColor = '#8A1010'; ctx.shadowBlur = 6;
-  ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.stroke();
-  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-}
-
-/** Ranger: a plain crosshair, the natural read for the crossbow's straight bolts. */
-function drawRangerReticle() {
-  const reloading = crossbowReload > 0;
-  const pulse = 0.7 + 0.3 * Math.sin(loopT * 4);
-  // Dark arms while it winds. The tell for "this press will do nothing" has to
-  // be where the eye already is, which is the same argument the charge arc
-  // makes -- the strip is for the deliberate check, not the mid-fight glance.
-  ctx.globalAlpha = reloading ? 0.35 : 0.25 + 0.55 * pulse;
-  ctx.strokeStyle = reloading ? '#5A4A0A' : '#FFCC00'; ctx.lineWidth = 1.5;
-  ctx.shadowColor = '#FFCC00'; ctx.shadowBlur = reloading ? 0 : 5 + 3 * pulse;
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
-    ctx.beginPath(); ctx.moveTo(dx * 4, dy * 4); ctx.lineTo(dx * 11, dy * 11); ctx.stroke();
+  paintReticle(ctx, selectedChar, at.x, at.y, {
+    aim: player.aimAngle, t: loopT, blast: CONFIG.dynamiteBlastRadius,
+    // The winding arc runs faster the more Momentum he carries, which is the
+    // only place on screen that the meter's hold over the reload can be seen.
+    magazine: crossbowReload > 0 && crossbowReloadFull > 0
+      ? { kind: 'winding', done: 1 - crossbowReload / crossbowReloadFull }
+      : { kind: 'ready', left: crossbowMag, of: CONFIG.crossbowMagazine },
   });
-  ctx.shadowBlur = 0;
-
-  if (reloading && crossbowReloadFull > 0) {
-    // One arc winding the magazine back up. It runs faster the more Momentum
-    // he is carrying, which is the only place on screen that the meter's hold
-    // over the reload can actually be seen.
-    const done = 1 - crossbowReload / crossbowReloadFull;
-    ctx.globalAlpha = 0.9; ctx.strokeStyle = '#FFCC00'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 13, -Math.PI / 2, -Math.PI / 2 + done * Math.PI * 2);
-    ctx.stroke();
-  } else {
-    // A block per volley left, spent ones left dim and in place, so the count
-    // reads as a magazine emptying rather than a bar shrinking. Blocks on the
-    // 4px grid the rest of the art uses.
-    ctx.globalAlpha = 1;
-    for (let i = 0; i < CONFIG.crossbowMagazine; i++) {
-      ctx.fillStyle = i < crossbowMag ? '#FFCC00' : '#3A2E00';
-      const w = 3, gap = 2, total = CONFIG.crossbowMagazine * (w + gap) - gap;
-      ctx.fillRect(-total / 2 + i * (w + gap), 15, w, 4);
-    }
-  }
-
-  ctx.globalAlpha = 0.9;
-  ctx.fillStyle = reloading ? '#5A4A0A' : '#FFCC00';
-  ctx.beginPath(); ctx.arc(0, 0, 1.2, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-/**
- * Sapper: a wide dashed ring at the blast radius, with a dot at the aim point.
- *
- * The only reticle that shows an area rather than a point, because the only
- * thing a sapper needs to judge is what the charge will reach - and how close
- * that is to their own feet.
- */
-function drawSapperReticle() {
-  const pulse = 0.7 + 0.3 * Math.sin(loopT * 4);
-  ctx.globalAlpha = 0.18 + 0.3 * pulse;
-  ctx.strokeStyle = '#FF7A1A'; ctx.lineWidth = 1.2;
-  ctx.setLineDash([4, 5]);
-  ctx.beginPath(); ctx.arc(0, 0, CONFIG.dynamiteBlastRadius, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.25 + 0.55 * pulse;
-  ctx.shadowColor = '#FF7A1A'; ctx.shadowBlur = 5 + 3 * pulse;
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
-    ctx.beginPath(); ctx.moveTo(dx * 5, dy * 5); ctx.lineTo(dx * 10, dy * 10); ctx.stroke();
-  });
-  ctx.shadowBlur = 0; ctx.globalAlpha = 0.9;
-  ctx.fillStyle = '#FF7A1A';
-  ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-/** Archer: a scope ring with the cross peeking through it, for a longbow's precision. */
-function drawArcherReticle() {
-  const pulse = 0.7 + 0.3 * Math.sin(loopT * 4);
-  const R = 9;
-  ctx.globalAlpha = 0.25 + 0.5 * pulse;
-  ctx.strokeStyle = '#39FF14'; ctx.lineWidth = 1.4;
-  ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 5 + 3 * pulse;
-  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
-    ctx.beginPath(); ctx.moveTo(dx * (R - 4), dy * (R - 4)); ctx.lineTo(dx * (R + 4), dy * (R + 4)); ctx.stroke();
-  });
-  ctx.shadowBlur = 0; ctx.globalAlpha = 0.9;
-  ctx.fillStyle = '#39FF14';
-  ctx.beginPath(); ctx.arc(0, 0, 1.2, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-/**
- * Knight: a small spearhead rotated onto player.aimAngle, so it points the
- * same way the real spear would thrust rather than sitting axis-aligned.
- */
-function drawKnightReticle() {
-  ctx.rotate(player.aimAngle);
-  ctx.globalAlpha = 0.75;
-  ctx.shadowColor = '#C8C8E8'; ctx.shadowBlur = 5;
-  ctx.fillStyle = '#C8C8E8';
-  ctx.beginPath();
-  ctx.moveTo(10, 0); ctx.lineTo(0, -4); ctx.lineTo(-3, 0); ctx.lineTo(0, 4);
-  ctx.closePath(); ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = '#8C8CA8'; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(-10, 0); ctx.stroke();
-  ctx.globalAlpha = 1;
-}
-
-/**
- * Wizard: a small wand rotated onto player.aimAngle, its tip sparking with
- * the same pulse-and-glow technique the character panels' magic accents use.
- */
-function drawWizardReticle() {
-  ctx.rotate(player.aimAngle);
-  const pulse = 0.5 + 0.5 * Math.sin(loopT * 6);
-  ctx.globalAlpha = 0.75;
-  ctx.strokeStyle = '#5A3C22'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(4, 0); ctx.stroke();
-  ctx.shadowColor = '#8888FF'; ctx.shadowBlur = 6 + 4 * pulse;
-  ctx.fillStyle = '#8888FF';
-  ctx.beginPath(); ctx.arc(6, 0, 2 + pulse, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#C8C8FF'; ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(2, 0); ctx.lineTo(10, 0);
-  ctx.moveTo(6, -4); ctx.lineTo(6, 4);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.globalAlpha = 1;
+  // Over every hero's own reticle, because ACTION_BLOCKED covers every refusal
+  // there is: a cooldown, an empty pool, the in-flight arrow cap. Without it a
+  // press that did nothing and a press that fired look the same.
+  if (blockedFlash > 0) paintRefusal(ctx, at.x, at.y, blockedFlash / CONFIG.blockedFlashSecs);
 }
 
 const GAME_VISIBLE_STATES = new Set(['playing','paused','boss_entrance','boss_fight']);
@@ -17856,7 +17675,7 @@ export const devHooks = {
     const draws = {
       commander: drawCommander, crowFalls: drawCrowFalls, arrows: drawArrows, hostileBolts: drawHostileBolts,
       sapperShots: drawSapperShots, heldMarkers: drawHeldMarkers, player: drawPlayer,
-      foes: drawFoes, particles: drawParticles, weather: drawWeather,
+      foes: drawFoes, particles: drawParticles, weather: drawWeather, reticle: drawReticle,
       frozenPlayer: drawPlayerFrozenOverlay, poisonedPlayer: drawPlayerPoisonOverlay,
     };
     const held = ctx;

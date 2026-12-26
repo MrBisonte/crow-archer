@@ -37,6 +37,7 @@
  */
 
 import { mulberry32 } from '../sim/rng';
+import { paintReach } from './aim-marks';
 import { stamps, type StampPainter } from './stamps';
 
 const TAU = Math.PI * 2;
@@ -623,11 +624,7 @@ export function paintLightningStorm(ctx: CanvasRenderingContext2D, p: StormPose)
   if (age < WAVE_END) {
     const wt = age / WAVE_END;
     ctx.globalAlpha = 0.55 * (1 - wt);
-    ctx.strokeStyle = EDGE;
-    ctx.lineWidth = Math.max(1.5, r * 0.008);
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * (0.15 + 0.85 * wt), 0, TAU);
-    ctx.stroke();
+    paintReach(ctx, p.x, p.y, r * (0.15 + 0.85 * wt), EDGE, 'whole');
   }
 
   // The rim, at exactly the radius the damage used, for the whole cast. It does
@@ -637,20 +634,18 @@ export function paintLightningStorm(ctx: CanvasRenderingContext2D, p: StormPose)
   // may still be reading at the end of the cast, and an ease-out takes it off
   // screen while the last bolts are still landing.
   const rimFade = 1 - age;
-  ctx.globalAlpha = 0.34 * rimFade;
-  ctx.strokeStyle = HALO;
-  ctx.lineWidth = Math.max(3, r * 0.024);
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, TAU);
-  ctx.stroke();
-  ctx.globalAlpha = 0.9 * rimFade;
-  ctx.strokeStyle = EDGE;
-  ctx.lineWidth = Math.max(1.5, r * 0.006);
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, TAU);
-  ctx.stroke();
+  paintRim(ctx, p.x, p.y, r, rimFade);
 
   ctx.restore();
+}
+
+/** The edge of a pulse at the reach that hits: a bright line, and its light on the inside of it. */
+function paintRim(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fade: number): void {
+  ctx.globalAlpha = 0.4 * fade;
+  paintReach(ctx, x, y, r - 2, HALO, 'whole');
+  paintReach(ctx, x, y, r - 4, HALO, 'dashed');
+  ctx.globalAlpha = 0.95 * fade;
+  paintReach(ctx, x, y, r, EDGE, 'whole');
 }
 
 /**
@@ -922,18 +917,7 @@ export function paintBlinkArrival(ctx: CanvasRenderingContext2D, p: BlinkPose): 
 
   // The rim, at exactly the pulse radius, for the whole effect.
   const rimFade = Math.pow(1 - age, 1.3);
-  ctx.globalAlpha = 0.3 * rimFade;
-  ctx.strokeStyle = HALO;
-  ctx.lineWidth = Math.max(3, r * 0.11);
-  ctx.beginPath();
-  ctx.arc(p.toX, p.toY, r, 0, TAU);
-  ctx.stroke();
-  ctx.globalAlpha = 0.95 * rimFade;
-  ctx.strokeStyle = EDGE;
-  ctx.lineWidth = Math.max(1.5, r * 0.045);
-  ctx.beginPath();
-  ctx.arc(p.toX, p.toY, r, 0, TAU);
-  ctx.stroke();
+  paintRim(ctx, p.toX, p.toY, r, rimFade);
 
   ctx.restore();
 }

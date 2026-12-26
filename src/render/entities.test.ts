@@ -195,8 +195,10 @@ describe('drawShot', () => {
       recordShot({ flavour: 'dynamite', fuse }, loopT);
 
     it('shows the blast it is about to make', () => {
-      expect(callsOf(dyn(0.2), 'arc').map((args) => args[2])).toContain(90);
-      expect(callsOf(dyn(0.2), 'setLineDash')[0]).toEqual([[4, 4]]);
+      // The ring is the first shape filled, in square marks round the stick.
+      const marks = callsOf(dyn(0.2), 'rect') as [x: number, y: number, w: number][];
+      expect(Math.max(...marks.map(([x, , w]) => x + w))).toBe(90);
+      expect(Math.min(...marks.map(([x]) => x))).toBe(-90);
     });
 
     it('counts the seconds down as the fuse burns', () => {

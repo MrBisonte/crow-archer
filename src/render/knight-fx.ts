@@ -16,7 +16,7 @@
  * `radius` and `arc` the pose carries. The outer edge of each mark lands on it.
  */
 
-import { arcPoints, blocks, linePoints, type Pt } from './cell-plot';
+import { arcPoints, blocks, dashed, linePoints, type Pt } from './cell-plot';
 import type { KnightKind } from './character-grids';
 import { clamp01 } from './stamps';
 
@@ -333,9 +333,6 @@ function wedgeOutline(radius: number, angle: number, half: number, inner: number
   const side = (a: number): Pt[] => linePoints(polar(inner, a), polar(r, a));
   return [...side(angle - half), ...arcPoints(0, 0, r, angle - half, angle + half), ...side(angle + half)];
 }
-
-/** Keeps `on` points of every `on + off`: a run turned into dashes. */
-const dashed = (at: readonly Pt[], on: number, off: number): Pt[] => at.filter((_, i) => i % (on + off) < on);
 
 /**
  * The wedge: a dashed outline at its true reach, filled with streaks

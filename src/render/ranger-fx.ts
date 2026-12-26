@@ -25,6 +25,7 @@
  * constants rather than the closures the rest of the codebase uses.
  */
 
+import { paintReach } from './aim-marks';
 import { paintBomb } from './bomb-art';
 import { clamp01, type StampPainter, stamps } from './stamps';
 
@@ -131,9 +132,6 @@ export interface SatchelPose {
   readonly t: number;
 }
 
-/** Dash pattern for the blast ring, hoisted: an array literal per frame is
- *  garbage, and `setLineDash` copies rather than retains, so one is enough. */
-const RING_DASH: number[] = [5, 5];
 /** Countdown face. Hoisted so the assignment is not a fresh string each frame. */
 const COUNT_FONT = 'bold 10px monospace';
 /** Digits, so the readout never calls `String()` or a template literal. */
@@ -142,8 +140,7 @@ const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 /**
  * Paints one satchel at its own position.
  *
- * Wrapped in its own save/restore because it translates, rotates and sets a
- * line dash; the caller gets its context back exactly as it lent it.
+ * Wrapped in its own save/restore because it translates; the caller gets its context back exactly as it lent it.
  */
 export function paintSatchel(ctx: CanvasRenderingContext2D, p: SatchelPose): void {
   const armed = p.state === 'armed';
@@ -162,20 +159,10 @@ export function paintSatchel(ctx: CanvasRenderingContext2D, p: SatchelPose): voi
   if (armed && p.blast !== null) {
     // The reach, dashed and faint. It crawls and brightens with the pulse, so
     // the ring is part of the countdown rather than a static decal.
-    //
-    // Its own save/restore, not a `setLineDash([])` afterwards: clearing a
-    // dash costs an empty array literal every frame, and a dash left set would
-    // otherwise turn the strap, the fuse cord and the char into dotted lines.
-    ctx.save();
-    ctx.globalAlpha = 0.1 + 0.12 * pulse;
-    ctx.strokeStyle = tier === 2 ? HEAT[2] : TRIM;
-    ctx.lineWidth = 1;
-    ctx.setLineDash(RING_DASH);
-    ctx.lineDashOffset = -p.t * (8 + 40 * (1 - fuse));
-    ctx.beginPath();
-    ctx.arc(0, 0, p.blast, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    const lent = ctx.globalAlpha;
+    ctx.globalAlpha = 0.16 + 0.16 * pulse;
+    paintReach(ctx, 0, 0, p.blast, tier === 2 ? HEAT[2] : TRIM, 'dashed', (p.t * (8 + 40 * (1 - fuse))) / 1.5);
+    ctx.globalAlpha = lent;
   }
 
   paintBomb(ctx, 0, 0, armed

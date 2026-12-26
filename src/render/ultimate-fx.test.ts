@@ -18,12 +18,12 @@ import { stamps } from './stamps';
 /** Every context member these painters touch, and nothing else. */
 const METHODS = [
   'save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc',
-  'ellipse', 'quadraticCurveTo', 'fill', 'stroke', 'fillRect', 'setLineDash',
-  'drawImage', 'translate',
+  'ellipse', 'quadraticCurveTo', 'fill', 'stroke', 'fillRect',
+  'rect', 'drawImage', 'translate',
 ] as const;
 
 const PROPS = [
-  'globalAlpha', 'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineDashOffset',
+  'globalAlpha', 'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap',
 ] as const;
 
 /** A call, with the alpha that was in force when it was made. Alpha is a
@@ -131,6 +131,9 @@ describe('a sapper ultimate waiting on its fuse', () => {
     const rings = rec.ellipseRadii();
     expect(rings.length).toBeGreaterThan(0);
     for (const r of rings) expect(r).toBe(pose.reach);
+    // And the dashes round the shadow end on the same figure.
+    const across = rec.calls.filter((c) => c.name === 'rect').map((c) => Math.abs((c.args[0] as number) + 1 - pose.x) + 1);
+    expect(Math.abs(Math.max(...across) - pose.reach)).toBeLessThanOrEqual(1);
   });
 
   it('draws a shorter fuse the further it has burnt', () => {

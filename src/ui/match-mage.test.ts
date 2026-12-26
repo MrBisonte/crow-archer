@@ -22,9 +22,14 @@ function recorder() {
   const radii: number[] = [];
   const words: string[] = [];
   const placed = new Map<string, number>();
+  // A ring is many square marks in one shape: its radius is half its width.
+  let left = Infinity, right = -Infinity;
   const ctx = new Proxy({} as Record<string | symbol, unknown>, {
     get: (obj, prop) => obj[prop] ?? ((...args: unknown[]): unknown => {
       if (prop === 'arc') radii.push(args[2] as number);
+      if (prop === 'beginPath') { left = Infinity; right = -Infinity; }
+      if (prop === 'rect') { left = Math.min(left, args[0] as number); right = Math.max(right, (args[0] as number) + (args[2] as number)); }
+      if (prop === 'fill' && right > left) radii.push((right - left) / 2);
       if (prop === 'fillText') { words.push(args[0] as string); placed.set(args[0] as string, args[1] as number); }
       return { addColorStop: (): void => {}, width: 120, data: new Uint8ClampedArray(4) };
     }),
