@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { arcPoints, blocks } from './cell-plot';
-import { hazePoints, iceGrid, paintHalo, paintShockRing } from './status-fx';
+import { hazePoints, iceGrid, paintHalo, paintShockRing, paintStand } from './status-fx';
 
 /** A context that keeps the square marks it is given. */
 function recorder(): { ctx: CanvasRenderingContext2D; marks: { x: number; y: number; w: number }[] } {
@@ -28,6 +28,31 @@ describe('cells round a circle', () => {
 
   it('refuse a mark one cell wide', () => {
     expect(() => blocks(recorder().ctx, [{ x: 0, y: 0 }], 1, '#fff')).toThrow(/THIN/);
+  });
+});
+
+describe('what is left of a LAST STAND', () => {
+  const marksOf = (surge: number, safe: number) => {
+    const { ctx, marks } = recorder();
+    paintStand(ctx, 0, 0, { surge, safe });
+    return marks;
+  };
+
+  it('empties the ring with the surge', () => {
+    const wide = (surge: number): number => marksOf(surge, 0).filter((m) => m.w === 3).length;
+    expect(wide(0.5) / wide(1)).toBeCloseTo(0.5, 1);
+    expect(marksOf(0, 0)).toEqual([]);
+  });
+
+  it('shows the safe seconds with a surge or without, and blinks at their end', () => {
+    expect(farthest(marksOf(0, 2))).toBeGreaterThan(37);
+    expect(farthest(marksOf(1, 2))).toBeGreaterThan(37);
+    const blink = [0.45, 0.4, 0.3, 0.2, 0.1, 0.05].map((safe) => marksOf(0, safe).length > 0);
+    expect(new Set(blink)).toEqual(new Set([true, false]));
+  });
+
+  it('stays clear of the body', () => {
+    expect(Math.min(...marksOf(1, 2).map((m) => Math.hypot(m.x + m.w / 2, m.y + m.w / 2)))).toBeGreaterThan(30);
   });
 });
 

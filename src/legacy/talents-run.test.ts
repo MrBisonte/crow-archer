@@ -22,7 +22,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
 import { CHAR_TREES, LAST_STAND, RANK_THRESHOLDS, talentsOf } from '../sim/talents';
-import { rowAt } from '../render/list-rows';
+import { talentLayout } from '../render/talent-screen';
+import type { TalentView } from '../ui/talent-view';
 import { ONE_SECOND, aimAt, clearArena, stepPast } from './arena-testkit';
 import { devHooks as g } from './game.js';
 
@@ -1825,9 +1826,6 @@ describe('the rite: the capstones that change the field', () => {
   });
 });
 
-interface ShopRow { x: number; y: number; w: number; h: number; midY: number }
-interface ShopLayout { rows: ShopRow[]; cursor: number; hintY: number; riteY: number }
-
 /**
  * The talent shop.
  *
@@ -1835,14 +1833,14 @@ interface ShopLayout { rows: ShopRow[]; cursor: number; hintY: number; riteY: nu
  * model landed, and until this screen the only way to reach it was the
  * console. What is pinned here is the screen's own seams: that the cursor
  * spends the row it is on, that a refusal is worded rather than swallowed,
- * and that the rects the click handler tests are the rects the draw used.
+ * and that a click reaches every part of it.
  *
  * The painting itself is not driven here. The stub canvas knows `fillRect`
  * and nothing else, and a screen asserted through a fake `fillText` tests the
  * fake. It was looked at instead.
  */
 describe('the talent shop', () => {
-  const layout = (): ShopLayout => g.talentTreeLayout() as unknown as ShopLayout;
+  const view = (): TalentView => g.talentView();
   /** What the shop can spend: mastery earned and not yet spent. */
   const purse = (): number => talents().purse();
   /** Earns exactly `n` mastery and clears any debt, so the purse is `n`. */
@@ -1980,52 +1978,37 @@ describe('the talent shop', () => {
     expect(talents().lastBuy()).toBeNull();
   });
 
-  it('lays its rows out from the canvas, not from a pixel count', () => {
-    // The screens playbook's own rule. Widen the canvas and the row must
-    // widen with it; a literal width would report the same number twice.
-    const cfg = g.config() as { canvasW: number; canvasH: number };
-    const w0 = cfg.canvasW;
-    const narrow = layout().rows[0]!.w;
-    cfg.canvasW = w0 * 2;
-    const wide = layout().rows[0]!.w;
-    cfg.canvasW = w0;
-    expect(wide / narrow).toBeCloseTo(2, 5);
+  it('buys on the second click on a talent, and not on the first', () => {
+    for (const t of talentsOf(CHAR_TREES.archer)) talents().grant(t.id, 0);
+    setPurse(4);
+    const at = talentLayout(view().nodes).nodes[1]!;
+    const click = (): void => g.clickTalents((at.x + 2) * 4, (at.y + 2) * 4);
+    const id = view().nodes[1]!.id;
+    click();
+    expect(talents().cursor()).toBe(1);
+    expect(talents().state().levels[id] ?? 0).toBe(0);
+    click();
+    expect(talents().state().levels[id]).toBe(1);
   });
 
-  it('keeps every row inside the canvas and clear of the rite', () => {
-    const cfg = g.config() as { canvasW: number; canvasH: number };
-    for (const char of CHARACTERS) {
-      g.pick(char);
-      const { rows, riteY } = layout();
-      expect(rows.length, `${char} has no rows`).toBe(talentsOf(CHAR_TREES[char]).length);
-      for (const r of rows) {
-        expect(r.x, `${char} row starts off canvas`).toBeGreaterThanOrEqual(0);
-        expect(r.x + r.w, `${char} row runs off canvas`).toBeLessThanOrEqual(cfg.canvasW);
-        expect(r.y + r.h, `${char} row overlaps the rite`).toBeLessThanOrEqual(riteY);
-      }
-    }
-    g.pick('archer');
-  });
-
-  it('moves nothing when the cursor moves', () => {
-    // Char select's lesson, applied here: a row that shifts under the pointer
-    // is a row you cannot click.
-    const before = JSON.stringify(layout().rows);
-    talents().moveCursor(1);
-    talents().moveCursor(1);
-    expect(JSON.stringify(layout().rows)).toBe(before);
-  });
-
-  it('is clickable exactly where it is drawn', () => {
-    // The hit test and the draw read one layout; this is the round trip that
-    // proves it, and the guard against a recomputed approximation creeping
-    // back in.
-    const { rows } = layout();
-    rows.forEach((r, i) => {
-      expect(rowAt(rows, r.x + r.w / 2, r.midY), `row ${i} is not clickable`).toBe(i);
-    });
-    const gap = rows[0]!.y + rows[0]!.h + 1;
-    expect(rowAt(rows, rows[0]!.x + 4, gap), 'the gap between rows buys something').toBeNull();
+  it('answers a click on every button', () => {
+    g.go('paused');
+    g.go('talents');
+    const at = talentLayout(view().nodes);
+    const click = (b: { x: number; y: number }): void => g.clickTalents((b.x + 2) * 4, (b.y + 2) * 4);
+    click(at.heroNext);
+    expect(view().hero).not.toBe('archer');
+    click(at.heroBack);
+    expect(view().hero).toBe('archer');
+    talents().grant('setFeet', 1);
+    setPurse(6);
+    click(at.reset);
+    expect(view().reset).toBe('armed');
+    click(at.upgrades);
+    expect(g.state()).toBe('inventory');
+    press('Tab');
+    click(at.back);
+    expect(g.state()).toBe('paused');
   });
 });
 
