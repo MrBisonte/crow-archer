@@ -12,6 +12,11 @@ export class FakeTransport implements Transport {
   error?: TransportError;
   readonly sent: ClientMessage[] = [];
   readonly #inbox: ServerMessage[] = [];
+  readonly #onMessage: (() => void) | undefined;
+
+  constructor(onMessage?: () => void) {
+    this.#onMessage = onMessage;
+  }
 
   connect(): Promise<void> {
     return Promise.resolve();
@@ -32,6 +37,7 @@ export class FakeTransport implements Transport {
   /** Queues a message as though the server had sent it. */
   deliver(msg: ServerMessage): void {
     this.#inbox.push(msg);
+    this.#onMessage?.();
   }
 }
 

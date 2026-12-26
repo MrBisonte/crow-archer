@@ -4,9 +4,9 @@ Every session working this repo owns a row here. Keeping it current is not
 optional and not a courtesy: it is how several branches reach `origin` without
 losing each other's work.
 
-**Current round: `integration/round-26`, cut from `master` at `7ad75a1`.**
-Round 25 merged as PR #65: the match count round. Round 26 is open. It starts
-with the match sounds and the hero's keys in the lobby. The
+**Current round: `integration/round-27`, cut from `master` at `a00c5a0`.**
+Round 26 merged as PR #66: the match sounds round. Round 27 is open. It starts
+with a chime for a player who comes into the room. The
 integration branch's name is written here once; everything else refers to
 "the current integration branch" so this file is the only thing that has to
 change when a round closes.
@@ -58,22 +58,14 @@ is one thing: `origin` stays clean, and `master` above all.
 ## The ledger
 
 `Head` is your branch tip, short SHA. `Base` is `current` if you are cut from
-`master` at `7ad75a1`, `STALE` otherwise. `In r26` is whether Merger has merged
+`master` at `a00c5a0`, `STALE` otherwise. `In r27` is whether Merger has merged
 you into the integration branch yet. Merger maintains that column, not you.
 
-| Session | Branch | Task | Status | Head | Base | In r26 | Updated | Notes |
+| Session | Branch | Task | Status | Head | Base | In r27 | Updated | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `Merger` | `integration/round-26` | Bring in the match sounds and the lobby keys; play check by Alex; open a draft PR | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `7ad75a1` (PR #65). Feature branches merge here, never to `origin`. Picked the match sounds 97e77aa. Picked the lesson 53175dc. Picked the lobby keys 437a143. Alex approved their look and the sounds. Merged feat/publish-recordings 9c9fdf4. Merged feat/blast-size ed32d4e, protocol version 10. Picked the Fire Sword fix 00d9da8, asked for by Alex. Merged fix/siege-boss-guards 56591f4, approved by Alex. Picked the bounties 74f1de7, approved by Alex. Picked their text size be13376. Picked their comment 07e595f. a recording holds the page address without its query string, so no name hourly limits per sender and in all; a closed recording gets no more writes dynamite on a spinning knight is heard tests cover the match sounds, the bounty deal and payouts, and guards under mark and net the recording tests set file times in whole seconds, for Linux merged the boss tactics a0f94a3 |
-| `Player experience` | `feat/lobby-keys` | Sounds for hits, deaths and blasts in a match; the hero's match keys in the lobby | `finished` | `437a143` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on round 25 before its squash, so `97e77aa`, `53175dc` and `437a143` are picked in that order, not merged. No message or server change. |
-| `Repo watch` | `repo-watch/lockfile-security` | Lockfile security bumps: vite 8.4.6, ws 8.23.4, vitest 4.1.12, nanoid, postcss, source-map-js | `finished` | `see tip` | `master` `a00c5a0` | n/a | 2026-12-26 | Cloud session. A repo watch draft pull request, the exception Alex set on 2026-12-22 to the integration branch rule. |
-| `Flightdeck revamp` | `feat/publish-recordings` | Recordings a player agrees to publish: a notice, one file per page load, three read routes with a key, cleanup after 30 days | `finished` | `see tip` | current | yes | 2026-12-25 | Separate clone, not on `origin`. Rebased on `master` `7ad75a1` (PR #65). No protocol change. The server changes, so `fly deploy` follows the merge, and the read routes need the secret `FLIGHT_READ_KEY`, which Alex sets. Deploy with `--build-arg GIT_COMMIT`. |
-| `Player experience` | `feat/blast-size` | The radius of a blast in the match messages | `finished` | `see tip` | current | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. On top of `integration/round-26` at `a4dd829`. `PROTOCOL_VERSION` goes to 10, so the page and the Fly server deploy together. |
-| `Repo watch` | `repo-watch/actions-majors` | Workflow actions on their current majors: `actions/checkout` and `actions/setup-node` v4 to v7, `softprops/action-gh-release` v2 to v3 | `finished` | `see tip` | `master` `a00c5a0` | n/a | 2026-12-26 | Cloud session. A repo watch draft pull request, the exception Alex set on 2026-12-22 to the integration branch rule. `deploy-pages` and `Release` run only on `master` or a tag, so they are not checked before the merge. |
-| `Player experience` | `fix/fire-sword-reach` | The Fire Sword hits an enemy beside the knight | `finished` | `see tip` | current | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Cut from `master` at `7ad75a1`. Single player only: no message change, no server change. |
-| `siege-bosses` | `fix/siege-boss-guards` | Siege bosses are the hero's to finish: guards and towers deal them a quarter | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-siege-bosses`, on `master` `7ad75a1` (PR #65). Not pushed. Touches `game.js` (CONFIG beside `guardShotInterval`, `BOSS_HIT_FX`, `resolveBossHit`, `hitSiegeTarget`), `HitSource` in `src/sim/events.ts`, and the balance, bastion and manual documents. Gates: typecheck 0; 154 files, 4141 passed, 35 todo; build 0. Approved by Alex (2026-12-25). Not checked: played by a person, and a full ten-wave run's length. |
-| `Repo watch` | `repo-watch/vitest-5` | vitest 4.1.12 to 5.1.2 | `finished` | `see tip` | `repo-watch/lockfile-security` | n/a | 2026-12-26 | Cloud session. A repo watch draft pull request, the exception Alex set on 2026-12-22 to the integration branch rule. Stacked on `repo-watch/lockfile-security`: both change the vitest entries of the lockfile. |
-| `boss-tactics` | `feat/boss-tactics` | Bosses that are harder to read on FAST and NIGHTMARE: mixed leads, a dodge, a search for a clear shot | `finished` | `see tip` | current | yes | 2026-12-25 | Desktop session, worktree `labs/robinhood-boss-tactics`, cut from `integration/round-26` at `79b8865`. Not pushed. Single player only, no protocol change. Touches the boss orbit, charge, volley and bomb and `PACE_PRESETS` in `game.js`. |
-| `Player experience` | `feat/skill-bounties` | Single-player bounties for long shots and ricochets | `finished` | `see tip` | current | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Cut from `integration/round-25` at `dccd36f`, independent of `feat/match-sound`. For the round after 25. Single player only: no message change, no server change. |
+| `Merger` | `integration/round-27` | Bring in the storm size cut and the lobby chime | `started` | `see tip` | current | n/a | 2026-12-25 | Desktop session on the Windows clone `labs/robinhood`, Merger + sole pusher for this round. Cut from `master` `a00c5a0` (PR #66). Feature branches merge here, never to `origin`. opened round 27 picked the storm size cut e6d378b picked the lobby chime 424701f merged master 644c707 fixed the built page with vite-plugin-singlefile 2.3.4 |
+| `Player experience` | `refactor/storm-by-size` | Tell a storm from other blasts by its size | `finished` | `e6d378b` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. |
+| `Player experience` | `feat/lobby-join-sound` | A chime when a player comes into the room | `finished` | `424701f` | STALE | yes | 2026-12-25 | Worktree `labs/robinhood-invite-link`. Stacked on `integration/round-26` before its squash, so it is picked, not merged. Page only: no message or server change. Alex heard the chime. |
 
 A `?` on a status means Merger inferred it from commit timing, not from the
 session saying so. Replace it with the real value.
@@ -155,6 +147,13 @@ Castle, maze, cavern and bastion get what the forest got in round 21.
 
 ## Landed
 
+- **PR #67, #68 and #69** (`711481d`, `e127dd1`, `644c707`): the repo watch's
+  updates. Lockfile security bumps, workflow actions on their current majors, and
+  vitest 5.1.2. Merged into round 27 on 2026-12-26.
+- **PR #66** (`a00c5a0`): round 26, the match sounds round. Sounds in a match,
+  the hero's keys in the lobby, recordings a player agrees to publish, blast
+  sizes, siege bosses for the hero, two bounties, and bosses that are harder to
+  predict. Protocol version 10. Fly runs it since 2026-12-25.
 - **PR #65** (`7ad75a1`): round 25, the match count round. A 3, 2, 1, FIGHT
   count, a screen for a lost connection, the mage's abilities in a match, and a
   dark archer who aims ahead. Protocol version 9; `fly deploy` follows the

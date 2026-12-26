@@ -21,12 +21,18 @@ export interface WsTransportOptions {
   handshakeTimeoutMs?: number;
   /** Display name sent on HELLO. 1 to MAX_NAME_LENGTH characters. */
   name: string;
+  /**
+   * Called when a message is waiting. For what cannot wait for the next frame:
+   * a browser draws none for a tab behind another one.
+   */
+  onMessage?: () => void;
 }
 
 export class WsTransport implements Transport {
   #url: string;
   #name: string;
   #handshakeTimeoutMs: number;
+  #onMessage: (() => void) | undefined;
   #socket: WebSocket | null = null;
   #queue: ServerMessage[] = [];
   #state: TransportState = 'idle';
@@ -36,6 +42,7 @@ export class WsTransport implements Transport {
     this.#url = options.url;
     this.#name = options.name;
     this.#handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5000;
+    this.#onMessage = options.onMessage;
   }
 
   get state(): TransportState {
@@ -96,6 +103,7 @@ export class WsTransport implements Transport {
           reject(new Error(msg.code === 'VERSION_MISMATCH' ? DIFFERENT_VERSIONS : msg.message));
         } else {
           this.#queue.push(msg);
+          this.#onMessage?.();
         }
       };
 
