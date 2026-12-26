@@ -521,6 +521,10 @@ The one home for what is bound to what. Every row is checked against
 remapped default cannot leave this table saying the old thing -- which is
 exactly what happened to `Q`, documented here for years and bound to nothing.
 
+A single-player run shows them too, until the first crow is killed on that
+browser: a hint over the hero names the keys to move, then to attack, then the
+right click. Each one goes when the player does it, or after 5 s.
+
 | Does | Key name | Default |
 |---|---|---|
 | Move | `up` | ArrowUp |

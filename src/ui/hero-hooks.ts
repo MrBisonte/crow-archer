@@ -29,6 +29,11 @@ const SECOND_WEAPON: Record<Secondary['kind'], string> = {
   whirlwind: 'RIGHT CLICK  SPIN',
 };
 
+/** What the right button does in single player, where the sapper has a special too. */
+export function soloSpecial(hero: CharacterKind): string {
+  return SECOND_WEAPON[secondaryWeapon(hero, 'deathmatch').kind] || 'RIGHT CLICK  FAN OF BOMBS';
+}
+
 /** How a hero is played in a match, on one line. Single player differs: the ranger throws a net there. */
 export function heroKeys(hero: CharacterKind, mode: GameMode): string {
   const { click, shift } = MATCH_KEYS[hero];

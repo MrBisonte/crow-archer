@@ -9,6 +9,7 @@ import { mulberry32 } from '../sim/rng';
 import { MAP_COLS, MAP_GEN, MAP_KINDS, MAP_ROWS, MAP_RULES, TILE_SIZE, runsWaves } from '../sim/arena-map';
 import { modeRule, picksItsMap } from '../sim/game-mode';
 import { NO_BESTS, bestScoresFrom } from '../sim/best-scores';
+import { FirstRunHints } from '../sim/first-run-hints';
 import { BESTIARY } from '../sim/bestiary';
 import { BOUNTIES as BOUNTY_TABLE, BOUNTY_SLOTS, dealBounties, isMet, nextBounty, shotFeats } from '../sim/bounties';
 import { SIEGE_WAVE_COUNT } from '../sim/siege-waves';
@@ -163,7 +164,7 @@ const TEAM_RIM = {
 // spirit (see heroes/wizard.ts's hat band and hem, buildRangerGrid's hood-brim trim).
 const SP_TRIM = { archer: '#39FF14', wizard: '#FFB400', ranger: '#FFCC00', sapper: '#FF7A1A', knightNormal: '#3A5CC8', knightFireSword: '#CC3300' };
 import { MultiplayerSession } from '../ui/multiplayer-session';
-import { HERO_HOOK } from '../ui/hero-hooks';
+import { HERO_HOOK, soloSpecial } from '../ui/hero-hooks';
 import { invitedRoom, joinsUnasked } from '../net/invite-link';
 
 // Standalone synth reading ZzFX-style parameter arrays.
@@ -1304,6 +1305,11 @@ const PACE_LS_KEY = 'crow_archer_pace_v1';
  *  first crow anyone kills writes it, so its absence is what a new player is. */
 const FEATHERS_LS_KEY = 'crow_archer_v1';
 
+/** Whether nobody has killed a crow on this browser yet. */
+function isNewPlayer() {
+  try { return localStorage.getItem(FEATHERS_LS_KEY) === null; } catch (_) { return false; }
+}
+
 /**
  * The rung a page opens on: the one chosen last, else calm for a new player.
  *
@@ -1686,6 +1692,8 @@ const LOW_HP_FRACTION = 0.25;
 let appState = 'menu', controlsFrom = 'menu', pausedFrom = 'playing';
 
 let gameMode = 'brawl'; // a SinglePlayerMode; see MODE_RULES — persists across restarts
+// What this run still has to teach. initGame() deals a new one.
+let hints = new FirstRunHints(false);
 let score = 0, wave = 1, gameTime = 0, escalationTimer = 0;
 // The bastion's run, or null on every other map. See the SIEGE section.
 let siegeRun = null, towers = [], guards = [], siegeExtraBosses = [], siegeSpawned = false;
@@ -4404,6 +4412,7 @@ function startCharge(source) {
   if (source !== SPECIAL_SOURCE.KEY && source !== SPECIAL_SOURCE.BUTTON) {
     throw new Error(`startCharge: unknown source ${String(source)}`);
   }
+  if (inGame()) hints.did('special');
   if (source === SPECIAL_SOURCE.KEY && tryUltimate()) return;
   if (selectedChar === 'wizard') {
     if (stormCD <= 0 && inGame()) fireLightningStorm();
@@ -5571,6 +5580,7 @@ function initGame() {
   TALENTS.resetRun();
   resetInv();
   FORESHADOW.reset(); STREAK.reset(); BOUNTIES.reset();
+  hints = new FirstRunHints(isNewPlayer());
   const spawn = spawnPoint();
   player = { x: spawn.x, y: spawn.y, facing: 1, aimAngle: 0, walkPhase: 0, team: Team.A };
   crows = [];
@@ -5745,6 +5755,7 @@ function updatePlayer(dt) {
   if (hasButton(cmd, Button.DOWN))  wantY += 1;
   if (hasButton(cmd, Button.LEFT))  wantX -= 1;
   if (hasButton(cmd, Button.RIGHT)) wantX += 1;
+  if (wantX || wantY) hints.did('move');
 
   // Pulling back aborts the dash. The knight commits to a direction for a
   // second and a half, which is a long time to have no say at all: pushed into
@@ -6098,6 +6109,7 @@ function updatePlayer(dt) {
 }
 
 function tryShoot() {
+  hints.did('shoot');
   if (selectedChar === 'wizard') { tryWizardBolt(); return; }
   if (selectedChar === 'knight') { tryKnightAttack(); return; }
   if (selectedChar === 'ranger') { tryCrossbowBolt(); return; }
@@ -14191,6 +14203,34 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+/** The key hint a new player sees now, or null. */
+function keyHint() {
+  switch (hints.current()) {
+    case 'move':    return `${CONFIG.keys.up === 'ArrowUp' ? 'ARROWS OR WASD' : 'WASD'}  MOVE`;
+    case 'shoot':   return 'AIM AND CLICK  ATTACK';
+    case 'special': return soloSpecial(selectedChar);
+    case null:      return null;
+  }
+}
+
+/** Writes the key hint over the hero's head, whole wherever he stands. */
+function drawKeyHint() {
+  const text = keyHint();
+  if (text === null) return;
+  ctx.save();
+  // Larger than the bounty list: a 1080p screen shows the canvas at half size,
+  // and this is read once, by someone who does not know to look for it.
+  ctx.font = 'bold 28px "Courier New", monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 24, h = 40;
+  const x = Math.max(w / 2, Math.min(CONFIG.canvasW - w / 2, player.x));
+  // Under his feet along the top edge, where there is no room over his head.
+  const y = player.y + CONFIG.hudHeight + (player.y < 70 + h / 2 ? 44 : -70);
+  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+  ctx.fillStyle = '#39FF14'; ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
 function drawFloaters() {
   ctx.font = 'bold 13px "Courier New", monospace';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -17136,6 +17176,7 @@ function render(t) {
     trace.mark('hud');
     drawHUD(t);
     FORESHADOW.drawBanner(); STREAK.draw(); BOUNTIES.draw();
+    if (inGame()) drawKeyHint();
     // Lightning storm flash overlay
     if (_stormFlash > 0) {
       ctx.save(); ctx.globalAlpha = (_stormFlash/0.35)*0.42;
@@ -17352,7 +17393,7 @@ function stepGame(dt) {
       updateMazeObjective(dt);
       updateSoldiers(dt); regrowth.tick(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
-      FORESHADOW.update(dt); STREAK.update(dt); BOUNTIES.update(dt);
+      FORESHADOW.update(dt); STREAK.update(dt); BOUNTIES.update(dt); hints.tick(dt);
       break;
 
     case 'boss_entrance':
@@ -17367,7 +17408,7 @@ function stepGame(dt) {
       updateSoldiers(dt); regrowth.tick(dt); updateBarrageBombs(dt); updateSapperShots(dt);
       updateTowers(dt); updateGuards(dt); updateSiegeContact(dt); updateSiege(dt);
       if (bossDeathSeq) updateBossDeath(dt); else { updateBoss(dt); updateHostileBolts(dt); }
-      FORESHADOW.update(dt); STREAK.update(dt); BOUNTIES.update(dt);
+      FORESHADOW.update(dt); STREAK.update(dt); BOUNTIES.update(dt); hints.tick(dt);
       break;
 
     case 'paused':
@@ -17665,6 +17706,7 @@ export const devHooks = {
   lastStand: () => lastStand,
   bests: () => BESTS,
   openingPace: (savedPace, savedFeathers) => openingPace(savedPace, savedFeathers),
+  keyHint: () => keyHint(),
   hp: () => playerHP,
   // One frame with a raw millisecond gap, to test accumulator multi-stepping.
   frame(ms) {
