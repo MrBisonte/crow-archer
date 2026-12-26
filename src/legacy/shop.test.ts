@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHARACTERS } from '../net/protocol';
+import { BACK_SIGN, CELL, CHEST, NEXT_HERO, PREV_HERO, TALENTS_SIGN, middle, slotRect, type Rect } from '../render/shop-layout';
 import { NO_UPGRADES, rowsFor } from '../sim/upgrades';
 import type { ShopView } from '../ui/shop-view';
 import { press } from './arena-testkit';
@@ -153,6 +154,49 @@ describe('the keys between the two shops', () => {
     expect(g.state()).toBe('inventory');
     press('Escape');
     expect(g.state()).toBe('paused');
+  });
+});
+
+describe('a click in the stall', () => {
+  const click = (on: Rect): void => g.clickShop(middle(on).x * CELL, middle(on).y * CELL);
+
+  it('picks an item first, and buys it on the second click', () => {
+    shop().grant(1000);
+    click(slotRect(2));
+    expect(shop().view().cursor).toBe(2);
+    expect(shop().wallet(), 'the first click only picks').toBe(1000);
+    click(slotRect(2));
+    expect(shop().view().rows[2]!.level).toBe(1);
+  });
+
+  it('shows the hero on either side', () => {
+    click(NEXT_HERO);
+    expect(shop().view().hero).not.toBe('knight');
+    click(PREV_HERO);
+    expect(shop().view().hero).toBe('knight');
+  });
+
+  it('asks before the chest takes everything back', () => {
+    shop().grant(100);
+    press('Enter');
+    click(CHEST);
+    expect(shop().view().reset).toBe('armed');
+    click(CHEST);
+    expect(shop().levels().hp).toBe(0);
+  });
+
+  it('follows the two signs', () => {
+    click(TALENTS_SIGN);
+    expect(g.state()).toBe('talents');
+    g.go('inventory');
+    click(BACK_SIGN);
+    expect(g.state()).toBe('paused');
+  });
+
+  it('does nothing beside everything', () => {
+    const before = shop().view();
+    g.clickShop(1758, 1102);
+    expect(shop().view()).toEqual(before);
   });
 });
 

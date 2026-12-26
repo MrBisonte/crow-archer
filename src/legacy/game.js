@@ -53,7 +53,6 @@ import { Hitstop } from '../sim/hitstop';
 import { log, attachToEvents } from '../sim/log';
 import { SPANS, countingContext, trace } from '../render/trace';
 import { DEFAULT_POP, panelAt, panelSlots } from '../render/panel-row';
-import { listRows } from '../render/list-rows';
 import {
   featherYield, perkHeld, purchase, resetHero, rowsFor, shopSaveFrom, statValue,
 } from '../sim/upgrades';
@@ -69,6 +68,7 @@ import { ScreenShake } from '../render/shake';
 import { PLAYBACK, variationProfile } from '../render/sound-variation';
 import { StaticTileLayer, AnimatedTileOverlay, TILE_THEMES, makeVignette } from '../render/tiles';
 import { glowDotStamp, glowRectStamp } from '../render/stamps';
+import { paintStall, stallTargetAt } from '../render/shop-stall';
 import { paintTalentScreen, talentTargetAt } from '../render/talent-screen';
 import { talentView } from '../ui/talent-view';
 import { paintTalentSigil } from '../render/talent-sigil-paint';
@@ -2962,8 +2962,9 @@ let cursorStyle = 'crosshair';
 /** Whether the pointer is over something a click would act on. */
 function _overClickable() {
   if (appState === 'multiplayer') return multiplayerSession?.clickable(mouse.x, mouse.y) ?? false;
-  // The talents answer through their own hit test. Same rule either way: the
+  // The two shops answer through their own hit tests. Same rule either way: the
   // boxes the draw used.
+  if (appState === 'inventory') return stallTargetAt(mouse.x, mouse.y, FEATHERS.view()) !== null;
   if (appState === 'talents') {
     return talentTargetAt(mouse.x, mouse.y, CONFIG.canvasW, talentShopView()) !== null;
   }
@@ -4577,6 +4578,7 @@ function installInput() {
     if (appState === 'charselect') { _clickCharSelect(e); return; }
     if (appState === 'multiplayer') { _clickMultiplayer(e); return; }
     if (appState === 'chooser') { _clickChooser(e); return; }
+    if (appState === 'inventory') { _clickShop(_canvasPoint(e)); return; }
     if (appState === 'talents') { _clickTalentTree(_canvasPoint(e)); return; }
     if (appState !== 'controls') return;
     const r  = canvas.getBoundingClientRect();
@@ -11653,29 +11655,6 @@ const STREAK = (() => {
 // canvas. What stays here is everything that needs a browser: the wallet, the
 // save file, the cursor and the screen.
 /**
- * Where a shop screen's rows sit: the upgrade list and the talent tree.
- *
- * Both are a stack of bands you point at and buy from, so they read the same
- * geometry rather than each carrying its own copy of the three figures. The
- * arithmetic is in `render/list-rows.ts`, testable without a canvas; what
- * lives here is only which figures this game hands it.
- */
-function _shopRows(count, opts = {}) {
-  return listRows({
-    canvasW: CONFIG.canvasW, canvasH: CONFIG.canvasH,
-    count,
-    top: opts.top ?? 170,
-    // Clear of the key hint along the bottom.
-    bottom: opts.bottom ?? CONFIG.canvasH - 54,
-    maxPitch: opts.maxPitch ?? 96,
-    maxBandH: opts.maxBandH ?? 76,
-    // Wide enough for a label, a description and a price without running to
-    // the canvas edge on a wide screen.
-    widthFrac: 0.62,
-  });
-}
-
-/**
  * The hero the two shop screens show, or null for the one being played. The
  * arrows change it, and leaving the shops clears it.
  */
@@ -11717,11 +11696,6 @@ function shopBase(id, char) {
   if (id === 'plume') return 1;
   return CONFIG[SHOP_FIGURES[id]];
 }
-
-/** What the reset key says in each state it can be in. */
-const RESET_WORDS = {
-  open: 'RESET', armed: 'PRESS AGAIN TO RESET', tooPoor: 'RESET', nothingToReset: 'RESET',
-};
 
 const FEATHERS = (() => {
   let _feathers = 0;
@@ -11842,47 +11816,24 @@ const FEATHERS = (() => {
     });
   }
 
-  function draw() {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CONFIG.canvasW, CONFIG.canvasH);
-    _scanSweep('rgba(57,255,20,0.022)', 80);
-    _cornerFrame('#0d4d04');
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-
-    // Title
-    ctx.shadowColor = '#39FF14'; ctx.shadowBlur = 8;
-    ctx.fillStyle = '#39FF14'; ctx.font = '24px "Courier New", monospace';
-    ctx.fillText('── UPGRADES ──', CONFIG.canvasW / 2, 60);
-    ctx.shadowBlur = 0;
-
-    const shop = view();
-    ctx.font = '14px "Courier New", monospace';
-    ctx.fillStyle = '#FFB400';
-    ctx.fillText(`◄ ${shop.hero.toUpperCase()} ►    ◆ ${shop.feathers} FEATHERS`, CONFIG.canvasW / 2, 96);
-
-    const rects = _shopRows(shop.rows.length);
-    shop.rows.forEach((row, i) => {
-      const at = rects[i], sel = i === shop.cursor;
-      const left = at.x + 20, right = at.x + at.w - 20;
-      if (sel) { ctx.fillStyle = 'rgba(57,255,20,0.08)'; ctx.fillRect(at.x, at.y, at.w, at.h); }
-      ctx.textAlign = 'left';
-      ctx.fillStyle = sel ? '#39FF14' : '#1a7a08'; ctx.font = '19px "Courier New", monospace';
-      ctx.fillText(row.label, left, at.midY - 12);
-      ctx.fillStyle = '#6f8a6c'; ctx.font = '12px "Courier New", monospace';
-      ctx.fillText(row.next === null ? `${row.desc}   ${row.now}` : `${row.desc}   ${row.now} ► ${row.next}`, left, at.midY + 12);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = row.state === 'tooPoor' ? '#8a6a2a' : '#FFB400'; ctx.font = '19px "Courier New", monospace';
-      ctx.fillText('■'.repeat(row.level) + '□'.repeat(row.max - row.level), right, at.midY - 12);
-      ctx.font = '12px "Courier New", monospace';
-      ctx.fillText(row.cost === null ? '◆ MAXED' : `◆ ${row.cost}`, right, at.midY + 12);
-    });
-
-    ctx.textAlign = 'center'; ctx.font = '13px "Courier New", monospace'; ctx.fillStyle = '#6f8a6c';
-    ctx.fillText(`← →  HERO    ↑ ↓  NAVIGATE    ENTER  PURCHASE    [R]  ${RESET_WORDS[shop.reset]} ◆ ${shop.resetCost}`
-      + '    [TAB]  TALENTS    [B]  BACK', CONFIG.canvasW / 2, CONFIG.canvasH - 22);
-  }
-
-  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view, draw };
+  return { init, onCrowKill, runEarned, resetRun, stat, maxHP, speed, wallet, spend, grant, levels, wardStart, applyToGame, setCursor, moveCursor, buyCurrent, pressReset, arrive, view };
 })();
+
+/** Click an item to pick it, and the picked one to buy it: the rule the talents
+ *  use. The rest of the stall answers at once. */
+function _clickShop(at) {
+  const target = at && stallTargetAt(at.x, at.y, FEATHERS.view());
+  if (!target) return;
+  switch (target.kind) {
+    case 'row':
+      if (target.index === FEATHERS.view().cursor) FEATHERS.buyCurrent(); else FEATHERS.setCursor(target.index);
+      return;
+    case 'hero': stepShopHero(target.step); return;
+    case 'reset': FEATHERS.pressReset(); return;
+    case 'talents': transitionTo('talents'); return;
+    case 'back': transitionTo('paused'); return;
+  }
+}
 
 // ── HANDICAP: configurable rubber-band difficulty (0 = off, 100 = full) ───────
 
@@ -16649,7 +16600,7 @@ function render(t) {
   } else if (appState === 'win')        { drawWin(t);
   } else if (appState === 'stage_intro') { drawStageIntro(t);
   } else if (appState === 'chooser')    { drawChooser();
-  } else if (appState === 'inventory')  { FEATHERS.draw();
+  } else if (appState === 'inventory')  { paintStall(ctx, FEATHERS.view(), loopT);
   } else if (appState === 'talents')    { drawTalentTree(); }
 }
 
@@ -17462,6 +17413,7 @@ export const devHooks = {
    *  inside the canvas, and the exact rects the click handler tests. */
   talentView: () => talentShopView(),
   clickTalents(x, y) { _clickTalentTree({ x, y }); },
+  clickShop(x, y) { _clickShop({ x, y }); },
   /** What the shop prints about a purchase. Exposed because the alternative
    *  is driving the real painter, and a refusal the screen cannot word is a
    *  screen that says nothing when a purchase fails. */
