@@ -39,6 +39,7 @@ import { archerWorldShoulder } from '../render/heroes/archer';
 import { throwAttack } from '../render/heroes/sapper';
 import { CHARGE_READY, DASHING, holdingCharge, knightAttack, type KnightCharge } from '../render/heroes/knight-attack';
 import { drawCrow, drawPickup, drawShot, type ShotFlavour } from '../render/entities';
+import { paintFlight } from '../render/flight-art';
 import { teamColour } from '../render/palette';
 import { EffectKind, HitEffects } from './hit-effects';
 import { AbilityPhases, type BodyAbility, phaseAge } from './ability-phases';
@@ -686,7 +687,9 @@ export class MatchView {
       Math.cos(wire.aim) * FIGURES.ARROW_SPEED, Math.sin(wire.aim) * FIGURES.ARROW_SPEED, height, secs,
     );
     const y = e.y - liftAt(height, secs);
-    if (wire.fiery) this.#drawFlame({ ...e, y }, loopT);
+    // Under rather than over, so the shot itself stays the readable part and
+    // the fire is what makes it unmistakable at a glance.
+    if (wire.fiery) paintFlight(this.#ctx, e.x, y + HUD_HEIGHT, { flight: 'flame', angle }, loopT);
     drawShot(
       this.#ctx,
       { x: e.x, y, angle, flavour: FLAVOUR_ART[wire.flavour] ?? 'arrow', team: wire.team,
@@ -694,29 +697,6 @@ export class MatchView {
       loopT,
       HUD_HEIGHT,
     );
-  }
-
-  /**
-   * The flame on a burning shot, drawn under it.
-   *
-   * Under rather than over, so the shot itself stays the readable part and the
-   * fire is what makes it unmistakable at a glance.
-   */
-  #drawFlame(e: EntitySnapshot, loopT: number): void {
-    const ctx = this.#ctx;
-    const flicker = 4 + Math.sin(loopT * 24 + e.id) * 1.5;
-    ctx.save();
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = '#FF6600';
-    ctx.beginPath();
-    ctx.arc(e.x, e.y + HUD_HEIGHT, flicker + 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFD400';
-    ctx.beginPath();
-    ctx.arc(e.x, e.y + HUD_HEIGHT, flicker * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.globalAlpha = 1;
   }
 
   #drawDrop(e: EntitySnapshot, loopT: number): void {

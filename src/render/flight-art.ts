@@ -2,8 +2,8 @@
  * Everything that flies, as pixel art: arrows, javelins, spells, darts and
  * the enemy's bolts.
  *
- * Each look is a function of the cell, along the heading and across it. It is
- * baked once per heading and frame, outlined, and kept: the heading is snapped
+ * Each look is a form, along the heading and across it, lit by its shape
+ * (`lit-form.ts`). It is baked once per heading and frame, outlined, and kept: the heading is snapped
  * to {@link AIM_STEPS} directions, because a cache keyed on a float leaks. One
  * cell is one canvas pixel, the scale of the bodies that loose them.
  *
@@ -12,21 +12,19 @@
 
 import { cell } from './cell-plot';
 import { memoBy } from './paint-kit';
-import { makePixelGrid, mixHex, selectiveOutline, shadeHex, type PixelGrid } from './pixel-grid';
+import { CHAR, FIRE, FIRE_FRAMES, GOLD, ICE, RED, STEEL, WOOD, bar, fireTone, heat, litShape, tonesOf, type Form, type Tones } from './lit-form';
+import { selectiveOutline, shadeHex, type PixelGrid } from './pixel-grid';
 import { posedCanvas, TRUE_COLOURS } from './posed-canvas';
 import { rasteriseSolid, type CellShape } from './stamps';
 
 /** How many headings a shot is baked in: a step is 11.25 degrees. */
 export const AIM_STEPS = 32;
 
-/** Still frames of a shot that burns or crackles. */
-export const FRAMES = 3;
+/** Still frames of a shot that burns, crackles or trails something. */
+export const FRAMES = FIRE_FRAMES;
 
 /** How fast the frames turn over, per second. */
-const FRAME_HZ = 12;
-
-/** Half the narrowest band, in cells: two cells wide on an axis, solid on a diagonal. */
-const HALF_MIN = 1.25;
+const FRAME_HZ = 14;
 
 /** The dark every outline is mixed toward. */
 const INK = '#07080E';
@@ -37,109 +35,183 @@ interface Look {
   readonly frames: number;
   /** A streak of light has no ink round it: drawn see-through, the ink would be all that shows. */
   readonly edge?: 'bare';
-  /** `lit` is -1 or 1: the sign of `v` on the side that faces the light. */
-  readonly shape: (tint: string, frame: number, lit: number) => CellShape;
+  /** Drawn the same way up whatever its heading. */
+  readonly aim?: 'level';
+  /** `angle` is the heading, which a lit form needs to know where the light is. */
+  readonly shape: (tint: string, frame: number, angle: number) => CellShape;
 }
 
-/** The tones of a coloured part: the lit edge, the colour, the shaded edge. */
-const tones = (c: string): readonly [string, string, string] => [mixHex(c, '#FFFFFF', 0.45), c, shadeHex(c, 0.55)];
+// ── Materials ────────────────────────────────────────────────────────────────
 
-/** The lit tone on the side toward the light and the shaded one on the other. */
-const twoTone = (v: number, lit: number, [hi, , dark]: readonly [string, string, string]): string => (v * lit > 0 ? hi : dark);
+const FEATHER: Tones = ['#3A3440', '#6E6670', '#A49C9C', '#D4CCC0', '#F2ECDC', '#FFFFFF'];
 
-/** A leaf or a point from `from` to `to`, `half` cells either side at its widest, which is `swell` of the way along. */
-function blade(u: number, v: number, from: number, to: number, half: number, swell: number): boolean {
-  if (u < from || u > to) return false;
-  const t = (u - from) / (to - from);
-  return Math.abs(v) <= Math.max(0.6, half * (t < swell ? t / swell : (1 - t) / (1 - swell)));
+// ── Parts ────────────────────────────────────────────────────────────────────
+
+/** A mote `r` cells across its middle at (`cu`, `cv`). */
+const mote = (u: number, v: number, cu: number, cv: number, r: number): boolean => Math.hypot(u - cu, v - cv) < r;
+
+/** A broad head from `at` to `at + len`: two ground faces that meet in a ridge, and barbs that sweep back. */
+function broadhead(u: number, v: number, at: number, len: number, half: number, tones: Tones): ReturnType<Form> {
+  const a = Math.abs(v);
+  if (u > at + len || u < at - Math.max(0, a - 1.6) * 1.1 || a > (at + len - u) * (half / len) + 0.3) return null;
+  return { height: 1.2 + ((at + len - u) * (half / len) - a) * 0.95, tones, polish: 'gloss' };
 }
 
-const WOOD = tones('#A9763A');
-const STEEL = tones('#A9B4C6');
-
-/** A shaft, a head and three feathers: `head` and `feather` carry the colour that names the arrow. */
-function arrow(head: string, feather: string): Look['shape'] {
-  return (_tint, _frame, lit) => (u, v) => {
-    if (blade(u, v, 7, 16, 3.4, 0.25)) return twoTone(v, lit, tones(head));
-    // The feathers sweep back from the shaft, with a notch behind them.
-    const back = -6 - Math.abs(v) * 0.9;
-    if (Math.abs(v) < 3.4 && u < back && u > back - 5) return twoTone(v, lit, tones(feather));
-    return u > -11 && u < 9 && Math.abs(v) < HALF_MIN ? twoTone(v, lit, WOOD) : null;
-  };
+/** A vane each side of the shaft from `from` back `len` cells, its barbs swept back and combed by the light. */
+function vanes(u: number, v: number, from: number, len: number, half: number, tones: Tones, band: Tones): ReturnType<Form> {
+  const a = Math.abs(v), k = from - u - a * 0.9;
+  if (a > half || k < 0 || k > len || a < 0.8) return null;
+  const comb = Math.floor((u - a * 0.9) / 2) % 2 === 0;
+  return { height: 0.9 + (comb ? 0.3 : 0), tones: k > len - 3 ? band : tones };
 }
 
-/** The tongue of a flame trailing back from `at`: white-hot, amber, orange, its tip lashing by frame. */
-function flame(u: number, v: number, at: number, len: number, half: number, frame: number): string | null {
-  const back = at - u;
-  if (back < -half || back > len) return null;
-  const t = Math.max(0, back) / len;
-  const sway = Math.sin(t * 5 + frame * 2.1) * half * 0.55 * t;
-  const wide = back < 0 ? Math.sqrt(1 - (back / half) ** 2) : 1 - t;
-  const d = Math.abs(v - sway) / (half * wide + 0.001);
-  if (d > 1) return null;
-  if (d < 0.4 && t < 0.35) return '#FFF3C0';
-  return d < 0.7 && t < 0.65 ? '#FFB400' : '#F2600F';
+/** Thread wound round a bar of radius `r`: turns two cells wide, on the slant. */
+const wound = (u: number, v: number, r: number, tones: Tones): ReturnType<Form> =>
+  Math.abs(v) < r ? { height: bar(v, r) + (Math.floor((u + v * 0.6) / 2) % 2 === 0 ? 0.6 : 0), tones } : null;
+
+// ── Shots ────────────────────────────────────────────────────────────────────
+
+/** An arrow 35 cells long: `head` and `feather` carry the colours that name it. */
+function arrowForm(head: Tones, feather: Tones, band: Tones, shaft: Tones = WOOD): Form {
+  return (u, v) =>
+    broadhead(u, v, 8, 10, 4.6, head)
+    ?? (u > 3 && u < 7 ? wound(u, v, 2.1, band) : null)
+    ?? vanes(u, v, -5, 9, 4.4, feather, band)
+    ?? (u > -17 && u < 9 && Math.abs(v) < 1.5 ? { height: bar(v, 1.5) + 0.6, tones: u < -15 ? band : shaft } : null);
 }
 
-/** The arrow burning from the head back. */
-const fireArrow: Look['shape'] = (tint, frame, lit) => {
-  const under = arrow('#FFB400', '#B23A00')(tint, frame, lit);
-  return (u, v) => flame(u, v, 13, 13 + frame, 4.6, frame) ?? under(u, v);
+const arrow = (head: Tones, feather: Tones, band: Tones): Look['shape'] => {
+  const form = arrowForm(head, feather, band);
+  return (_tint, _frame, angle) => litShape(form, angle);
 };
 
-/** A javelin `len` cells long: a thick haft, two bindings in `band`, a leaf head `head` cells long, a steel butt. */
-function javelin(len: number, head: number, band: string): Look['shape'] {
-  const h = len / 2;
-  return (_tint, _frame, lit) => (u, v) => {
-    if (blade(u, v, h - head, h, head / 3, 0.35)) return twoTone(v, lit, STEEL);
-    if (blade(u, v, -h, -h + 5, 2.6, 0.8)) return STEEL[2];
-    if (u < -h + 4 || u > h - head + 2 || Math.abs(v) > 1.6) return null;
-    const bound = (u > h - head - 4 && u < h - head) || (u > -3 && u < 1);
-    return bound ? twoTone(v, lit, tones(band)) : twoTone(v, lit, WOOD);
-  };
-}
-
-/** A ball of light with a tail in its own colour that breaks up toward the end. */
-const orb: Look['shape'] = (tint, frame, lit) => (u, v) => {
-  const [hi, mid, dark] = tones(tint);
-  const r = Math.hypot(u - 3, v);
-  if (Math.hypot(u - 4, v + lit * -1) < 1.7) return '#FFFFFF';
-  if (r < 3.2) return hi;
-  if (r < 5) return mid;
-  const t = (3 - u) / (13 + frame);
-  if (t <= 0 || t > 1) return null;
-  const wave = Math.sin(u * 0.8 + frame * 2.1) * 1.1 * t;
-  return Math.abs(v - wave) < 4 * (1 - t) + 0.6 ? (t > 0.5 ? dark : mid) : null;
-};
-
-/** The ball of fire: a coal and its flame. */
-const fireOrb: Look['shape'] = (_tint, frame) => (u, v) => flame(u, v, 3, 14 + frame, 6, frame);
-
-/** A straight beam, white inside its colour, pointed at both ends. */
-const beam: Look['shape'] = (tint) => (u, v) => {
-  const w = Math.min(3.4, (23 - Math.abs(u)) * 0.6);
-  if (Math.abs(v) > w) return null;
-  return Math.abs(v) < HALF_MIN && Math.abs(u) < 19 ? '#FFFFFF' : tint;
-};
-
-/** A short dart: a bright point ahead of a coloured body. */
-const dart: Look['shape'] = (tint, _frame, lit) => (u, v) => {
-  if (blade(u, v, 2, 11, 2.8, 0.2)) return '#FFFFFF';
-  return u > -10 && u < 4 && Math.abs(v) < 0.6 + (u + 10) * 0.16 + 0.65 ? twoTone(v, lit, tones(tint)) : null;
-};
-
-/** The enemy's shard: a barbed splinter, its core lit. */
-const shard: Look['shape'] = (tint, _frame, lit) => (u, v) => {
-  if (Math.abs(v) < HALF_MIN && u > -4 && u < 6) return tones(tint)[0];
-  if (blade(u, v, -9, 10, 3.6, 0.7)) return twoTone(v, lit, tones(tint));
+/** Embers that fall behind a burning thing, each on its own way back. */
+function embers(u: number, v: number, from: number, frame: number): string | null {
+  for (let i = 0; i < 3; i++) {
+    const t = ((frame + i * 2) % FRAMES) / FRAMES;
+    if (mote(u, v, from - 3 - t * 9 - i * 2, (i - 1) * 3.4 * (0.5 + t), 1.5 - t * 0.35)) return t < 0.4 ? FIRE[4] : t < 0.75 ? FIRE[3] : FIRE[1];
+  }
   return null;
+}
+
+/** A flame `len` cells long that streams back from `at`. */
+const streaming = (u: number, v: number, at: number, len: number, half: number, frame: number, seed: number): string | null =>
+  fireTone(heat((at - u) / len, v / half, frame, seed));
+
+/** The arrow with its head wrapped in burning pitch, the shaft charred behind it. */
+const fireArrow: Look['shape'] = (_tint, frame, angle) => {
+  const form = arrowForm(GOLD, tonesOf('#C8502C'), CHAR);
+  const under = litShape((u, v) => {
+    const s = form(u, v);
+    return s && s.tones === WOOD && u > -2 ? { ...s, tones: CHAR } : s;
+  }, angle);
+  return (u, v) => streaming(u, v, 14, 20, 7, frame, 1) ?? under(u, v) ?? embers(u, v, -4, frame);
 };
 
-/** The enemy's lobbed bomb: a coal with a pulsing rim. Round, because it threatens a place and not a line. */
-const lob: Look['shape'] = (tint, frame) => (u, v) => {
-  const r = Math.hypot(u, v), rim = 5 + frame * 0.8;
-  if (r > rim) return null;
-  return r < 2.2 ? '#FFF3C0' : r < rim - 1.6 ? '#FFB400' : tint;
+/** A javelin `len` cells long with a leaf head `head` long and, on the long one, a pennant that streams behind it. */
+function javelin(len: number, head: number, band: Tones, pennant: number): Look['shape'] {
+  const h = len / 2, neck = h - head;
+  return (_tint, frame, angle) => {
+    const form: Form = (u, v) => {
+      const t = (u - neck) / head, a = Math.abs(v);
+      const w = t < 0 || t > 1 ? 0 : (head / 2.5) * (t < 0.35 ? 0.45 + (t / 0.35) * 0.55 : 1 - (t - 0.35) / 0.65) + 0.3;
+      if (w > 0 && a < w) return { height: 1.4 + (w - a) * 0.9, tones: STEEL, polish: 'gloss' };
+      if (u > neck - 3 && u <= neck + 1 && a < 2.4) return { height: bar(v, 2.4) + 0.8, tones: GOLD, polish: 'gloss' };
+      if (u > neck - 8 && u <= neck - 3) return wound(u, v, 2.4, band);
+      if (u > -6 && u < 3) { const grip = wound(u, v, 2.3, CHAR); if (grip) return grip; }
+      if (u < -h + 5) { const p = (u + h) / 5; if (p > 0 && a < 0.8 + p * 1.6) return { height: bar(v, 2.4) + 0.6, tones: STEEL, polish: 'gloss' }; return null; }
+      if (u < neck && u > -h + 4 && a < 1.9) return { height: bar(v, 1.9) + 0.6 + (Math.floor(u / 5) % 3 === 0 ? 0.25 : 0), tones: WOOD };
+      // Two tails of cloth, tied under the head, that stream clear of the haft.
+      const back = neck - 6 - u;
+      for (const side of [-1, 1] as const) {
+        const mid = side * (2.4 + 3.4 * Math.sqrt(Math.max(0, back) / pennant)) + Math.sin(back * 0.5 - (frame / FRAMES) * Math.PI * 2) * 1.3 * (back / pennant);
+        if (back > 0 && back < pennant - (side > 0 ? 5 : 0) && Math.abs(v - mid) < 1.4) return { height: 0.8 + Math.sin(back * 0.9 - frame) * 0.7, tones: band };
+      }
+      return null;
+    };
+    return litShape(form, angle);
+  };
+}
+
+/** A ball of light: a lit shell, a bright band that turns in it, motes that circle it, a wake that frays. */
+const orb: Look['shape'] = (tint, frame) => {
+  const t = tonesOf(tint), spin = (frame / FRAMES) * Math.PI * 2;
+  return (u, v) => {
+    const x = u - 5, r = Math.hypot(x, v);
+    if (r < 6.6) {
+      const swirl = Math.sin(Math.atan2(v, x) * 2 + r * 0.9 - spin);
+      if (r < 2.6 || mote(x, v, 1, -1, 2.4)) return '#FFFFFF';
+      if (r < 4.6) return swirl > 0.2 ? t[5] : t[4];
+      return swirl > 0.45 ? t[4] : r < 5.7 ? t[3] : t[2];
+    }
+    for (let i = 0; i < 2; i++) if (mote(x, v, Math.cos(spin + i * Math.PI) * 9, Math.sin(spin + i * Math.PI) * 9 * 0.8, 1.5)) return t[5];
+    const back = -x / 19;
+    if (back <= 0 || back > 1) return null;
+    for (const [side, reach] of [[0, 1], [-1, 0.72], [1, 0.72]] as const) {
+      const mid = side * (4.4 - back * 2.4) + Math.sin(back * 9 - spin + side * 2) * 1.5 * back;
+      if (back < reach && Math.abs(v - mid) < (side === 0 ? 3.4 : 1.9) * (1 - back / reach) + 0.7) return back < reach * 0.35 ? t[3] : back < reach * 0.7 ? t[2] : t[1];
+    }
+    return null;
+  };
+};
+
+/** A ball of fire `len` cells long: a white heart, a body that boils, a tail and what falls out of it. */
+const fireBall = (len: number, half: number): Look['shape'] => (_tint, frame) => (u, v) =>
+  mote(u, v, 5, 0, half * 0.36) ? FIRE[5] : streaming(u, v, 7, len, half, frame, 2) ?? (len > 20 ? embers(u, v, -3, frame) : null);
+
+/** A beam: a white heart in two tones of its colour, its skin arcing, a flare at the front. */
+const beam: Look['shape'] = (tint, frame) => {
+  const t = tonesOf(tint), phase = (frame / FRAMES) * Math.PI * 2;
+  return (u, v) => {
+    const end = Math.min(1, (25 - Math.abs(u)) / 6), a = Math.abs(v);
+    if (end <= 0) return mote(u, v, 25, 0, 1.5) ? '#FFFFFF' : null;
+    const skin = (2.9 + 0.8 * Math.sin(u * 0.7 - phase)) * end + 0.5;
+    if (a < 1.5 * end + 0.3) return '#FFFFFF';
+    if (a < skin * 0.75) return t[4];
+    if (a < skin) return t[3];
+    // Arcs that leave the beam and come back to it.
+    const arc = 5.4 * Math.sin(u * 0.32 + phase) * end;
+    if (Math.abs(v - arc) < 1.25 && Math.sin(u * 0.9 - phase * 2) > -0.35) return a > 3.6 ? t[2] : t[3];
+    return null;
+  };
+};
+
+/** The sapper's rocket: a steel nose, a brass case, a jet of fire out of the back. */
+const dart: Look['shape'] = (_tint, frame, angle) => {
+  const under = litShape((u, v) => {
+    const a = Math.abs(v);
+    if (u >= 5 && u < 13 && a < 3.2 * Math.sqrt(1 - ((u - 5) / 8) ** 2) + 0.2) return { height: bar(v, 3.2) + 0.8, tones: STEEL, polish: 'gloss' };
+    if (u > -6 && u < 5 && a < 2.8) return { height: bar(v, 2.8) + (u > 2 || (u > -4 && u < -2) ? 1.2 : 0.7), tones: u > 2 ? RED : GOLD, polish: 'gloss' };
+    if (u > -8 && u < -2 && a < 4.8 - (u + 8) * 0.4) return { height: 1, tones: STEEL };
+    return null;
+  }, angle);
+  return (u, v) => under(u, v) ?? streaming(u, v, -6, 11, 3.6, frame, 3);
+};
+
+/** The enemy's bolt: a long crystal cut in faces, splinters in its wake. */
+const shard: Look['shape'] = (tint, frame, angle) => {
+  const t = tonesOf(tint);
+  const under = litShape((u, v) => {
+    const w = u > 3 ? (13 - u) * 0.42 : (u + 11) * 0.3, a = Math.abs(v);
+    if (w <= 0 || a > w) return null;
+    return { height: 1 + (v < -w * 0.2 ? (w + v) * 1.3 : (w - v) * 0.85), tones: t, polish: 'gloss' };
+  }, angle);
+  const s = (frame / FRAMES) * 5;
+  return (u, v) => under(u, v)
+    ?? (mote(u, v, -9 - s, 2.8, 1.5) || mote(u, v, -11 - ((s + 2.5) % 5), -2.8, 1.4) ? t[4] : null);
+};
+
+/** A ball of pitch on fire, lobbed. It burns upward whichever way it flies, because it threatens a place and not a line. */
+const lob: Look['shape'] = (_tint, frame) => (u, v) => {
+  const r = Math.hypot(u, v - 4);
+  if (r < 6.4) {
+    const crack = Math.sin(u * 0.9 + v * 0.5) + Math.sin(v * 1.1 - u * 0.4 + 1);
+    if (crack > 1.15) return FIRE[4];
+    if (crack > 0.75) return FIRE[2];
+    const far = Math.hypot(u + 2.4, v - 1.6) / 6.4;
+    return far < 0.4 ? CHAR[4] : far < 0.8 ? CHAR[2] : CHAR[1];
+  }
+  return fireTone(heat((5 - v) / 19, u / 9.5, frame, 4));
 };
 
 /** The most a streak can say: a longer one would be drawn as a wall. */
@@ -148,31 +220,38 @@ const STREAK_MAX = 6;
 /** The light behind a heavy shot. Its frame is how many bodies the shot can still pass through. */
 const streak: Look['shape'] = (tint, pips) => (u, v) => {
   const tail = -16 - 4 * pips;
-  if (u < tail || u > 15) return null;
-  // Widest at the middle of the arrow and wider than its feathers, or the
-  // arrow would cover it; drawn to a point at the head and behind.
-  const half = (4 + pips * 0.6) * (u < 0 ? 1 - u / tail : 1 - u / 15);
-  const d = Math.abs(v) / half;
-  return d > 1 ? null : d < 0.55 ? tint : shadeHex(tint, 0.72);
+  if (u < tail || u > 21) return null;
+  const a = Math.abs(v), t = (u - tail) / (21 - tail);
+  // The wave it pushes ahead of its head, open at the back.
+  const bow = (21 - u) * 0.62 + 1.5;
+  if (u > 5 && a > bow - 1.6 && a < bow + 1) return tint;
+  if (u > -14) return null;
+  // Three lines of speed behind the feathers, the middle one longest.
+  if (a < 0.7 + 3 * t) return tint;
+  return Math.abs(a - 6) < 1.2 && u > tail * 0.75 ? shadeHex(tint, 0.75) : null;
 };
 
 /** Every shot by name. A new shot is a new row here. */
 const LOOKS = {
-  arrow: { side: 38, frames: 1, shape: arrow('#F0C830', '#D9D2BE') },
+  arrow: { side: 44, frames: 1, shape: arrow(STEEL, FEATHER, RED) },
   /** An arrow whose feathers are its owner's colour. */
-  teamArrow: { side: 38, frames: 1, shape: (tint, f, lit) => arrow('#F0C830', tint)(tint, f, lit) },
-  fireArrow: { side: 42, frames: FRAMES, shape: fireArrow },
-  bounceArrow: { side: 38, frames: 1, shape: arrow('#7AF0FF', '#1FA6C4') },
-  javelin: { side: 58, frames: 1, shape: javelin(50, 13, '#8A2020') },
+  teamArrow: { side: 44, frames: 1, shape: (tint, _f, angle) => litShape(arrowForm(STEEL, tonesOf(tint), tonesOf(shadeHex(tint, 0.6))), angle) },
+  fireArrow: { side: 48, frames: FRAMES, shape: fireArrow },
+  bounceArrow: { side: 44, frames: 1, shape: arrow(ICE, ICE, STEEL) },
+  javelin: { side: 66, frames: FRAMES, shape: javelin(56, 15, RED, 22) },
   /** The javelin cut down to lie on the ground as a pickup. */
-  shortJavelin: { side: 48, frames: 1, shape: javelin(38, 9, '#39E0FF') },
-  orb: { side: 38, frames: FRAMES, shape: orb },
-  fireOrb: { side: 42, frames: FRAMES, shape: fireOrb },
-  beam: { side: 52, frames: 1, shape: beam },
-  dart: { side: 28, frames: 1, shape: dart },
-  shard: { side: 28, frames: 1, shape: shard },
-  lob: { side: 20, frames: FRAMES, shape: lob },
-  streak: { side: 86, frames: STREAK_MAX + 1, edge: 'bare', shape: streak },
+  shortJavelin: { side: 50, frames: 1, shape: javelin(40, 12, ICE, 0) },
+  orb: { side: 44, frames: FRAMES, shape: orb },
+  fireOrb: { side: 50, frames: FRAMES, shape: fireBall(24, 8.4) },
+  /** The ball of fire cut down to lie on the ground as a pickup. */
+  shortFireOrb: { side: 36, frames: FRAMES, shape: fireBall(15, 6.4) },
+  beam: { side: 58, frames: FRAMES, shape: beam },
+  dart: { side: 42, frames: FRAMES, shape: dart },
+  shard: { side: 40, frames: FRAMES, shape: shard },
+  lob: { side: 38, frames: FRAMES, aim: 'level', shape: lob },
+  /** The fire on a burning shot in a match, laid under the shot itself. */
+  flame: { side: 58, frames: FRAMES, edge: 'bare', shape: (_tint, frame) => (u, v) => streaming(u, v, 16, 34, 8.5, frame, 5) ?? embers(u, v, -12, frame) },
+  streak: { side: 98, frames: STREAK_MAX + 1, edge: 'bare', shape: streak },
 } as const satisfies Record<string, Look>;
 
 /** The name of a shot's look. */
@@ -194,11 +273,8 @@ export function aimStep(angle: number): number {
 function flightBody(flight: Flight, tint: string, step: number, frame: number): PixelGrid {
   const { side, shape }: Look = LOOKS[flight];
   const angle = (step * Math.PI * 2) / AIM_STEPS;
-  // The light is up and to the left. `v` grows along (-sin, cos).
-  const lit = Math.sin(angle) - Math.cos(angle) >= 0 ? 1 : -1;
-  const at = rasteriseSolid(side, angle, shape(tint, frame, lit));
-  const g = makePixelGrid(side, side);
-  return g.map((row, y) => row.map((_, x) => at(x, y)));
+  const at = rasteriseSolid(side, angle, shape(tint, frame, angle));
+  return Array.from({ length: side }, (_, y) => Array.from({ length: side }, (__, x) => at(x, y)));
 }
 
 const flightKey = (flight: Flight, tint: string, step: number, frame: number): string => `flight|${flight}|${tint}|${step}|${frame}`;
@@ -234,8 +310,8 @@ function blit(ctx: CanvasRenderingContext2D, x: number, y: number, p: FlightPose
  * every cell of the art smears.
  */
 export function paintFlight(ctx: CanvasRenderingContext2D, x: number, y: number, p: FlightPose, loopT: number): void {
-  const { frames } = LOOKS[p.flight];
-  blit(ctx, x, y, p, frames === 1 ? 0 : Math.floor(loopT * FRAME_HZ) % frames);
+  const { frames, aim }: Look = LOOKS[p.flight];
+  blit(ctx, x, y, aim === 'level' ? { ...p, angle: 0 } : p, frames === 1 ? 0 : Math.floor(loopT * FRAME_HZ) % frames);
 }
 
 /** Draws the light behind a heavy shot, longer and thicker the more bodies it can still pass through. */

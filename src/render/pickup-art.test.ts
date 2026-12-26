@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { countFilled, invalidColours } from './grid-testkit';
-import { ITEMS, SIDE, itemFor, itemFrames, itemGrid, type Finder, type PickupKind } from './pickup-art';
+import { countFilled, gridColours, invalidColours } from './grid-testkit';
+import { BEATS, ITEMS, KIND_COLOUR, SIDE, itemFor, itemFrames, itemGrid, lightGrid, type Finder, type PickupKind } from './pickup-art';
 
 const KINDS: readonly PickupKind[] = ['ricochet', 'fire', 'shield'];
 const FINDERS: readonly Finder[] = ['archer', 'ranger', 'wizard', 'knight', 'sapper', 'anyone'];
@@ -27,6 +27,15 @@ describe('pickups', () => {
     expect(itemFor('ricochet', 'sapper')).toBe('iceBomb');
     expect(itemFor('ricochet', 'wizard')).toBe('laser');
     expect(itemFor('fire', 'archer')).toBe('fireArrows');
+  });
+
+  it('lights each kind in its own colour, and swells with the beat', () => {
+    for (const kind of KINDS) {
+      expect([...gridColours(lightGrid(KIND_COLOUR[kind], 0))]).toEqual([KIND_COLOUR[kind]]);
+      for (let b = 1; b < BEATS; b++)
+        expect(countFilled(lightGrid(KIND_COLOUR[kind], b))).toBeGreaterThan(countFilled(lightGrid(KIND_COLOUR[kind], b - 1)));
+    }
+    expect(new Set(Object.values(KIND_COLOUR)).size).toBe(KINDS.length);
   });
 
   it('uses every item it can draw', () => {

@@ -133,6 +133,7 @@ import { BLAST_SECS, paintExplosion } from '../render/explosion';
 import { HIT_FX_SECS, paintHitFx } from '../render/hit-fx';
 import { paintNet, paintSatchel } from '../render/ranger-fx';
 import { paintBomb } from '../render/bomb-art';
+import { paintPatch } from '../render/ground-fire';
 import { square } from '../render/cell-plot';
 import { paintFlight, paintPips, paintStreak } from '../render/flight-art';
 import { paintPickup } from '../render/pickup-art';
@@ -13079,29 +13080,7 @@ function drawArrows() {
 }
 
 function drawFires() {
-  for (const f of fires) {
-    const lifeFade = Math.min(1, f.life / 1.0);
-    const rOuter   = 16 + 3 * Math.sin(loopT * 5 + f.phase);
-    const rInner   = 6  + 1.5 * Math.sin(loopT * 8 + f.phase);
-    const cx = f.x, cy = f.y + CONFIG.hudHeight;
-    ctx.save(); ctx.globalAlpha = lifeFade * 0.88;
-    // Outer halo with radial gradient
-    ctx.shadowColor = '#FF7A1F'; ctx.shadowBlur = 14 + 4 * Math.sin(loopT * 6 + f.phase);
-    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rOuter);
-    grad.addColorStop(0,   '#FFB400');
-    grad.addColorStop(0.4, '#FF7A1F');
-    grad.addColorStop(0.8, 'rgba(178,58,0,0.5)');
-    grad.addColorStop(1,   'rgba(178,58,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(cx, cy, rOuter, 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
-    // Inner core
-    ctx.shadowColor = '#FFB400'; ctx.shadowBlur = 8;
-    ctx.fillStyle = '#FFB400';
-    ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.restore();
-  }
+  for (const f of fires) paintPatch(ctx, f.x, f.y + CONFIG.hudHeight, f);
 }
 
 /** @type {Record<string, import('../render/bomb-art').Body>} */

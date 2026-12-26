@@ -9,10 +9,13 @@
 
 import { bodyGrid } from './bomb-art';
 import { FRAMES, flightGrid } from './flight-art';
+import { flameAt, type Tongue } from './ground-fire';
+import { CHAR, GOLD, ICE, RED, STEEL, bar, fireTone, heat, litShape, type Form } from './lit-form';
 import { shadowCanvas } from './maze-objects';
-import { memoBy, stamp, type Palette } from './paint-kit';
+import { memoBy } from './paint-kit';
 import { makePixelGrid, selectiveOutline, setPixel, type PixelGrid } from './pixel-grid';
 import { posedCanvas, TRUE_COLOURS, type Placed } from './posed-canvas';
+import { rasteriseSolid, type CellShape } from './stamps';
 
 /** The kinds that drop. The match has the last two only. */
 export type PickupKind = 'ricochet' | 'fire' | 'shield';
@@ -22,7 +25,7 @@ export type PickupItem =
   | 'bounceArrows' | 'fireArrows' | 'javelins' | 'fireSword' | 'laser' | 'fireBolts' | 'iceBomb' | 'fireBomb' | 'shield' | 'flame';
 
 /** The side of an item's frame, its middle on the pickup's point. */
-export const SIDE = 36;
+export const SIDE = 40;
 
 const MID = SIDE / 2;
 const INK = '#07080E';
@@ -60,92 +63,84 @@ function lay(into: PixelGrid, from: PixelGrid, x: number, y: number): void {
 
 /** The heading steps of a shot leaning up to the right, and up to the left. */
 const UP_RIGHT = 28, UP_LEFT = 20;
+/** The heading step of a shot falling straight down, its tail in the air. */
+const DOWN = 8;
 
-/** Letter rows with their middle on the frame's middle, outlined. */
-function drawn(rows: readonly string[], pal: Palette): PixelGrid {
-  const g = makePixelGrid(SIDE, SIDE);
-  stamp(g, rows, Math.round((SIDE - rows[0]!.length) / 2), Math.round((SIDE - rows.length) / 2), pal);
-  return selectiveOutline(g, INK);
+/** A shape turned to `angle` with its middle on the frame's middle, outlined. */
+function drawn(shape: CellShape, angle = 0): PixelGrid {
+  const at = rasteriseSolid(SIDE, angle, shape);
+  return selectiveOutline(Array.from({ length: SIDE }, (_, y) => Array.from({ length: SIDE }, (__, x) => at(x, y))), INK);
 }
 
-/** A heater shield: a steel rim, a gold field, a red cross. */
-const SHIELD: readonly string[] = [
-  'WWWWWWWWWWWWWWWWWs',
-  'WHHHHHHHRRHHHHHHgs',
-  'WHGGGGGGRRGGGGGGgs',
-  'WHGGGGGGRRGGGGGGgs',
-  'WHGGGGGGRRGGGGGGgs',
-  'WHRRRRRRRRRRRRRRgs',
-  'WHRRRRRRRRRRRRRRgs',
-  'WHGGGGGGRRrGGGGggs',
-  'WHGGGGGGRRrGGGGggs',
-  'WHGGGGGGRRrGGGGggs',
-  '.WHGGGGGRRrGGGggs.',
-  '.WHGGGGGRRrGGGggs.',
-  '..WHGGGGRRrGGggs..',
-  '..WHGGGGRRrGGggs..',
-  '...WHGGGRRrGggs...',
-  '....WHGGRRrggs....',
-  '.....WWHRRggs.....',
-  '......WWssss......',
-  '........ss........',
-];
-const SHIELD_PAL: Palette = { W: '#E8EEF6', s: '#7C879A', H: '#FFE58A', G: '#F0B428', g: '#B87A14', R: '#C8281E', r: '#8E1814' };
+/** Half the width of a heater shield at `v`, from its top edge at -11 to its point at 12. */
+const heater = (v: number): number => (v < -11 || v > 12 ? 0 : v < -1 ? 10.4 : 10.4 * Math.sqrt(1 - ((v + 1) / 13.2) ** 2));
 
-/** A broad blade leaning up to the right, its edge on fire by frame. */
+/** A heater shield: a riveted steel rim, a gold field that bows out, a red cross, a steel boss. */
+const shield: Form = (u, v) => {
+  const a = Math.abs(u), w = heater(v), rim = Math.min(w - a, v + 11, (12 - v) * 0.8);
+  if (w === 0 || a > w) return null;
+  const bow = 5 - (u / 10.4) ** 2 * 4 - ((v + 1) / 13) ** 2 * 2;
+  if (rim < 2.2) return { height: bow + 1.6 - Math.abs(rim - 1.1) * 0.9, tones: STEEL, polish: 'gloss' };
+  const boss = Math.hypot(u, v + 3);
+  if (boss < 3.2) return { height: bow + 1 + bar(boss, 3.2), tones: STEEL, polish: 'gloss' };
+  if (a < 2 || Math.abs(v + 3) < 2) return { height: bow + 0.9, tones: RED };
+  return { height: bow, tones: GOLD, polish: 'gloss' };
+};
+
+/** A broad blade with a groove down it, a gold guard, a bound grip. */
+const sword: Form = (u, v) => {
+  const a = Math.abs(v), edge = u > 11 ? (17 - u) * 0.5 : 3;
+  if (u > -5 && u < 17 && a < edge) return { height: 1 + (a < 0.9 ? 1.4 : (edge - a) * 1.1), tones: STEEL, polish: 'gloss' };
+  if (u > -8 && u <= -5 && a < 6.6) return { height: 2 + bar(u + 6.5, 1.6) + (a > 5 ? 0.8 : 0), tones: GOLD, polish: 'gloss' };
+  if (u > -14 && u <= -8 && a < 1.8) return { height: bar(v, 1.8) + (Math.floor((u + v) / 1.6) % 2 === 0 ? 0.5 : 0), tones: CHAR };
+  const pommel = Math.hypot(u + 15, v);
+  return pommel < 2.6 ? { height: bar(pommel, 2.6), tones: GOLD, polish: 'gloss' } : null;
+};
+
+/** The sword leaning up to the right, fire running up both edges of its blade. */
+const SWORD_LEAN = -Math.PI / 4;
 function fireSword(frame: number): PixelGrid {
-  const g = makePixelGrid(SIDE, SIDE);
-  const put = (x: number, y: number, c: string): void => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) setPixel(g, x + a, y + b, c); };
-  // The fire licks off both edges in tongues that shift with the frame.
-  for (let k = 0; k < 17; k++) {
-    const tongue = [2, 4, 3, 1][(k + frame * 2) % 4]!;
-    for (let n = 1; n <= tongue; n++) {
-      put(12 + k - n, 21 - k - n, n < 2 ? '#FFB400' : '#F2600F');
-      if (n < 3) put(13 + k + n, 22 - k + n, '#F2600F');
+  const blade = litShape(sword, SWORD_LEAN);
+  return drawn((u, v) => {
+    const steel = blade(u, v);
+    if (steel && (u < -5 || Math.abs(v) < 2.2)) return steel;
+    // The fire leaves the blade straight up the screen, so it is worked out there.
+    const x = u * Math.cos(SWORD_LEAN) - v * Math.sin(SWORD_LEAN), y = u * Math.sin(SWORD_LEAN) + v * Math.cos(SWORD_LEAN);
+    for (const [k, high] of [[-2, 9], [2, 11], [6, 11], [10, 10], [14, 8]] as const) {
+      const foot = k * Math.SQRT1_2;
+      const c = fireTone(heat((-foot + 3 - y) / high, (x - foot) / 4.4, (frame + k) % FRAMES, k));
+      if (c) return c;
     }
-  }
-  for (let k = 0; k < 18; k++) {
-    put(12 + k, 21 - k, '#FFB400');
-    put(13 + k, 22 - k, '#E8480C');
-    if (k < 16) put(12 + k, 22 - k, '#FFF3C0');
-  }
-  for (let k = -4; k <= 4; k++) put(11 + k, 23 + k, k < 0 ? '#D8DEE8' : '#8A93A4');
-  for (let k = 1; k < 6; k++) put(10 - k, 23 + k, k % 2 ? '#6E4420' : '#4A2C10');
-  for (const [x, y] of [[4, 29], [3, 29], [4, 30]] as const) put(x, y, '#F0B428');
-  return selectiveOutline(g, INK);
+    return steel;
+  }, SWORD_LEAN);
 }
 
-/** The laser: three shards of the beam's own light. */
-const CRYSTAL: readonly string[] = [
-  '........ww..........',
-  '.......wwcc.........',
-  '.......wwcc.........',
-  '......wwwccc........',
-  '......wwwccd........',
-  '......wwwccd...ww...',
-  '......wwwccd..wwcc..',
-  '.ww...wwwccd..wwcc..',
-  'wwcc..wwwccd.wwwccd.',
-  'wwcc..wwwccd.wwwccd.',
-  'wwccd.wwwccd.wwwccd.',
-  'wwwcd.wwwccd.wwwccd.',
-  '.wwcddwwwccd.wwccd..',
-  '.wwccdwwwccddwwccd..',
-  '..wwcddwwccdwwccdd..',
-  '..wwccdwwccdwwccd...',
-  '...wccddwccdwccdd...',
-  '...ddccddccdccdd....',
-  '.....dddddddddd.....',
+/** One cut crystal: where its foot is, which way it leans, how tall and how wide (each way) it is. */
+interface Crystal { readonly x: number; readonly y: number; readonly lean: number; readonly tall: number; readonly wide: number }
+const CRYSTALS: readonly Crystal[] = [
+  { x: 0, y: 11, lean: 0.04, tall: 25, wide: 4.6 },
+  { x: -5, y: 11, lean: -0.42, tall: 16, wide: 3.4 },
+  { x: 5, y: 11, lean: 0.4, tall: 18, wide: 3.6 },
+  { x: 1, y: 12, lean: 0.16, tall: 9, wide: 3 },
 ];
-const CRYSTAL_PAL: Palette = { w: '#E4FBFF', c: '#39E0FF', d: '#157A9C' };
+
+/** The laser: a cluster of crystals, each cut in two faces that meet in a ridge. The short one stands in front. */
+const crystals: Form = (x, y) => {
+  let best: ReturnType<Form> = null;
+  for (const [i, c] of CRYSTALS.entries()) {
+    const up = (c.y - y) * Math.cos(c.lean) + (x - c.x) * Math.sin(c.lean), side = (x - c.x) * Math.cos(c.lean) - (c.y - y) * Math.sin(c.lean);
+    const tip = c.tall - up, wide = Math.min(c.wide, tip * 0.75);
+    if (up < 0 || tip < 0 || Math.abs(side) > wide) continue;
+    const height = (i === 3 ? 6 : i === 0 ? 3 : 1) + (side < -0.6 ? (wide + side) * 1.2 : (wide - side) * 0.8);
+    if (best === null || height > best.height) best = { height, tones: ICE, polish: 'gloss' };
+  }
+  return best;
+};
 
 /** A standing flame with a white-hot heart: a match's fire, the same for everyone. */
-const FLAMES: readonly (readonly string[])[] = [
-  ['.......oo.......', '.......ooo......', '......oooo......', '..o...ooooo.....', '..oo.oooyoo..o..', '..oo.ooyyoo.oo..', '..ooooyyyoo.oo..', '.oooooyyyyooooo.', '.ooyooyyyyoooyo.', 'oooyyyywyyyoyyoo', 'ooyyyywwwyyyyyoo', 'ooyyyywwwwyyyyoo', 'ooyyywwwwwwyyyoo', '.oyyywwwwwwyyyo.', '.ooyyywwwwyyyoo.', '..ooyyyyyyyyoo..', '...oooooooooo...'],
-  ['......oo........', '.....ooo........', '.....oooo....o..', '.....ooooo..oo..', '.o...ooyoo..oo..', '.oo..ooyyoo.oo..', '.oo.oooyyyo.ooo.', '.oooooyyyyooooo.', '.ooyooyyyyoooyo.', 'ooyyyyywyyyoyyoo', 'ooyyyywwwyyyyyoo', 'ooyyyywwwwyyyyoo', 'ooyyywwwwwwyyyoo', '.oyyywwwwwwyyyo.', '.ooyyywwwwyyyoo.', '..ooyyyyyyyyoo..', '...oooooooooo...'],
-  ['........oo......', '........oo......', '..o....oooo.....', '..oo..ooooo.....', '..oo..ooyooo....', '..ooo.ooyyoo.o..', '.oooooooyyooooo.', '.oooooyyyyooooo.', '.ooyooyyyyoooyo.', 'oooyyyywyyyoyyoo', 'ooyyyywwwyyyyyoo', 'ooyyyywwwwyyyyoo', 'ooyyywwwwwwyyyoo', '.oyyywwwwwwyyyo.', '.ooyyywwwwyyyoo.', '..ooyyyyyyyyoo..', '...oooooooooo...'],
+const FLAME: readonly Tongue[] = [
+  { x: 0, y: 9, high: 23, wide: 9, seed: 1 }, { x: -7, y: 9, high: 15, wide: 5.5, seed: 2 }, { x: 7, y: 9, high: 17, wide: 5.5, seed: 3 },
 ];
-const FLAME_PAL: Palette = { o: '#F2600F', y: '#FFB400', w: '#FFF3C0' };
 
 /** Several finished grids laid over one another, back to front. */
 function pile(...parts: readonly (readonly [PixelGrid, number, number])[]): PixelGrid {
@@ -161,12 +156,12 @@ const PAINT: Readonly<Record<PickupItem, (frame: number) => PixelGrid>> = {
   fireArrows: (f) => crossed(flightGrid('fireArrow', '', UP_LEFT, f), flightGrid('fireArrow', '', UP_RIGHT, (f + 1) % FRAMES)),
   javelins: () => crossed(flightGrid('shortJavelin', '', UP_LEFT, 0), flightGrid('shortJavelin', '', UP_RIGHT, 0)),
   fireSword,
-  laser: () => drawn(CRYSTAL, CRYSTAL_PAL),
-  fireBolts: (f) => pile([flightGrid('fireOrb', '', 8, f), -7, 1], [flightGrid('fireOrb', '', 8, (f + 1) % FRAMES), 7, 1], [flightGrid('fireOrb', '', 8, (f + 2) % FRAMES), 0, -4]),
+  laser: () => drawn(litShape(crystals, 0)),
+  fireBolts: (f) => pile(...([[-7, -3], [7, -3], [0, 5]] as const).map(([x, y], i) => [flightGrid('shortFireOrb', '', DOWN, (f + i * 2) % FRAMES), x, y] as const)),
   iceBomb: () => pile([bodyGrid('bomb-ice', 0, 3), -1, 2]),
   fireBomb: () => pile([bodyGrid('bomb-fire', 0, 3), -1, 2]),
-  shield: () => drawn(SHIELD, SHIELD_PAL),
-  flame: (f) => drawn(FLAMES[f]!, FLAME_PAL),
+  shield: () => drawn(litShape(shield, 0)),
+  flame: (f) => drawn((x, y) => flameAt(FLAME, x, y, f)),
 };
 
 /** Every item, for tests and sheets. */
@@ -182,9 +177,6 @@ export const itemGrid = memoBy((item: PickupItem, frame: number) => `${item}|${f
 
 // ── The light ────────────────────────────────────────────────────────────────
 
-/** The three candidates. One stays after the pick. */
-export type Light = 'pool' | 'rim' | 'glint';
-
 /** How many steps the light breathes in. */
 export const BEATS = 4;
 const BEAT_HZ = 5;
@@ -192,7 +184,7 @@ const BEAT_HZ = 5;
 const LIGHT_SIDE = 44;
 
 /** A pool of light on the ground: three rings of cells that thin out by a checker, not by a blur. */
-function pool(colour: string, beat: number): PixelGrid {
+export const lightGrid = memoBy((colour: string, beat: number) => `${colour}|${beat}`, (colour: string, beat: number): PixelGrid => {
   const g = makePixelGrid(LIGHT_SIDE, LIGHT_SIDE), m = LIGHT_SIDE / 2, r = 15 + beat;
   for (let y = 0; y < LIGHT_SIDE; y += 2)
     for (let x = 0; x < LIGHT_SIDE; x += 2) {
@@ -202,38 +194,7 @@ function pool(colour: string, beat: number): PixelGrid {
       for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) setPixel(g, x + a, y + b, colour);
     }
   return g;
-}
-
-/** The item's own outline two cells thick in the kind's colour. */
-function rim(item: PixelGrid, colour: string): PixelGrid {
-  const g = makePixelGrid(LIGHT_SIDE, LIGHT_SIDE), off = (LIGHT_SIDE - SIDE) / 2;
-  item.forEach((row, y) => row.forEach((c, x) => {
-    if (!c) return;
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) < 4) setPixel(g, x + off + dx, y + off + dy, colour);
-  }));
-  return g;
-}
-
-/** Four-pointed glints that light up one after another round the item. */
-function glint(colour: string, beat: number): PixelGrid {
-  const g = makePixelGrid(LIGHT_SIDE, LIGHT_SIDE);
-  const at = [[6, 8], [36, 12], [33, 34], [7, 31]] as const;
-  const big = ['...cc...', '...cc...', '..cwwc..', 'ccwwwwcc', 'ccwwwwcc', '..cwwc..', '...cc...', '...cc...'];
-  const small = ['.cc.', 'cwwc', 'cwwc', '.cc.'];
-  at.forEach(([x, y], i) => {
-    const age = (beat - i + BEATS) % BEATS, rows = age === 0 ? big : age === 1 ? small : null;
-    if (rows) stamp(g, rows, x - rows.length / 2, y - rows.length / 2, { c: colour, w: '#FFFFFF' });
-  });
-  return g;
-}
-
-/** One beat of the light behind (or, for a glint, before) an item. */
-export const lightGrid = memoBy(
-  (light: Light, kind: PickupKind, item: PickupItem, frame: number, beat: number) => `${light}|${kind}|${light === 'rim' ? `${item}|${frame}` : beat}`,
-  (light: Light, kind: PickupKind, item: PickupItem, frame: number, beat: number): PixelGrid =>
-    light === 'pool' ? pool(KIND_COLOUR[kind], beat)
-      : light === 'rim' ? rim(itemGrid(item, frame), KIND_COLOUR[kind]) : glint(KIND_COLOUR[kind], beat),
-);
+});
 
 const placed = (key: string, grid: PixelGrid, side: number): Placed => posedCanvas({
   key: `pickup|${key}`, grid, sprite: { w: side, h: side }, origin: { col: side / 2, row: side / 2 }, tint: TRUE_COLOURS,
@@ -247,31 +208,23 @@ export interface PickupPose {
   readonly phase: number;
 }
 
-let light: Light = 'pool';
-/** Picks the light for a comparison sheet. Goes with the two lights that are not chosen. */
-export const setLight = (l: Light): void => { light = l; };
-
-/** How strongly each light is laid down. The pool is a tint on the grass, not a disc over it. */
-const LIGHT_ALPHA: Readonly<Record<Light, number>> = { pool: 0.34, rim: 0.9, glint: 1 };
+/** How strongly the light is laid down: a tint on the grass, not a disc over it. */
+const LIGHT_ALPHA = 0.34;
 
 /** Draws a pickup with its middle at (x, y): its shadow, its light, and the item floating over them. */
 export function paintPickup(ctx: CanvasRenderingContext2D, x: number, y: number, p: PickupPose, loopT: number): void {
   const px = Math.round(x), py = Math.round(y), item = itemFor(p.kind, p.finder);
   const clock = loopT + p.phase;
   const frame = Math.floor(clock * FRAME_HZ) % itemFrames(item);
-  const turn = Math.floor(clock * BEAT_HZ) % (light === 'glint' ? BEATS : BEATS * 2 - 2);
+  const turn = Math.floor(clock * BEAT_HZ) % (BEATS * 2 - 2);
   const beat = turn < BEATS ? turn : BEATS * 2 - 2 - turn;
   const bob = Math.round(Math.sin(loopT * 3 + p.phase) * 2) - 2;
-  const shine = placed(`light|${light}|${p.kind}|${light === 'rim' ? `${item}|${frame}` : beat}`, lightGrid(light, p.kind, item, frame, beat), LIGHT_SIDE);
-  const body = placed(`${item}|${frame}`, itemGrid(item, frame), SIDE);
+  const colour = KIND_COLOUR[p.kind];
   const lay = (s: Placed, dy: number): void => ctx.drawImage(s.canvas, px + s.dx, py + s.dy + dy);
   const alpha = ctx.globalAlpha;
   lay(shadowCanvas(10, 3), 12);
-  if (light !== 'glint') {
-    ctx.globalAlpha = alpha * LIGHT_ALPHA[light];
-    lay(shine, light === 'rim' ? bob : 3);
-    ctx.globalAlpha = alpha;
-  }
-  lay(body, bob);
-  if (light === 'glint') lay(shine, 0);
+  ctx.globalAlpha = alpha * LIGHT_ALPHA;
+  lay(placed(`light|${colour}|${beat}`, lightGrid(colour, beat), LIGHT_SIDE), 3);
+  ctx.globalAlpha = alpha;
+  lay(placed(`${item}|${frame}`, itemGrid(item, frame), SIDE), bob);
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { AIM_STEPS, FLIGHTS, aimStep, flightFrames, flightGrid } from './flight-art';
+import { AIM_STEPS, FLIGHTS, aimStep, flightFrames, flightGrid, type Flight } from './flight-art';
 import { gridColours, gridSize, invalidColours } from './grid-testkit';
-import { mixHex, type PixelGrid } from './pixel-grid';
+import { STEEL, tonesOf, type Tones } from './lit-form';
+import type { PixelGrid } from './pixel-grid';
 
 const TINT = '#39FF14';
 const everyFrame = (check: (g: PixelGrid, where: string) => void): void => {
@@ -41,20 +42,36 @@ describe('shots in flight', () => {
     }
   });
 
-  it('leads with its head: the gold of an arrow is in front and the feathers behind', () => {
+  it('leads with its head: the steel of an arrow is in front and the feathers behind', () => {
     const arrow = cells(flightGrid('teamArrow', TINT, 0, 0));
-    const of = (c: string): number[] => arrow.filter((k) => k.c === mixHex(c, '#FFFFFF', 0.45)).map(({ x }) => x);
-    const gold = of('#F0C830'), feathers = of(TINT);
-    expect(gold.length).toBeGreaterThan(5);
+    const of = (tones: Tones): number[] => arrow.filter((k) => tones.includes(k.c)).map(({ x }) => x);
+    const steel = of(STEEL), feathers = of(tonesOf(TINT));
+    expect(steel.length).toBeGreaterThan(5);
     expect(feathers.length).toBeGreaterThan(5);
-    expect(Math.min(...gold)).toBeGreaterThan(Math.max(...feathers));
+    expect(Math.min(...steel)).toBeGreaterThan(Math.max(...feathers));
   });
 
   it('wears its owner\'s colour where it takes one, and ignores it where it does not', () => {
-    for (const flight of ['teamArrow', 'orb', 'beam', 'dart', 'shard', 'lob', 'streak'] as const)
-      expect(gridColours(flightGrid(flight, '#39FF14', 0, 0)), flight).not.toEqual(gridColours(flightGrid(flight, '#39E0FF', 0, 0)));
-    for (const flight of ['arrow', 'fireArrow', 'bounceArrow', 'javelin', 'fireOrb'] as const)
-      expect(gridColours(flightGrid(flight, '#39FF14', 0, 0)), flight).toEqual(gridColours(flightGrid(flight, '#39E0FF', 0, 0)));
+    const tinted: ReadonlySet<Flight> = new Set(['teamArrow', 'orb', 'beam', 'shard', 'streak']);
+    for (const flight of FLIGHTS) {
+      const [a, b] = ['#39FF14', '#39E0FF'].map((c) => [...gridColours(flightGrid(flight, c, 0, 0))].sort().join());
+      expect(a !== b, flight).toBe(tinted.has(flight));
+    }
+  });
+
+  it('keeps the light up and to the left whatever way an arrow points', () => {
+    // Every lit cell of steel, over all headings: more of them face up-left of the head's middle than away from it.
+    const lit = new Set([STEEL[4], STEEL[5]]), dark = new Set([STEEL[0], STEEL[1]]);
+    for (let step = 0; step < AIM_STEPS; step++) {
+      const head = cells(flightGrid('javelin', TINT, step, 0)).filter((k) => (STEEL as readonly string[]).includes(k.c));
+      const a = (step * Math.PI * 2) / AIM_STEPS;
+      const ahead = head.filter(({ x, y }) => x * Math.cos(a) + y * Math.sin(a) > 12);
+      const mean = (set: ReadonlySet<string>): number => {
+        const of = ahead.filter((k) => set.has(k.c)).map(({ x, y }) => x * 0.63 + y * 0.78);
+        return of.reduce((s, n) => s + n, 0) / Math.max(1, of.length);
+      };
+      if (ahead.some((k) => lit.has(k.c)) && ahead.some((k) => dark.has(k.c))) expect(mean(lit), `step ${step}`).toBeLessThan(mean(dark));
+    }
   });
 
   it('draws a longer streak the more a shot can pass through', () => {
