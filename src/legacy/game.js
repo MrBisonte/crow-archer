@@ -1,7 +1,7 @@
 // Legacy monolith, being dismantled into sim/ and render/ modules.
 // The synth comes first, so it shares scope with the sound arrays below.
 
-import SimplexNoise from 'simplex-noise';
+import { createNoise2D } from 'simplex-noise';
 import { FOV, Path } from 'rot-js';
 
 import { TILE, TileMap, isGrass, oakCells, tilePassable, tileStopsShots } from '../sim/tilemap';
@@ -2510,8 +2510,8 @@ function generateMap(kind = 'forest') {
   mapKind = kind;
   mapSeed = (Math.random() * 2 ** 32) >>> 0;
   const rng = mulberry32(mapSeed);
-  // SimplexNoise 2.4 takes a random fn, so terrain derives fully from the seed.
-  const sn = new SimplexNoise(rng);
+  // createNoise2D takes a random fn, so terrain derives fully from the seed.
+  const noise2D = createNoise2D(rng);
   // Announced rather than applied: which painters a theme uses is a render
   // decision, and this function is simulation. The listener boot() registers
   // swaps them, and it runs before the reset below so the map is painted once
@@ -2520,8 +2520,7 @@ function generateMap(kind = 'forest') {
   // MAP_GEN holds a generator per kind, not a density. Every one of them takes
   // the noise: the maze is carved without it, but its ground detail follows it.
   // See docs/level-3-maze.md.
-  tileMap.reset(MAP_GEN[kind].generate(CONFIG.rows, CONFIG.cols, rng,
-    (x, y) => sn.noise2D(x, y)));
+  tileMap.reset(MAP_GEN[kind].generate(CONFIG.rows, CONFIG.cols, rng, noise2D));
   // Regrowth is per-map twice over: which rules apply, and which tiles are
   // still coming back. Both change here, so retarget does both — half-burnt
   // tiles from the last map are coordinates on a grid that no longer exists.
