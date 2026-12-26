@@ -118,6 +118,24 @@ describe('retrying the crow king', () => {
     expect(g.ultimatePicked()).toBe(true);
   });
 
+  it('gives back no more than he can hold after a reset in the lost fight', () => {
+    const { resources } = g.config() as unknown as { resources: Record<string, { max: number }> };
+    const shop = g.feathers() as unknown as { levels: () => Record<string, number> };
+    Object.assign(shop.levels(), { arrows: 3, tools: 3 });
+    toTheFight();
+    expect(pouch().arrows).toBe(resources.arrows!.max);
+    const [arrows, dynamites] = [pouch().arrows!, pouch().dynamites!];
+    for (const key of ['Escape', 'i', 'r', 'r', 'b', 'Escape']) press(key);
+    expect(g.state()).toBe('boss_fight');
+    expect(resources.arrows!.max, 'the reset took nothing').toBeLessThan(arrows);
+    die();
+    press('b');
+    expect(g.state()).toBe('boss_entrance');
+    expect(pouch().arrows).toBe(resources.arrows!.max);
+    expect(pouch().dynamites).toBe(resources.dynamites!.max);
+    expect(pouch().dynamites).toBeLessThan(dynamites);
+  });
+
   it('never fields more crows than the first attempt met', () => {
     g.setMode('brawl');
     g.go('menu');

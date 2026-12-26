@@ -2132,6 +2132,8 @@ function retryBoss() {
   heroStand.spent = spent;
   // Every crow alive turns white in the entrance, so a full opening flock would
   // make the second attempt harder than the first.
+  // A reset during the lost fight made the pools smaller than they were then.
+  capPools();
   crows.length = Math.min(crows.length, kept.crows);
   ultimateSlot = kept.ultimateSlot;
   ultimatePicked = kept.ultimatePicked;
@@ -11746,6 +11748,11 @@ const SHOP_FIGURES = {
   focusRest: 'wizFocusRegenSecs', stormRest: 'stormCooldown', blinkRest: 'wizBlinkCooldown',
   pouch: 'baseBombs', crate: 'baseBombRestore', barrageRest: 'sapperBarrageCooldown',
 };
+  capPools();
+}
+
+/** Takes away whatever a pool holds past its size. */
+function capPools() {
 
 /** What a row is worth to this hero before any level of it. */
 function shopBase(id, char) {
