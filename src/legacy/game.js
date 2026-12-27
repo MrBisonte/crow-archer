@@ -1765,7 +1765,7 @@ const MENU_ENTRIES = [
     sub: 'hold the bastion  ·  ten waves  ·  a retinue that grows',
     run: () => { gameMode = 'siege'; transitionTo('charselect'); } },
   { key: 'M', label: 'MULTIPLAYER', section: 'mode',
-    sub: 'up to 4 players  ·  co-op or 2v2  ·  needs a server',
+    sub: 'up to 4 players  ·  deathmatch  ·  needs a server',
     run: () => transitionTo('multiplayer') },
   { key: 'C', label: 'CONTROLS', section: 'util',
     run: () => transitionTo('controls') },
