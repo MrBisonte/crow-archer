@@ -1,4 +1,4 @@
-# CROW ARCHER
+<h1 align="center">CROW ARCHER</h1>
 
 <div align="center">
 
@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
 
-<!-- Each row is centred by itself, so every row is 35 columns wide. The last row of CROW ends in one space for that. -->
+<!-- Rows are centred one by one: keep each 35 columns wide, the trailing space included. -->
 ```
  ██████╗██████╗  ██████╗ ██╗    ██╗
 ██╔════╝██╔══██╗██╔═══██╗██║    ██║
@@ -22,6 +22,8 @@ A R C H E R
 
 > _Trying to implement structure, standards and design principles against my own vibecoded madness._
 
+<p align="center"><img src="media/gameplay.gif" width="720" alt="Gameplay: the Archer's arrow rain falls on a crow swarm, the Wizard's beam cuts down a ring of skeletons, the Sapper's carpet bomb chains through spearmen, the Knight whirlwinds through rats in the torch-lit maze, the Crow King arrives and the Ranger's harpoon kills him, and the Knight leaps on the dark knight in the bastion siege"></p>
+
 What the build refuses, and what it leaves to the author, is one table in the [working rules](CLAUDE.md#what-is-enforced-mechanically-and-what-is-not).
 
 Survive the flock, kill the Crow King, then the two dark bosses waiting in his castle, then the warden of the labyrinth beneath it. Hold the bastion at the end of it all. A browser game on HTML5 Canvas and the Web Audio API, every sound synthesized at runtime, built to one self-contained HTML file.
@@ -29,16 +31,6 @@ Survive the flock, kill the Crow King, then the two dark bosses waiting in his c
 Five heroes, each with an ultimate, a talent tree, and a shop of their own. [The manual](https://mrbisonte.github.io/crow-archer/manual.html) is the place to start if you just want to play.
 
 Recorded runs are the source of the telemetry data for [flightdeck](https://github.com/MrBisonte/flightdeck), a data pipeline over real play.
-
-<p align="center"><img src="media/gameplay.gif" width="720" alt="Gameplay: the Archer's arrow rain falls on a crow swarm, the Wizard's beam cuts down a ring of skeletons, the Sapper's carpet bomb chains through spearmen, the Knight whirlwinds through rats in the torch-lit maze, the Crow King arrives and the Ranger's harpoon kills him, and the Knight leaps on the dark knight in the bastion siege"></p>
-
-- [Play](#play)
-- [Record a run](#record-a-run)
-- [Multiplayer](#multiplayer)
-- [Controls](#controls)
-- [Characters](#characters)
-- [Docs](#docs)
-- [License](#license)
 
 ## Play
 
