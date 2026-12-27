@@ -21,9 +21,9 @@ What the build refuses, and what it leaves to the author, is one table in the [w
 
 Survive the flock, kill the Crow King, then the two dark bosses waiting in his castle, then the warden of the labyrinth beneath it. Hold the bastion at the end of it all. A browser game on HTML5 Canvas and the Web Audio API, every sound synthesized at runtime, built to one self-contained HTML file.
 
-Five heroes, each with an ultimate, a talent tree, and a shop of their own. [The manual](https://mrbisonte.github.io/crow-archer/manual.html) is the place to start if you just want to play, and [talents](docs/talents.md) holds the trees, the shop and LAST STAND.
+Five heroes, each with an ultimate, a talent tree, and a shop of their own. [The manual](https://mrbisonte.github.io/crow-archer/manual.html) is the place to start if you just want to play.
 
-Recorded runs are the source of the telemetry data for [flightdeck](https://github.com/MrBisonte/flightdeck), a data pipeline over real play. See [Record a run](#record-a-run).
+Recorded runs are the source of the telemetry data for [flightdeck](https://github.com/MrBisonte/flightdeck), a data pipeline over real play.
 
 ![Gameplay: the Archer fighting a crow swarm, a dynamite blast, a multi-kill streak, the Crow King's entrance and fight](media/gameplay.gif)
 
@@ -39,7 +39,7 @@ Recorded runs are the source of the telemetry data for [flightdeck](https://gith
 
 **Single-player, in your browser.** [Play now on GitHub Pages](https://mrbisonte.github.io/crow-archer/): a static page, no server, nothing to install. Or [download `crow-archer.html`](https://github.com/MrBisonte/crow-archer/releases/latest/download/crow-archer.html) from the [latest release](https://github.com/MrBisonte/crow-archer/releases/latest) and play offline; every dependency is inlined, so it runs with the network off. The download is the last tagged release, so it can be older than the browser build.
 
-**Multiplayer, on the live server.** [Play at crow-archer.fly.dev](https://crow-archer.fly.dev/): a deathmatch for two to four players. It is a live shared server, and a small one at about ten rooms, so it is online while you play. See [Multiplayer](#multiplayer) for how a room works, or run your own from source below.
+**Multiplayer, on the live server.** [Play at crow-archer.fly.dev](https://crow-archer.fly.dev/). It is a live shared server, and a small one at about ten rooms, so it is online while you play. See [Multiplayer](#multiplayer) for how a room works, or run your own from source below.
 
 The character screen also picks a difficulty: three rungs, the same crows on each, a faster chase as you climb. The top rung is the original tuning, with bosses who are harder to predict.
 
@@ -60,7 +60,7 @@ npm run dev
 
 Add `?rec=1` to the address, or [play with the recorder on](https://mrbisonte.github.io/crow-archer/?rec=1). The page shows a notice and a code, then posts gameplay beats to the project's server, keyed only by an id minted for the page load. A recording holds no name. It does hold the browser's user agent string; [the hello record](docs/playbooks/monitored-playtest.md#hello) lists every field.
 
-The play is published on [flightdeck](https://github.com/MrBisonte/flightdeck), and [its site](https://mrbisonte.github.io/flightdeck/) shows it after the daily copy. To delete a recording, open an [issue](https://github.com/MrBisonte/flightdeck/issues) with the code the page shows. Remove `?rec=1` from the address to stop.
+The play is published on [flightdeck](https://github.com/MrBisonte/flightdeck), and [its site](https://mrbisonte.github.io/flightdeck/) shows it after the daily copy. To delete a recording, open an [issue](https://github.com/MrBisonte/flightdeck/issues) with the code the page shows.
 
 ## Multiplayer
 
@@ -77,7 +77,7 @@ npm run server
 npm run dev
 ```
 
-Then open `http://localhost:8081`. The dev server passes the socket through to the game server. The game server's own port serves a page only after `npm run build`.
+Then open `http://localhost:8081`.
 
 See the manual for [joining a game](docs/manual.md#joining-a-game), [deploying](docs/manual.md#deploying), and [playing on one network](docs/manual.md#playing-without-deploying).
 
