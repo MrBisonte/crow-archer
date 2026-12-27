@@ -25,7 +25,7 @@ Five heroes, each with an ultimate, a talent tree, and a shop of their own. [The
 
 Recorded runs are the source of the telemetry data for [flightdeck](https://github.com/MrBisonte/flightdeck), a data pipeline over real play.
 
-![Gameplay: the Archer shoots into a crow swarm as the kill streak climbs, sends a power shot through a line of crows, blows up a flock with dynamite, meets the Crow King's entrance, and kills him with a fire arrow](media/gameplay.gif)
+![Gameplay: the Archer's arrow rain falls on a crow swarm, the Wizard's beam cuts down a ring of skeletons, the Sapper's carpet bomb chains through spearmen, the Knight whirlwinds through rats in the torch-lit maze, the Crow King arrives and the Ranger's harpoon kills him, and the Knight leaps on the dark knight in the bastion siege](media/gameplay.gif)
 
 - [Play](#play)
 - [Record a run](#record-a-run)
@@ -96,14 +96,6 @@ Arrow keys move and the mouse aims. **Space** or the left button attacks. The ri
 | **Knight** | spear | most health, slowest | nothing at range; a thrust that lands twice per swing |
 | **Ranger** | crossbow | frail, quickest | three smaller, weaker bolts per shot, each an independent hit; a net that pins a group |
 | **Sapper** | powder charge | middling health, quick | slowest throw, thrown at a place: it bounces, fuses, and blasts an area |
-
-<p>
-<img src="media/hero-archer.gif" width="49%" alt="The Archer shoots down crows closing in from every side, blows up a pack of skeletons with dynamite, then fires one shot through a whole line of crows">
-<img src="media/hero-wizard.gif" width="49%" alt="The Wizard blinks twice into a pack of skeletons, drops a flock of crows with a lightning storm, then opens a black vortex that drags skeletons in">
-<img src="media/hero-knight.gif" width="49%" alt="The Knight spears crows in close contact, charges through a column of skeletons, then splits the ground with a glowing crack">
-<img src="media/hero-ranger.gif" width="49%" alt="The Ranger fires three-bolt volleys on the run, pins a pack of skeletons under a net and blows it up with a satchel, then harpoons the Crow King and is pulled across the field">
-<img src="media/hero-sapper.gif" width="49%" alt="The Sapper sets off three powder charges as a chain explosion, blasts a flock of crows, then rolls a carpet of explosions across the bastion">
-</p>
 
 See the [manual](docs/manual.md#characters) for the full kit of each: primary, special, and pickups, and [balance](docs/balance.md#character-stats) for the exact numbers.
 
