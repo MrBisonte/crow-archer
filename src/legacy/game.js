@@ -9523,6 +9523,7 @@ function spawnBoss() {
     orbitAngle: 0, orbitRadius: CONFIG.bossOrbitRadius, chargeTarget: null,
     wingPhase: 0, hitFlash: 0, facing: 1,
     knockX: 0, knockY: 0,           // decaying shove offset from weapon hits
+    shovedX: 0, shovedY: 0,         // the part of that offset that is in x and y now, see liftBossKnockback
     burnTimer: 0, emberTimer: 0,    // fire-arrow burn: slows him and drains HP
     burnDps: 0,                     // damage per second for the burn now running
     dazeTimer: 0,                   // crow king only: stun then two-step slow, see dazeBoss
@@ -9794,16 +9795,34 @@ function updateBossBurn(dt) {
 }
 
 /**
+ * Takes the last step's shove back off his position, before the state machine
+ * moves him. Only the orbit assigns boss.x and boss.y outright. Stunned, on a
+ * charge or in a whirlwind he moves from where the last step left him, so a
+ * shove still in his position was added to it again on every step: one hit
+ * threw him about 1100 px, not bossKnockback.
+ */
+function liftBossKnockback() {
+  boss.x -= boss.shovedX; boss.y -= boss.shovedY;
+  boss.shovedX = 0; boss.shovedY = 0;
+}
+
+/**
  * Adds the knockback offset on top of whatever the state machine decided, then
  * decays it. It has to be applied after positioning: the orbit state assigns
  * boss.x and boss.y outright, so a shove written straight to those is gone on
- * the next frame.
+ * the next frame. What it adds, liftBossKnockback takes off on the next step.
  */
 function applyBossKnockback(dt) {
   if (boss.knockX === 0 && boss.knockY === 0) return;
   const r = CONFIG.bossRadius;
-  boss.x = Math.max(r, Math.min(CONFIG.canvasW - r, boss.x + boss.knockX));
-  boss.y = Math.max(r, Math.min(CONFIG.rows * CONFIG.tileSize - r, boss.y + boss.knockY));
+  const x = Math.max(r, Math.min(CONFIG.canvasW - r, boss.x + boss.knockX));
+  const y = Math.max(r, Math.min(CONFIG.rows * CONFIG.tileSize - r, boss.y + boss.knockY));
+  boss.shovedX = x - boss.x; boss.shovedY = y - boss.y;
+  boss.x = x; boss.y = y;
+  fadeBossKnockback(dt);
+}
+
+function fadeBossKnockback(dt) {
   const decay = Math.exp(-dt / CONFIG.bossKnockbackDecay);
   boss.knockX *= decay;
   boss.knockY *= decay;
@@ -9946,6 +9965,7 @@ function updateBoss(dt) {
   // the rest of the frame is skipped rather than run against a dead boss.
   updateBossBurn(dt);
   if (boss.bstate === 'dead') return;
+  liftBossKnockback();
   if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
   // Update facing toward player
   boss.facing = player.x > boss.x ? -1 : 1;
@@ -9969,7 +9989,9 @@ function updateBoss(dt) {
   // The minotaur shares the frame preamble above (burn, flash, facing, daze)
   // and none of what follows: no shield window, no orbit, no volleys.
   if (boss.kind === 'minotaur') { updateMinotaur(dt); return; }
-  if (boss.kind === 'commander') { updateCommander(dt); return; }
+  // His shove is drawn and never moves him (drawCommander), so it only has to
+  // fade. Without this every hit moved his drawing 62 px further off his body.
+  if (boss.kind === 'commander') { updateCommander(dt); fadeBossKnockback(dt); return; }
 
   // ── Shield phase machine — crow king only ────────────────────────────────
   // Rolling 30s window: reset shield-use counter each window
