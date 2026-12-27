@@ -107,7 +107,7 @@ See the [manual](docs/manual.md#characters) for the full kit of each: primary, s
 | [Playbooks](docs/playbooks/README.md) | What building this game has cost: one file per kind of work |
 | [Monitored playtests](docs/playbooks/monitored-playtest.md) | The flight recorder: wire format, record kinds, the four clocks, and how to read a log |
 | [Contributing](AGENTS.md) | Setup, branching, and where each rule lives, for humans and agents |
-| [Working rules](CLAUDE.md) | Contributing: the traps this codebase has already fallen into, and what is mechanically enforced |
+| [Working rules](CLAUDE.md) | The traps this codebase has already fallen into, and what is mechanically enforced |
 
 ## License
 
