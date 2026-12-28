@@ -88,16 +88,16 @@ import type { Kill, StepInputs, World } from './world';
  * close would delete each other in a single volley, and a swing that lands on
  * consecutive ticks would count as five hits rather than one.
  */
-const IFRAME_TICKS = ticks(0.3);
+export const IFRAME_TICKS = ticks(0.3);
 
 /** Ticks a dead player waits before returning at their spawn. */
 export const RESPAWN_TICKS = ticks(3);
 
 /** Ids at or above this are not players, so nothing collides in a snapshot. */
-const FIRST_SHOT_ID = 1000;
+export const FIRST_SHOT_ID = 1000;
 const FIRST_PICKUP_ID = 5000;
 const FIRST_CROW_ID = 8000;
-const FIRST_BLAST_ID = 9000;
+export const FIRST_BLAST_ID = 9000;
 const FIRST_BURN_ID = 10000;
 
 /**
@@ -108,7 +108,34 @@ const FIRST_BURN_ID = 10000;
  * lingers. Separating the two is what lets an explosion read as an event
  * without the hit landing late.
  */
-const BLAST_TICKS = ticks(1);
+export const BLAST_TICKS = ticks(1);
+
+/** Whether a body starts a match behind a shield, which takes one hit. */
+export const START_SHIELDED = true;
+
+/** Whether a body comes back from a death behind a shield. */
+export const RESPAWN_SHIELDED = true;
+
+/** Ticks of immunity a body starts a match with. A respawn gives `IFRAME_TICKS`. */
+export const START_INVULNERABLE_TICKS = 0;
+
+/** Bodies a shot may hit when its spec does not say. */
+export const DEFAULT_PIERCE = 1;
+
+/** Radians between the aim and a shot when its spec does not say. */
+export const DEFAULT_ANGLE_OFFSET = 0;
+
+/** Pixels between the edge of a body and the edge of a shot it has just made. */
+export const MUZZLE_GAP = 1;
+
+/** Where the second probe of a swing sits, as a share of the reach. */
+export const SWING_SECOND_PROBE_SHARE = 0.6;
+
+/** The share of a swing at which its second half begins, and it may land again. */
+export const SWING_SECOND_PHASE_SHARE = 0.5;
+
+/** Whether a dynamite or satchel blast clears the terrain it reaches. */
+export const CHARGE_DESTROYS_TERRAIN = true;
 
 /** Bodies and shots are circles; this is how they are compared. */
 const withinRadius = (ax: number, ay: number, bx: number, by: number, r: number): boolean => {
@@ -380,10 +407,10 @@ export class BattleWorld implements World {
         aim: 0,
         // Everyone starts behind a shield, so the first exchange of a match is
         // a trade rather than an execution.
-        shielded: true,
+        shielded: START_SHIELDED,
         fireTicks: 0,
         cooldown: 0,
-        invulnerable: 0,
+        invulnerable: START_INVULNERABLE_TICKS,
         respawnIn: null,
         swing: null,
         burst: null,
@@ -581,7 +608,7 @@ export class BattleWorld implements World {
     f.y = f.spawnY;
     // The shield comes back with the body. Without it the first death would
     // hand the killer a permanent advantage for the rest of the match.
-    f.shielded = true;
+    f.shielded = RESPAWN_SHIELDED;
     f.invulnerable = IFRAME_TICKS;
   }
 
@@ -874,14 +901,14 @@ export class BattleWorld implements World {
   #launch(f: Fighter, spec: ShotSpec, speedScale = 1): void {
     // Relative to the aim, so a burst weapon can fan several shots from one
     // use without the weapon itself knowing the absolute angle.
-    const angle = f.aim + (spec.angleOffset ?? 0);
+    const angle = f.aim + (spec.angleOffset ?? DEFAULT_ANGLE_OFFSET);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     // Clear of the thrower, so nothing is hit before it has left the hand.
     // Unless that puts it inside a wall: someone with their back to rock
     // would otherwise fire shot after shot that died on the tick it was made,
     // with nothing on screen to say why.
-    const reach = PLAYER_RADIUS + spec.radius + 1;
+    const reach = PLAYER_RADIUS + spec.radius + MUZZLE_GAP;
     const muzzleX = f.x + cos * reach;
     const muzzleY = f.y + sin * reach;
     const clear = !this.terrain.blocksShot(muzzleX, muzzleY);
@@ -897,7 +924,7 @@ export class BattleWorld implements World {
       life: spec.lifeTicks,
       fiery: f.fireTicks > 0,
       damage: this.#damageOf(f, spec.damage),
-      pierceLeft: spec.pierce ?? 1,
+      pierceLeft: spec.pierce ?? DEFAULT_PIERCE,
       struck: new Set(),
       armed: false,
     });
@@ -929,7 +956,7 @@ export class BattleWorld implements World {
     const swing = f.swing;
     if (!swing) return;
     const progress = 1 - swing.left / swing.spec.durationTicks;
-    const phaseTwo = progress >= 0.5;
+    const phaseTwo = progress >= SWING_SECOND_PHASE_SHARE;
     if (phaseTwo ? swing.struckPhaseTwo : swing.struckPhaseOne) return;
 
     const reach = swing.spec.reach + Math.sin(Math.min(progress, 1) * Math.PI) * swing.spec.thrust;
@@ -937,7 +964,7 @@ export class BattleWorld implements World {
     const sin = Math.sin(f.aim);
     const probes = [
       { x: f.x + cos * reach, y: f.y + sin * reach },
-      { x: f.x + cos * reach * 0.6, y: f.y + sin * reach * 0.6 },
+      { x: f.x + cos * reach * SWING_SECOND_PROBE_SHARE, y: f.y + sin * reach * SWING_SECOND_PROBE_SHARE },
     ];
 
     for (const probe of probes) {
@@ -1187,7 +1214,7 @@ export class BattleWorld implements World {
       shot.team,
       shot.owner,
       kills,
-      true,
+      CHARGE_DESTROYS_TERRAIN,
     );
   }
 
@@ -1329,7 +1356,7 @@ export class BattleWorld implements World {
  * that differs between the ranger detonating her satchel and the sapper
  * threading his charge. `Partial`, because most shots set nothing off.
  */
-const OWN_DETONATOR: Partial<Record<ShotFlavour, { readonly sets: ShotFlavour; readonly radiusScale: number }>> = {
+export const OWN_DETONATOR: Partial<Record<ShotFlavour, { readonly sets: ShotFlavour; readonly radiusScale: number }>> = {
   arrow: { sets: 'satchel', radiusScale: 1 },
   shock: { sets: 'dynamite', radiusScale: SAPPER_COMBO_RADIUS_MULT },
 };
