@@ -19,12 +19,12 @@ export const PlayerFlag = {
 } as const;
 
 /** Aim is quantised to a byte: 256 steps is 1.4 degrees, finer than anyone aims. */
-const AIM_STEPS = 256;
-const AIM_SHIFT = 2;
+export const AIM_STEPS = 256;
+export const AIM_SHIFT = 2;
 
 /** Swing progress gets 4 bits, so a swing is drawn in sixteenths. */
-const SWING_STEPS = 16;
-const SWING_SHIFT = 10;
+export const SWING_STEPS = 16;
+export const SWING_SHIFT = 10;
 
 /**
  * Rounds left of whichever secondary this character carries, in 3 bits.
@@ -35,7 +35,7 @@ const SWING_SHIFT = 10;
  * ever carries one: dynamite for most, the satchel for the ranger.
  */
 export const SECONDARY_AMMO_MAX = 7;
-const SECONDARY_AMMO_SHIFT = 14;
+export const SECONDARY_AMMO_SHIFT = 14;
 
 /**
  * What a body is doing with its THIRD ability, in two bits.
@@ -60,8 +60,8 @@ export const AbilityPhase = {
 
 export type AbilityPhase = (typeof AbilityPhase)[keyof typeof AbilityPhase];
 
-const ABILITY_SHIFT = SECONDARY_AMMO_SHIFT + 3;
-const ABILITY_MASK = 0b11;
+export const ABILITY_SHIFT = SECONDARY_AMMO_SHIFT + 3;
+export const ABILITY_MASK = 0b11;
 
 /**
  * Whether the ranger has this body marked, in the one bit above the phase.
@@ -71,7 +71,7 @@ const ABILITY_MASK = 0b11;
  * On the wire for the reason `secondaryAmmo` is: a mark nobody can see is a
  * mark that costs the ranger a full meter and tells the fight nothing.
  */
-const MARKED_BIT = 1 << (ABILITY_SHIFT + 2);
+export const MARKED_BIT = 1 << (ABILITY_SHIFT + 2);
 
 const TAU = Math.PI * 2;
 
@@ -177,13 +177,15 @@ export interface ShotWireState {
  * below are derived from the widths rather than written out — a field that
  * grows again should not need four numbers edited in step.
  */
-const FLAVOUR_SHIFT = 1;
-const FLAVOUR_BITS = 3;
-const FLAVOUR_MASK = (1 << FLAVOUR_BITS) - 1;
-const FUSE_STEPS = 16;
-const FUSE_SHIFT = FLAVOUR_SHIFT + FLAVOUR_BITS;
-const SHOT_AIM_SHIFT = FUSE_SHIFT + 4;
-const SHOT_FIERY_BIT = 1 << (SHOT_AIM_SHIFT + 8);
+export const FLAVOUR_SHIFT = 1;
+export const FLAVOUR_BITS = 3;
+export const FLAVOUR_MASK = (1 << FLAVOUR_BITS) - 1;
+export const FUSE_STEPS = 16;
+export const FUSE_SHIFT = FLAVOUR_SHIFT + FLAVOUR_BITS;
+export const SHOT_AIM_SHIFT = FUSE_SHIFT + 4;
+export const SHOT_FIERY_BIT = 1 << (SHOT_AIM_SHIFT + 8);
+/** The team that fired a shot, in the lowest bit. */
+export const SHOT_TEAM_MASK = 1;
 
 export function packShotState(v: ShotWireState): number {
   const turns = ((v.aim % TAU) + TAU) % TAU / TAU;
@@ -200,7 +202,7 @@ export function packShotState(v: ShotWireState): number {
 
 export function unpackShotState(state: number): ShotWireState {
   return {
-    team: (state & 1) as 0 | 1,
+    team: (state & SHOT_TEAM_MASK) as 0 | 1,
     flavour: ((state >> FLAVOUR_SHIFT) & FLAVOUR_MASK) as ShotFlavourCode,
     fuse: ((state >> FUSE_SHIFT) & (FUSE_STEPS - 1)) / FUSE_STEPS,
     aim: (((state >> SHOT_AIM_SHIFT) & (AIM_STEPS - 1)) / AIM_STEPS) * TAU,
@@ -219,8 +221,8 @@ export interface BlastWireState {
   radius: number;
 }
 
-const BLAST_STEPS = 16;
-const BLAST_RADIUS_SHIFT = 4;
+export const BLAST_STEPS = 16;
+export const BLAST_RADIUS_SHIFT = 4;
 
 export function packBlastState(v: BlastWireState): number {
   const progress = Math.min(BLAST_STEPS - 1, Math.max(0, Math.floor(v.progress * BLAST_STEPS)));
