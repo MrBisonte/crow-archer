@@ -239,7 +239,7 @@ function initialAbility(ability: Ability): AbilityState {
  * and so has no figure to bind to -- see the drift ledger's row. Fine enough
  * that a blink lands flush against cover rather than four pixels short of it.
  */
-const TRAVEL_PROBE_STEP = 4;
+export const TRAVEL_PROBE_STEP = 4;
 
 /** Turns a character's secondary weapon into the mutable state a fighter tracks it with. */
 function initialSecondary(secondary: Secondary): SecondaryState {
